@@ -116,4 +116,4 @@ Not-tested: Host adapter installation
 - The MCP server is read-only; never add a write, shell or network tool without
   an ADR and explicit approval.
 - Never paste credentials into `.gitmodules`, config, docs, tests or logs.
-- Report vulnerabilities as described in `SECURITY.md`.
+- Report vulnerabilities privately to the repository maintainers; a public security policy is planned.

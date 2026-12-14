@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { audit } from "../scripts/audit-docs.mjs";
 import { appendManifestRow, createFixture } from "../test-support/fixture.mjs";
@@ -25,6 +26,8 @@ test("a complete fixture passes the audit", async (t) => {
   assert.equal(result.summary.public.requirements, 2);
   assert.equal(result.summary.public.adrs, 1);
   assert.equal(result.summary.internal.issues, 6);
+  assert.equal(result.summary.main.manifestEntries, 4);
+  assert.equal("entries" in result.summary.main, false);
 });
 
 test("public scope passes when docs/internal is absent", async (t) => {
@@ -35,20 +38,22 @@ test("public scope passes when docs/internal is absent", async (t) => {
   assert.equal(result.summary.internal, null);
 });
 
-test("an empty submodule directory is treated as absent", async (t) => {
+test("an empty submodule directory is not treated as checked out", async (t) => {
   const fixture = await withFixture(t);
   await fixture.remove("docs/internal");
   await mkdir(fixture.path("docs/internal"), { recursive: true });
-  const result = await run(fixture, { scope: "public", requireInternal: false });
-  assert.deepEqual(result.errors, []);
+  const result = await run(fixture, { scope: "all", requireInternal: true });
+  const missing = result.errors.filter((error) => error.code === "INTERNAL_DOCS_MISSING");
+  assert.equal(missing.length, 1);
   assert.equal(result.summary.internal, null);
 });
 
-test("requiring docs/internal fails when it is absent", async (t) => {
+test("requiring docs/internal fails exactly once when it is absent", async (t) => {
   const fixture = await withFixture(t);
   await fixture.remove("docs/internal");
   const result = await run(fixture, { requireInternal: true });
-  assert.ok(codes(result).has("INTERNAL_DOCS_MISSING"));
+  const missing = result.errors.filter((error) => error.code === "INTERNAL_DOCS_MISSING");
+  assert.equal(missing.length, 1);
 });
 
 test("requiring docs/public fails when it is absent", async (t) => {
@@ -135,6 +140,14 @@ test("a pending-work marker inside code is not a placeholder", async (t) => {
   const fixture = await withFixture(t);
   const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
   await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\n\`TODO\` is shown here as an example token.\n`);
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("PLACEHOLDER_FOUND"));
+});
+
+test("indented code blocks are not scanned for placeholders", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\nProse.\n\n    TODO: indented code example\n\nEnd.\n`);
   const result = await run(fixture);
   assert.ok(!codes(result).has("PLACEHOLDER_FOUND"));
 });
@@ -228,4 +241,180 @@ test("a reference to an undefined requirement is detected", async (t) => {
   await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\nSee REQ-F-999.\n`);
   const result = await run(fixture);
   assert.ok(codes(result).has("ID_UNKNOWN_REFERENCE"));
+});
+
+test("CRLF issue catalogs do not produce false missing-section errors", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace(/\n/g, "\r\n"));
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test("reference-style links are followed for reachability", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/REFERENCE-ONLY.md", "# Reference only\n");
+  await appendManifestRow(fixture, "docs/public", "| `REFERENCE-ONLY.md` | Reference-only document | Documentation audit |");
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", `${readme}\n[See the reference][ref]\n\n[ref]: REFERENCE-ONLY.md\n`);
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test("a broken reference-style target is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", `${readme}\n[broken][missing-ref]\n\n[missing-ref]: MISSING.md\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("LINK_BROKEN"));
+});
+
+test("undefined references, ordinary brackets and checkboxes are not links", async (t) => {
+  const fixture = await withFixture(t);
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write(
+    "docs/public/README.md",
+    `${readme}\n[ordinary text][undefined]\n[not a link]\n\n- [ ] open task\n- [x] done task\n`,
+  );
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("LINK_BROKEN"));
+});
+
+test("a shortcut reference resolves when its label is defined", async (t) => {
+  const fixture = await withFixture(t);
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", `${readme}\n[shortcut]\n\n[shortcut]: ARCHITECTURE.md\n`);
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test("high-confidence secret patterns are all detected", async (t) => {
+  const fixture = await withFixture(t);
+  const secrets = [
+    "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----",
+    "ASIA" + "A".repeat(16),
+    "glpat-" + "A".repeat(20),
+    "sk_live_" + "A".repeat(20),
+    "AIza" + "A".repeat(35),
+  ].join("\n");
+  await fixture.write("docs/public/secrets.txt", `${secrets}\n`);
+  const result = await run(fixture);
+  const found = result.errors.filter((error) => error.code === "SECRET_FOUND");
+  assert.equal(found.length, 5);
+});
+
+test("near-miss secret patterns do not produce false positives", async (t) => {
+  const fixture = await withFixture(t);
+  const nearMisses = [
+    "-----BEGIN PUBLIC KEY-----",
+    "ASIA" + "A".repeat(15),
+    "glpat-" + "A".repeat(19),
+    "sk_test_" + "A".repeat(20),
+    "AIza" + "A".repeat(34),
+  ].join("\n");
+  await fixture.write("docs/public/near-misses.txt", `${nearMisses}\n`);
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("SECRET_FOUND"));
+});
+
+test("oversized files fail deterministically instead of being skipped", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/BIG.md", `# Big\n${"x".repeat(6000)}\n`);
+  await appendManifestRow(fixture, "docs/public", "| `BIG.md` | Oversized fixture | Documentation audit |");
+  const result = await run(fixture, { maxFileBytes: 5000 });
+  assert.ok(codes(result).has("FILE_TOO_LARGE"));
+});
+
+test("oversized non-markdown files are not silently skipped", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/BIG.txt", "y".repeat(6000));
+  await appendManifestRow(fixture, "docs/public", "| `BIG.txt` | Oversized text fixture | Documentation audit |");
+  const result = await run(fixture, { maxFileBytes: 5000 });
+  assert.ok(codes(result).has("FILE_TOO_LARGE"));
+});
+
+test("manifest paths escaping the repository root are rejected", async (t) => {
+  const fixture = await withFixture(t);
+  await appendManifestRow(fixture, "docs/public", "| `../../../outside.md` | Escape attempt | Documentation audit |");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("MANIFEST_PATH_OUTSIDE"));
+});
+
+test("local links escaping the repository root are rejected", async (t) => {
+  const fixture = await withFixture(t);
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", `${readme}\n[escape](../../../outside.md)\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("LINK_OUTSIDE_ROOT"));
+});
+
+test("a planned file without a delivering issue is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const plan = await fixture.read("docs/internal/FILE-PLAN.md");
+  await fixture.write(
+    "docs/internal/FILE-PLAN.md",
+    `${plan}| \`src/orphan.ts\` | Orphan file | core | Fixture test | low |\n`,
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("PLAN_FILE_UNOWNED"));
+});
+
+test("an issue requirement that is not defined publicly is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace("Requisitos: REQ-F-001", "Requisitos: REQ-F-999"));
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ISSUE_REQUIREMENT_UNKNOWN"));
+});
+
+test("requirement cross-check is skipped when public docs are unavailable", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.remove("docs/public");
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace("Requisitos: REQ-F-001", "Requisitos: REQ-F-999"));
+  const result = await run(fixture, { requireInternal: true });
+  assert.ok(!codes(result).has("ISSUE_REQUIREMENT_UNKNOWN"));
+});
+
+test("a malformed ISS heading is detected even when it is never referenced", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", `${catalog}\n### ISS-M7-001 · Unsupported milestone\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ISSUE_HEADING_INVALID"));
+});
+
+function git(args, cwd) {
+  return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+}
+
+test("a missing gitlink is detected in a git-backed fixture", async (t) => {
+  const fixture = await withFixture(t);
+  git(["init", "-q"], fixture.dir);
+  git(["add", ".gitmodules"], fixture.dir);
+  const result = await run(fixture, { checkGit: true, scope: "public", requireInternal: false });
+  assert.ok(codes(result).has("SUBMODULE_GITLINK_MISSING"));
+});
+
+test("a non-gitlink index entry is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.remove("docs/public");
+  await fixture.write("docs/public", "not a submodule\n");
+  git(["init", "-q"], fixture.dir);
+  git(["add", ".gitmodules", "docs/public"], fixture.dir);
+  const result = await run(fixture, { checkGit: true, scope: "public", requireInternal: false });
+  assert.ok(codes(result).has("SUBMODULE_GITLINK_MISSING"));
+});
+
+test("a submodule origin mismatch is detected", async (t) => {
+  const fixture = await withFixture(t);
+  git(["init", "-q"], fixture.dir);
+  git(["add", ".gitmodules"], fixture.dir);
+  const sha = "1".repeat(40);
+  git(["update-index", "--add", "--cacheinfo", `160000,${sha},docs/public`], fixture.dir);
+  git(["update-index", "--add", "--cacheinfo", `160000,${sha},docs/internal`], fixture.dir);
+  git(["init", "-q"], fixture.path("docs/public"));
+  git(["remote", "add", "origin", "https://wrong.example/docs.git"], fixture.path("docs/public"));
+  const result = await run(fixture, { checkGit: true, scope: "public", requireInternal: false });
+  assert.ok(codes(result).has("SUBMODULE_ORIGIN_MISMATCH"));
 });

@@ -35,9 +35,17 @@ Everything (requires SSH access to the private repository):
 git submodule update --init --recursive
 ```
 
-A clone with `--recurse-submodules` initialises both. If the private submodule
-fails authentication, the public submodule is still usable; configure your
-SSH key for GitHub or skip `docs/internal`.
+`git clone --recurse-submodules` initialises both only when every submodule
+succeeds. If authentication for the private one fails, the command can abort
+before the public submodule is initialised. Recover explicitly:
+
+```bash
+git submodule update --init docs/public
+# only with SSH access to the private repository:
+git submodule update --init docs/internal
+```
+
+Do not assume the public submodule survived a failed recursive clone.
 
 ## Update and pin
 

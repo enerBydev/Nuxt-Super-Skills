@@ -44,13 +44,16 @@ const SECRET_PATTERNS = [
   [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/, "GitHub token"],
   [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/, "GitHub fine-grained token"],
   [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key"],
-  [/-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/, "private key"],
+  [/\bASIA[0-9A-Z]{16}\b/, "AWS temporary access key"],
+  [/-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----/, "private key"],
   [/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, "Slack token"],
   [/\bnpm_[A-Za-z0-9]{36}\b/, "npm token"],
+  [/\bglpat-[A-Za-z0-9_-]{20,}\b/, "GitLab token"],
+  [/\bsk_live_[A-Za-z0-9]{20,}\b/, "Stripe live secret key"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/, "Google API key"],
 ];
 const MARKDOWN = /\.md$/i;
-const TEXT_READ_LIMIT = 2 * 1024 * 1024;
-const SECRET_SCAN_LIMIT = 1024 * 1024;
+const DEFAULT_MAX_FILE_BYTES = 16 * 1024 * 1024;
 
 function toPosix(value) {
   return value.split(path.sep).join("/");
@@ -73,6 +76,12 @@ function pushWarning(result, code, file, message) {
   result.warnings.push({ code, file: file ?? ".", message });
 }
 
+function pushErrorOnce(result, code, file, message) {
+  if (!result.errors.some((error) => error.code === code && error.file === file)) {
+    pushError(result, code, file, message);
+  }
+}
+
 async function hasContent(directory) {
   try {
     return (await readdir(directory)).length > 0;
@@ -81,12 +90,12 @@ async function hasContent(directory) {
   }
 }
 
-async function readText(file) {
+async function readText(file, maxBytes = DEFAULT_MAX_FILE_BYTES) {
   const buffer = await readFile(file);
-  if (buffer.length > TEXT_READ_LIMIT) {
+  if (buffer.length > maxBytes) {
     return null;
   }
-  return buffer.toString("utf8");
+  return buffer.toString("utf8").replace(/\r\n?/g, "\n");
 }
 
 async function walkFiles(repoRoot, skipPaths = new Set()) {
@@ -161,10 +170,17 @@ function parseManifest(text) {
   return entries;
 }
 
-/** Remove fenced code blocks and inline code while preserving line numbers. */
+/**
+ * Remove fenced code, indented code and inline code while preserving line
+ * numbers. Indented code follows CommonMark closely enough for audits: a line
+ * indented four spaces (or a tab) starts code after a blank line or while an
+ * indented block is open.
+ */
 function stripCode(markdown) {
   const output = [];
   let fence = null;
+  let indented = false;
+  let previousBlank = true;
   for (const line of markdown.split("\n")) {
     const marker = line.match(/^\s*(`{3,}|~{3,})/);
     if (marker) {
@@ -174,23 +190,65 @@ function stripCode(markdown) {
         fence = null;
       }
       output.push("");
+      previousBlank = false;
       continue;
     }
     if (fence) {
       output.push("");
+      previousBlank = false;
       continue;
+    }
+    const isIndented = /^(?: {4}|\t)/.test(line);
+    if (isIndented && (indented || previousBlank)) {
+      indented = true;
+      output.push("");
+      previousBlank = false;
+      continue;
+    }
+    if (line.trim() !== "") {
+      indented = false;
+      previousBlank = false;
+    } else {
+      previousBlank = true;
     }
     output.push(line.replace(/`[^`\n]*`/g, ""));
   }
   return output.join("\n");
 }
 
+function normalizeReferenceLabel(label) {
+  return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Extract inline and reference-style links: [text](target), [text][label],
+ * [label][], shortcut [label] and their image forms. Shortcut brackets count
+ * only when a matching definition exists, so ordinary bracket text and task
+ * checkboxes are not links.
+ */
 function extractLinks(markdown) {
+  const definitions = new Map();
+  const lines = markdown.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const definition = lines[index].match(/^ {0,3}\[([^\]]+)\]:\s*(<[^>]+>|\S+)/);
+    if (!definition) continue;
+    const label = normalizeReferenceLabel(definition[1]);
+    if (!label || label.startsWith("^")) continue;
+    if (!definitions.has(label)) definitions.set(label, definition[2]);
+    lines[index] = " ".repeat(lines[index].length);
+  }
+  const text = lines.join("\n");
   const links = [];
-  const pattern = /!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
+  const pattern = /(!?)\[([^\]]*)\](?:\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)|\[([^\]]*)\])?/g;
   let match;
-  while ((match = pattern.exec(markdown)) !== null) {
-    let target = match[1];
+  while ((match = pattern.exec(text)) !== null) {
+    let target = match[3];
+    if (target === undefined && match[4] !== undefined) {
+      target = definitions.get(normalizeReferenceLabel(match[4] || match[2]));
+    } else if (target === undefined && match[4] === undefined) {
+      target = definitions.get(normalizeReferenceLabel(match[2]));
+    }
+    if (!target) continue;
     if (target.startsWith("<") && target.endsWith(">")) target = target.slice(1, -1);
     links.push({ target, index: match.index });
   }
@@ -229,7 +287,7 @@ function git(root, args) {
   }
 }
 
-async function validateSubmodules({ root, result, rootIsGit, requireInternal }) {
+async function validateSubmodules({ root, result, rootIsGit }) {
   const summary = { expected: Object.keys(EXPECTED_SUBMODULES).length, configured: [], gitlinks: {}, origins: {} };
   result.summary.submodules = summary;
   const gitmodules = path.join(root, ".gitmodules");
@@ -283,25 +341,25 @@ async function validateSubmodules({ root, result, rootIsGit, requireInternal }) 
         if (match && head && head !== match[1]) {
           pushWarning(result, "SUBMODULE_HEAD_MISMATCH", submodulePath, `HEAD ${head.slice(0, 12)} differs from gitlink ${match[1].slice(0, 12)}; commit the gitlink`);
         }
-      } else if (submodulePath === "docs/internal" && requireInternal) {
-        pushError(result, "INTERNAL_DOCS_MISSING", submodulePath, "docs/internal is required but not checked out");
       }
     }
-  } else if (requireInternal && !existsSync(path.join(root, "docs/internal"))) {
-    pushError(result, "INTERNAL_DOCS_MISSING", "docs/internal", "docs/internal is required but not present");
   }
   return entries;
 }
 
-async function validateManifest({ repoRoot, label, files, submodulePaths, result, isMain }) {
+async function validateManifest({ repoRoot, label, files, submodulePaths, result, isMain, maxFileBytes }) {
   const manifestPath = path.join(repoRoot, MANIFEST);
-  const summary = { entries: 0, files: files.length };
-  result.summary[label] = { ...(result.summary[label] ?? {}), ...summary };
+  result.summary[label] = { ...(result.summary[label] ?? {}), files: files.length, manifestEntries: 0 };
   if (!existsSync(manifestPath)) {
     pushError(result, "MANIFEST_MISSING", MANIFEST, `${label}: missing ${MANIFEST}`);
     return;
   }
-  const entries = parseManifest((await readText(manifestPath)) ?? "");
+  const manifestText = await readText(manifestPath, maxFileBytes);
+  if (manifestText === null) {
+    pushErrorOnce(result, "FILE_TOO_LARGE", MANIFEST, `${label}: manifest exceeds the audit size limit`);
+    return;
+  }
+  const entries = parseManifest(manifestText);
   result.summary[label].manifestEntries = entries.length;
   const seen = new Set();
   const directoryEntries = [];
@@ -314,7 +372,10 @@ async function validateManifest({ repoRoot, label, files, submodulePaths, result
       pushError(result, "MANIFEST_BAD_ROW", MANIFEST, `${label}: entry ${entry.raw} needs purpose and verification`);
     }
     const virtualSubmodule = isMain && submodulePaths.has(entry.path);
-    if (!existsSync(path.join(repoRoot, entry.path)) && !virtualSubmodule) {
+    const resolved = path.resolve(repoRoot, entry.path);
+    if (path.isAbsolute(entry.path) || !isInside(repoRoot, resolved)) {
+      pushError(result, "MANIFEST_PATH_OUTSIDE", MANIFEST, `${label}: entry ${entry.raw} escapes the repository root`);
+    } else if (!existsSync(resolved) && !virtualSubmodule) {
       pushError(result, "MANIFEST_ENTRY_MISSING", MANIFEST, `${label}: entry ${entry.raw} does not exist`);
     }
     if (entry.isDir) {
@@ -331,13 +392,16 @@ async function validateManifest({ repoRoot, label, files, submodulePaths, result
   }
 }
 
-async function validateMarkdown({ repoRoot, label, files, result }) {
+async function validateMarkdown({ repoRoot, label, files, result, maxFileBytes }) {
   const markdownFiles = files.filter((file) => MARKDOWN.test(file));
   const graph = new Map();
   let linkCount = 0;
   for (const file of markdownFiles) {
-    const text = await readText(path.join(repoRoot, file));
-    if (text === null) continue;
+    const text = await readText(path.join(repoRoot, file), maxFileBytes);
+    if (text === null) {
+      pushErrorOnce(result, "FILE_TOO_LARGE", file, `${label}: file exceeds the audit size limit`);
+      continue;
+    }
     const prose = stripCode(text);
     for (const [pattern, description] of PLACEHOLDER_PATTERNS) {
       const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
@@ -396,13 +460,17 @@ async function validateMarkdown({ repoRoot, label, files, result }) {
   }
 }
 
-async function validatePublic({ repoRoot, files, result }) {
+async function validatePublic({ repoRoot, files, result, maxFileBytes }) {
   const requirementsPath = path.join(repoRoot, "REQUIREMENTS.md");
   if (!existsSync(requirementsPath)) {
     pushError(result, "REQUIRED_DOC_MISSING", "REQUIREMENTS.md", "public docs require REQUIREMENTS.md");
-    return;
+    return null;
   }
-  const text = (await readText(requirementsPath)) ?? "";
+  const text = await readText(requirementsPath, maxFileBytes);
+  if (text === null) {
+    pushErrorOnce(result, "FILE_TOO_LARGE", "REQUIREMENTS.md", "requirements exceed the audit size limit");
+    return null;
+  }
   const definitions = new Map();
   for (const line of text.split(/\r?\n/)) {
     const cells = tableCells(line);
@@ -427,7 +495,11 @@ async function validatePublic({ repoRoot, files, result }) {
     pushError(result, "REQ_CATEGORY_MISSING", "REQUIREMENTS.md", "no non-functional requirement defined");
   }
   for (const file of files.filter((candidate) => MARKDOWN.test(candidate))) {
-    const content = (await readText(path.join(repoRoot, file))) ?? "";
+    const content = await readText(path.join(repoRoot, file), maxFileBytes);
+    if (content === null) {
+      pushErrorOnce(result, "FILE_TOO_LARGE", file, "public: file exceeds the audit size limit");
+      continue;
+    }
     for (const match of content.matchAll(/\bREQ-[A-Z]+-\d{3}\b/g)) {
       if (!definitions.has(match[0])) {
         pushError(result, "ID_UNKNOWN_REFERENCE", file, `requirement ${match[0]} is not defined`);
@@ -444,7 +516,11 @@ async function validatePublic({ repoRoot, files, result }) {
     for (const name of entries) {
       const file = `adr/${name}`;
       const filename = name.match(/^(\d{4})-[a-z0-9][a-z0-9-]*\.md$/);
-      const content = (await readText(path.join(adrDirectory, name))) ?? "";
+      const content = await readText(path.join(adrDirectory, name), maxFileBytes);
+      if (content === null) {
+        pushErrorOnce(result, "FILE_TOO_LARGE", file, "ADR exceeds the audit size limit");
+        continue;
+      }
       const heading = content.match(/^# ADR-(\d{4}):\s+\S/m);
       if (!filename) {
         pushError(result, "ADR_FILENAME_INVALID", file, "expected NNNN-slug.md");
@@ -467,6 +543,7 @@ async function validatePublic({ repoRoot, files, result }) {
     requirements: definitions.size,
     adrs: adrIds.size,
   };
+  return new Set(definitions.keys());
 }
 
 function detectDependencyCycle(dependencies) {
@@ -492,13 +569,23 @@ function detectDependencyCycle(dependencies) {
   return cycle;
 }
 
-async function validateInternal({ repoRoot, result }) {
+async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes }) {
   const catalogPath = path.join(repoRoot, "ISSUE-CATALOG.md");
   if (!existsSync(catalogPath)) {
     pushError(result, "REQUIRED_DOC_MISSING", "ISSUE-CATALOG.md", "internal docs require ISSUE-CATALOG.md");
     return;
   }
-  const catalog = (await readText(catalogPath)) ?? "";
+  const catalog = await readText(catalogPath, maxFileBytes);
+  if (catalog === null) {
+    pushErrorOnce(result, "FILE_TOO_LARGE", "ISSUE-CATALOG.md", "issue catalog exceeds the audit size limit");
+    return;
+  }
+  for (const [index, line] of catalog.split("\n").entries()) {
+    if (!/^#{1,6}\s+ISS-/.test(line)) continue;
+    if (!/^### ISS-M[0-5]-\d{3} · .+$/.test(line)) {
+      pushError(result, "ISSUE_HEADING_INVALID", "ISSUE-CATALOG.md", `line ${index + 1}: expected '### ISS-M<0-5>-<NNN> · Title'`);
+    }
+  }
   const headings = [...catalog.matchAll(/^### (ISS-M[0-5]-\d{3}) · .+$/gm)];
   const ids = new Map();
   const dependencies = new Map();
@@ -530,6 +617,14 @@ async function validateInternal({ repoRoot, result }) {
     }
     const deps = depends && depends[1].trim() !== "ninguna" ? [...depends[1].matchAll(/ISS-M[0-9]+-\d{3}/g)].map((entry) => entry[0]) : [];
     dependencies.set(id, deps);
+    const requirements = block.match(/^- Requisitos: (.+)$/m);
+    if (requirements && requirementIds) {
+      for (const requirement of requirements[1].matchAll(/REQ-[A-Z]+-\d{3}/g)) {
+        if (!requirementIds.has(requirement[0])) {
+          pushError(result, "ISSUE_REQUIREMENT_UNKNOWN", "ISSUE-CATALOG.md", `${id} references undefined ${requirement[0]}`);
+        }
+      }
+    }
   }
   if (ids.size === 0) {
     pushError(result, "ISSUE_MILESTONE_EMPTY", "ISSUE-CATALOG.md", "no issue definitions found");
@@ -551,6 +646,33 @@ async function validateInternal({ repoRoot, result }) {
   const cycle = detectDependencyCycle(dependencies);
   if (cycle) {
     pushError(result, "ISSUE_DEPENDENCY_CYCLE", "ISSUE-CATALOG.md", cycle.join(" -> "));
+  }
+
+  const filePlanPath = path.join(repoRoot, "FILE-PLAN.md");
+  if (!existsSync(filePlanPath)) {
+    pushError(result, "REQUIRED_DOC_MISSING", "FILE-PLAN.md", "internal docs require FILE-PLAN.md");
+  } else {
+    const filePlan = await readText(filePlanPath, maxFileBytes);
+    if (filePlan === null) {
+      pushErrorOnce(result, "FILE_TOO_LARGE", "FILE-PLAN.md", "file plan exceeds the audit size limit");
+    } else {
+      const planned = new Set();
+      for (const line of filePlan.split("\n")) {
+        const row = line.match(/^\| `([^`]+)` \|/);
+        if (row && !row[1].endsWith("/")) planned.add(row[1]);
+      }
+      const delivered = new Set();
+      for (const block of ids.values()) {
+        const line = block.match(/^- Entregables: (.+)$/m);
+        if (!line) continue;
+        for (const token of line[1].matchAll(/`([^`]+)`/g)) delivered.add(token[1].replace(/\/+$/, ""));
+      }
+      for (const plannedPath of planned) {
+        if (!delivered.has(plannedPath)) {
+          pushError(result, "PLAN_FILE_UNOWNED", "FILE-PLAN.md", `${plannedPath} has no delivering issue`);
+        }
+      }
+    }
   }
 
   const decisionPath = path.join(repoRoot, "DECISION-LOG.md");
@@ -588,7 +710,7 @@ async function validateInternal({ repoRoot, result }) {
   };
 }
 
-async function validateSecrets({ repoRoot, files, result }) {
+async function validateSecrets({ repoRoot, files, result, maxFileBytes }) {
   let scanned = 0;
   for (const file of files) {
     const absolute = path.join(repoRoot, file);
@@ -598,8 +720,10 @@ async function validateSecrets({ repoRoot, files, result }) {
     } catch {
       continue;
     }
-    if (buffer.length > SECRET_SCAN_LIMIT) continue;
-    if (buffer.subarray(0, 8192).includes(0)) continue;
+    if (buffer.length > maxFileBytes) {
+      pushErrorOnce(result, "FILE_TOO_LARGE", file, "file exceeds the audit size limit");
+      continue;
+    }
     const text = buffer.toString("utf8");
     scanned += 1;
     for (const [pattern, description] of SECRET_PATTERNS) {
@@ -628,6 +752,7 @@ export async function audit(options = {}) {
   const requireInternal = options.requireInternal ?? false;
   const requirePublic = options.requirePublic ?? false;
   const checkGit = options.checkGit ?? true;
+  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const result = {
     root,
     scope,
@@ -636,21 +761,22 @@ export async function audit(options = {}) {
     summary: { main: {}, public: null, internal: null, submodules: null },
   };
   const rootIsGit = checkGit && isGitRepository(root);
-  const submodules = await validateSubmodules({ root, result, rootIsGit, requireInternal });
+  const submodules = await validateSubmodules({ root, result, rootIsGit });
   const submodulePaths = new Set(submodules.keys());
 
   const mainFiles = await walkFiles(root, submodulePaths);
-  await validateManifest({ repoRoot: root, label: "main", files: mainFiles, submodulePaths, result, isMain: true });
-  await validateMarkdown({ repoRoot: root, label: "main", files: mainFiles, result });
-  await validateSecrets({ repoRoot: root, files: mainFiles, result });
+  await validateManifest({ repoRoot: root, label: "main", files: mainFiles, submodulePaths, result, isMain: true, maxFileBytes });
+  await validateMarkdown({ repoRoot: root, label: "main", files: mainFiles, result, maxFileBytes });
+  await validateSecrets({ repoRoot: root, files: mainFiles, result, maxFileBytes });
 
   const publicRoot = path.join(root, "docs/public");
+  let requirementIds = null;
   if (await hasContent(publicRoot)) {
     const publicFiles = await walkFiles(publicRoot);
-    await validateManifest({ repoRoot: publicRoot, label: "public", files: publicFiles, submodulePaths: new Set(), result, isMain: false });
-    await validateMarkdown({ repoRoot: publicRoot, label: "public", files: publicFiles, result });
-    await validatePublic({ repoRoot: publicRoot, files: publicFiles, result });
-    await validateSecrets({ repoRoot: publicRoot, files: publicFiles, result });
+    await validateManifest({ repoRoot: publicRoot, label: "public", files: publicFiles, submodulePaths: new Set(), result, isMain: false, maxFileBytes });
+    await validateMarkdown({ repoRoot: publicRoot, label: "public", files: publicFiles, result, maxFileBytes });
+    requirementIds = await validatePublic({ repoRoot: publicRoot, files: publicFiles, result, maxFileBytes });
+    await validateSecrets({ repoRoot: publicRoot, files: publicFiles, result, maxFileBytes });
   } else if (requirePublic) {
     pushError(result, "PUBLIC_DOCS_MISSING", "docs/public", "docs/public is required but not checked out");
   } else {
@@ -663,10 +789,10 @@ export async function audit(options = {}) {
     const internalRoot = path.join(root, "docs/internal");
     if (await hasContent(internalRoot)) {
       const internalFiles = await walkFiles(internalRoot);
-      await validateManifest({ repoRoot: internalRoot, label: "internal", files: internalFiles, submodulePaths: new Set(), result, isMain: false });
-      await validateMarkdown({ repoRoot: internalRoot, label: "internal", files: internalFiles, result });
-      await validateInternal({ repoRoot: internalRoot, result });
-      await validateSecrets({ repoRoot: internalRoot, files: internalFiles, result });
+      await validateManifest({ repoRoot: internalRoot, label: "internal", files: internalFiles, submodulePaths: new Set(), result, isMain: false, maxFileBytes });
+      await validateMarkdown({ repoRoot: internalRoot, label: "internal", files: internalFiles, result, maxFileBytes });
+      await validateInternal({ repoRoot: internalRoot, result, requirementIds, maxFileBytes });
+      await validateSecrets({ repoRoot: internalRoot, files: internalFiles, result, maxFileBytes });
     } else if (requireInternal) {
       pushError(result, "INTERNAL_DOCS_MISSING", "docs/internal", "docs/internal is required but not checked out");
     } else {

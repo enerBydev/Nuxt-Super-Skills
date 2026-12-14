@@ -25,7 +25,7 @@ function issue(milestone, index, dependency) {
     `- Depende: ${dependency}`,
     "- Requisitos: REQ-F-001",
     "- Alcance: Fixture scope for the audit.",
-    "- Entregables: `fixture.txt`.",
+    `- Entregables: \`fixture.txt\`${milestone === 0 ? ", \`src/owned.ts\`" : ""}.`,
     "- Aceptación:",
     "  - [ ] Fixture acceptance one.",
     "  - [ ] Fixture acceptance two.",
@@ -105,12 +105,21 @@ export async function createFixture() {
     "# Fixture internal docs",
     "",
     "- [Issue catalog](ISSUE-CATALOG.md)",
+    "- [File plan](FILE-PLAN.md)",
     "- [Decision log](DECISION-LOG.md)",
     "- [Risk register](RISK-REGISTER.md)",
     "- [Manifest](FILE-MANIFEST.md)",
     "",
   ].join("\n"));
   await set("docs/internal/ISSUE-CATALOG.md", catalog);
+  await set("docs/internal/FILE-PLAN.md", [
+    "# File plan",
+    "",
+    "| Archivo | Propósito | Dueño | Verificación | Riesgo |",
+    "| --- | --- | --- | --- | --- |",
+    "| `src/owned.ts` | Owned fixture file | core | Fixture test | low |",
+    "",
+  ].join("\n"));
   await set("docs/internal/DECISION-LOG.md", "# Decisions\n\n### DEC-001 · Fixture decision\n\n- Status: accepted\n");
   await set("docs/internal/RISK-REGISTER.md", [
     "# Risks",
@@ -125,6 +134,7 @@ export async function createFixture() {
     manifest([
       ["README.md", "Fixture index"],
       ["ISSUE-CATALOG.md", "Fixture catalog"],
+      ["FILE-PLAN.md", "Fixture file plan"],
       ["DECISION-LOG.md", "Fixture decisions"],
       ["RISK-REGISTER.md", "Fixture risks"],
       ["FILE-MANIFEST.md", "Fixture manifest"],
