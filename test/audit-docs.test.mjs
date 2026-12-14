@@ -1,0 +1,221 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { audit } from "../scripts/audit-docs.mjs";
+import { appendManifestRow, createFixture } from "../test-support/fixture.mjs";
+
+function codes(result) {
+  return new Set(result.errors.map((error) => error.code));
+}
+
+async function withFixture(t) {
+  const fixture = await createFixture();
+  t.after(() => fixture.cleanup());
+  return fixture;
+}
+
+async function run(fixture, options = {}) {
+  return audit({ root: fixture.dir, scope: "all", requireInternal: true, checkGit: false, ...options });
+}
+
+test("a complete fixture passes the audit", async (t) => {
+  const fixture = await withFixture(t);
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.summary.public.requirements, 2);
+  assert.equal(result.summary.public.adrs, 1);
+  assert.equal(result.summary.internal.issues, 6);
+});
+
+test("public scope passes when docs/internal is absent", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.remove("docs/internal");
+  const result = await run(fixture, { scope: "public", requireInternal: false });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.summary.internal, null);
+});
+
+test("requiring docs/internal fails when it is absent", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.remove("docs/internal");
+  const result = await run(fixture, { requireInternal: true });
+  assert.ok(codes(result).has("INTERNAL_DOCS_MISSING"));
+});
+
+test("requiring docs/public fails when it is absent", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.remove("docs/public");
+  const result = await run(fixture, { scope: "public", requireInternal: false, requirePublic: true });
+  assert.ok(codes(result).has("PUBLIC_DOCS_MISSING"));
+});
+
+test("an unlisted file is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/EXTRA.md", "# Extra\n");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("MANIFEST_UNLISTED_FILE"));
+});
+
+test("a manifest entry for a missing file is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await appendManifestRow(fixture, "docs/public", "| `GHOST.md` | Ghost | Documentation audit |");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("MANIFEST_ENTRY_MISSING"));
+});
+
+test("a broken local link is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", `${readme}\n[broken](MISSING.md)\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("LINK_BROKEN"));
+});
+
+test("a duplicate requirement ID is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const requirements = await fixture.read("docs/public/REQUIREMENTS.md");
+  await fixture.write(
+    "docs/public/REQUIREMENTS.md",
+    `${requirements}| REQ-F-001 | Duplicate | Fixture test | M1 |\n`,
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ID_DUPLICATE"));
+});
+
+test("a duplicate ADR ID is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/adr/0001-second.md", "# ADR-0001: Second\n");
+  await appendManifestRow(fixture, "docs/public", "| `adr/0001-second.md` | Second ADR | Documentation audit |");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ID_DUPLICATE"));
+});
+
+test("a duplicate issue ID is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", `${catalog}\n### ISS-M0-001 · Duplicate\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ID_DUPLICATE"));
+});
+
+test("an unknown issue dependency is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace("- Depende: ISS-M0-001", "- Depende: ISS-M9-001"));
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ISSUE_DEPENDENCY_UNKNOWN"));
+});
+
+test("a dependency cycle is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace("- Depende: ninguna", "- Depende: ISS-M5-001"));
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ISSUE_DEPENDENCY_CYCLE"));
+});
+
+test("a pending-work marker in prose is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\nTODO: finish this section\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("PLACEHOLDER_FOUND"));
+});
+
+test("a pending-work marker inside code is not a placeholder", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\n\`TODO\` is shown here as an example token.\n`);
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("PLACEHOLDER_FOUND"));
+});
+
+test("a wrong submodule URL mapping is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const gitmodules = await fixture.read(".gitmodules");
+  await fixture.write(
+    ".gitmodules",
+    gitmodules.replace("https://github.com/enerBydev/Nuxt-Super-Skills-docs.git", "https://github.com/enerBydev/other-docs.git"),
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("SUBMODULE_MAPPING"));
+});
+
+test("credentials embedded in a submodule URL are detected", async (t) => {
+  const fixture = await withFixture(t);
+  const gitmodules = await fixture.read(".gitmodules");
+  await fixture.write(
+    ".gitmodules",
+    gitmodules.replace("https://github.com/enerBydev/Nuxt-Super-Skills-docs.git", "https://user:token@github.com/enerBydev/Nuxt-Super-Skills-docs.git"),
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("SUBMODULE_CREDENTIALS"));
+});
+
+test("a high-confidence secret pattern is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/leak.txt", `token: ghp_${"A".repeat(36)}\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("SECRET_FOUND"));
+});
+
+test("an unreachable document is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/ORPHAN.md", "# Orphan\n");
+  await appendManifestRow(fixture, "docs/public", "| `ORPHAN.md` | Orphan | Documentation audit |");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("DOC_UNREACHABLE"));
+});
+
+test("a duplicate manifest entry is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await appendManifestRow(fixture, "docs/public", "| `README.md` | Duplicate | Documentation audit |");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("MANIFEST_DUPLICATE_ENTRY"));
+});
+
+test("an ADR filename that disagrees with its heading is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.rename("docs/public/adr/0001-example.md", "docs/public/adr/0002-example.md");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ADR_FILENAME_MISMATCH"));
+});
+
+test("an invalid requirement ID is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const requirements = await fixture.read("docs/public/REQUIREMENTS.md");
+  await fixture.write(
+    "docs/public/REQUIREMENTS.md",
+    `${requirements}| REQ-X-1 | Invalid | Fixture test | M1 |\n`,
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ID_INVALID"));
+});
+
+test("an incomplete issue section is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  const mutated = catalog.replace(
+    /(### ISS-M2-001[\s\S]*?)- Aceptación:\n(?:  - \[ \].*\n)+/,
+    "$1- Aceptación:\n",
+  );
+  assert.notEqual(mutated, catalog);
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", mutated);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ISSUE_SECTION_INCOMPLETE"));
+});
+
+test("a manifest row without purpose or verification is detected", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/NEW.md", "# New\n");
+  await appendManifestRow(fixture, "docs/public", "| `NEW.md` |  |  |");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("MANIFEST_BAD_ROW"));
+});
+
+test("a reference to an undefined requirement is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\nSee REQ-F-999.\n`);
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ID_UNKNOWN_REFERENCE"));
+});
