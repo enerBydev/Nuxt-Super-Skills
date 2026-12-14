@@ -1,0 +1,195 @@
+# Contributing
+
+Thanks for contributing to Nuxt Super Skills. This guide covers the current M0
+repository: documentation, the documentation audit and repository governance.
+The runtime (core, CLI, MCP server, adapters) is planned for M1–M5 and is not
+installable yet; do not document planned commands as if they worked.
+
+## Before you start
+
+- Read [README.md](README.md), [AGENTS.md](AGENTS.md) and the public
+  architecture and requirements:
+  <https://github.com/enerBydev/Nuxt-Super-Skills-docs>.
+- Search open and closed issues before opening a new one.
+- One issue per change. Use the [issue template](.github/ISSUE_TEMPLATE/issue.md)
+  and keep the canonical `ISS-M<phase>-<NNN>` ID in the title and body.
+- Security problems never go in a public issue: follow [SECURITY.md](SECURITY.md).
+
+## Environment
+
+- Node.js 22 or newer (`node --version`) and npm.
+- Git with submodule support. SSH is only needed for the private documentation.
+- M0 has no npm dependencies, so `npm install` is not required.
+
+Clone and initialize only the public documentation (no private credentials):
+
+```bash
+git clone https://github.com/enerBydev/Nuxt-Super-Skills.git
+cd Nuxt-Super-Skills
+git submodule update --init docs/public
+```
+
+Maintainers with access to the private documentation initialize it over SSH:
+
+```bash
+git submodule update --init docs/internal
+```
+
+Public work must never require `docs/internal`: `npm test`,
+`npm run docs:audit:public` and the public CI workflow run without it. See
+[docs/README.md](docs/README.md) for submodule access and pinning. Never put a
+token, key or private content in `.gitmodules`, a document, a test or a log.
+
+## One issue, one branch, one worktree, one PR
+
+Work is never committed directly to `main` or `develop`. Both are protected:
+changes enter through a pull request, the `docs` check must pass, and
+force-pushes and branch deletion are rejected.
+
+1. Create `issue-<github-number>-<slug>` from the current `develop`.
+2. Use a dedicated worktree; never use the maintainer's main worktree.
+
+```bash
+git fetch origin
+git worktree add ../Nuxt-Super-Skills-worktrees/issue-<n>-<slug> \
+  -b issue-<n>-<slug> origin/develop
+cd ../Nuxt-Super-Skills-worktrees/issue-<n>-<slug>
+git submodule update --init docs/public
+```
+
+3. One issue owns the branch. Do not reuse it for another issue.
+4. Each documentation submodule gets its own `issue-<n>-<slug>` branch and PR.
+5. `staging` is temporary and on demand: it is created from a release
+   candidate, receives no feature work and is deleted after promotion or
+   rejection. There is no permanent `staging` branch.
+
+## Commits
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) in English:
+`feat`, `fix`, `docs`, `test`, `ci`, `chore`, `refactor`, `build`. Keep one
+logical change per commit and do not mix public docs, private docs and code when
+they can be separated.
+
+Add OMC trailers when they carry real context:
+
+```text
+docs(governance): add contribution and security policies
+
+Constraint: Public work must not require the private documentation repository
+Rejected: Publish the security policy only after M4 | reporters need a channel now
+Directive: Repin submodule gitlinks only after the docs PR is merged
+Confidence: high
+Scope-risk: narrow
+Not-tested: GitHub private vulnerability reporting is enabled on the remote
+```
+
+`Not-tested` is mandatory when something was not verified. Never omit it to
+look green, and never claim a result you did not execute.
+
+## Documentation changes and gitlink order
+
+Public docs live in `docs/public`; private engineering docs live in
+`docs/internal`. Each document has exactly one home. Never edit a submodule
+file from the main repository.
+
+1. Change the documentation repository on its issue branch, commit, push and
+   open its PR.
+2. Merge the documentation PR.
+3. In the main repository, update the gitlink to the merged commit.
+4. Commit the gitlink with the related main-repository change and open the main
+   PR.
+
+A gitlink must not point at an unmerged branch tip in a PR that will be
+integrated. The orchestrator repins gitlinks to merged documentation commits
+before promotion.
+
+## Pull requests
+
+Open the PR against `develop`. `main` receives release PRs only. Fill in the
+[pull request template](.github/pull_request_template.md); a PR without evidence
+is not reviewed. It must include:
+
+- the linked issue and canonical `ISS-M...` ID;
+- scope and affected repositories (main, `docs/public`, `docs/internal`);
+- new or changed files and manifest updates;
+- exact commands and their results;
+- functional evidence, not only a green test count;
+- limitations and `Not-tested`;
+- developer/evaluator handoff;
+- documentation PR and gitlink order;
+- privacy/security notes and rollout/rollback when relevant.
+
+## Independent SubQ developer/evaluator loop
+
+Every issue runs an independent SubQ developer/evaluator loop:
+
+- The developer implements, tests and records evidence.
+- The evaluator reproduces the work, attacks it against the issue contract and
+  does not edit the implementation.
+- The same agent cannot be developer and evaluator in the same cycle.
+- Findings carry a severity: blocking, critical, high, medium or low. A cycle
+  does not close with an open blocking, critical or high finding.
+- Repeat developer → evaluator until no blocking finding remains, then open the
+  PR.
+- Evidence, limitations and exact commands go to the PR and to the internal
+  evaluation log.
+
+## Tests and audits
+
+Run from the worktree root:
+
+```bash
+npm test                       # node --test test/
+npm run docs:audit             # main + public + internal when present
+npm run docs:audit:public      # public-only; never reads docs/internal
+npm run docs:audit:strict      # requires docs/internal
+node scripts/audit-docs.mjs --json
+git diff --check
+git status --short
+git submodule status
+```
+
+In a public-only checkout exactly one test is skipped: the integration test that
+requires `docs/internal`. The skip is explicit and expected, and
+`docs:audit:strict` cannot run there. Report the exact commands and output in
+the PR.
+
+## Manifests and documentation
+
+Every tracked file appears exactly once in its repository's
+`FILE-MANIFEST.md`, and every manifest entry exists. Add or remove manifest rows
+in the same change as the file. Documentation must be reachable from the README
+and must not contain a pending-work marker or a planned feature presented as
+available. User-facing behavior goes to `docs/public`; evidence and operating
+detail go to `docs/internal`.
+
+## Labels
+
+Work is classified with M0–M5 milestone labels, `type:*` and `priority:*`;
+existing `phase-*`, `orchestration`, `quality`, `documentation` and
+`security` labels remain. The internal operations protocol holds the exact
+catalog and rollout commands.
+
+## Definition of done
+
+- [ ] Issue acceptance criteria are met with executed evidence.
+- [ ] `npm test` passes.
+- [ ] `npm run docs:audit` passes; `--require-internal` when internal docs changed.
+- [ ] `git diff --check` is clean.
+- [ ] Every added or changed file is reflected in the manifest.
+- [ ] No pending-work marker, stub or planned feature presented as available.
+- [ ] No secret or private content in a public repository.
+- [ ] Documentation submodule commits are pushed and gitlinks are repinned after merge.
+- [ ] The independent evaluator has no open blocking, critical or high finding.
+- [ ] Evidence, limitations and exact commands are in the PR and `EVALUATION-LOG.md`.
+
+## Honest limitations
+
+- M0 has no runtime, no npm dependencies and no installable CLI or MCP server.
+- `docs/internal` is private and optional; only maintainers can run the strict audit.
+- With a single GitHub identity, GitHub cannot enforce an independent approval.
+  The developer/evaluator loop is procedural and recorded in the internal
+  evaluation log.
+- Branch protection, labels and private vulnerability reporting are remote
+  settings applied and verified by the orchestrator, not repository files.
+- Local evidence is Linux; other platforms arrive with the M4 CI matrix.

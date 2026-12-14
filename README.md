@@ -72,6 +72,8 @@ for public work: public tests and builds never require it.
 
 - File manifest: [FILE-MANIFEST.md](FILE-MANIFEST.md)
 - Development rules for agents: [AGENTS.md](AGENTS.md)
+- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security policy and private reporting: [SECURITY.md](SECURITY.md)
 - Documentation workspace and submodule access: [docs/README.md](docs/README.md)
 - Public docs: <https://github.com/enerBydev/Nuxt-Super-Skills-docs>
 - Internal docs: private repository, linked as `docs/internal` for maintainers.

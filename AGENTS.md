@@ -79,7 +79,7 @@ when the runtime exists. They are not documented here as if they worked today.
 8. The orchestrator updates gitlinks to merged docs commits before promotion.
 
 Do not work in the user's main worktree. Do not push directly to `main` or
-`develop`.
+`develop`. The full contribution guide is `CONTRIBUTING.md`.
 
 ## Commits
 
@@ -116,4 +116,4 @@ Not-tested: Host adapter installation
 - The MCP server is read-only; never add a write, shell or network tool without
   an ADR and explicit approval.
 - Never paste credentials into `.gitmodules`, config, docs, tests or logs.
-- Report vulnerabilities privately to the repository maintainers; a public security policy is planned.
+- Report vulnerabilities privately as described in `SECURITY.md`; never open a public issue with exploit details.
