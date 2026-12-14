@@ -46,6 +46,8 @@ const SECRET_PATTERNS = [
   [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key"],
   [/\bASIA[0-9A-Z]{16}\b/, "AWS temporary access key"],
   [/-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----/, "private key"],
+  [/-----BEGIN PGP\s+PRIVATE\s+KEY\s+BLOCK-----/, "PGP private key block"],
+  [/-----BEGIN SSH2\s+ENCRYPTED\s+PRIVATE\s+KEY-----/, "SSH2 encrypted private key"],
   [/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, "Slack token"],
   [/\bnpm_[A-Za-z0-9]{36}\b/, "npm token"],
   [/\bglpat-[A-Za-z0-9_-]{20,}\b/, "GitLab token"],
@@ -170,6 +172,31 @@ function parseManifest(text) {
   return entries;
 }
 
+/** Remove inline code spans of any backtick length, preserving length. */
+function stripInlineCode(line) {
+  let output = "";
+  let index = 0;
+  while (index < line.length) {
+    if (line[index] !== "`") {
+      output += line[index];
+      index += 1;
+      continue;
+    }
+    let end = index;
+    while (line[end] === "`") end += 1;
+    const ticks = line.slice(index, end);
+    const close = line.indexOf(ticks, end);
+    if (close === -1) {
+      output += ticks;
+      index = end;
+      continue;
+    }
+    output += " ".repeat(close + ticks.length - index);
+    index = close + ticks.length;
+  }
+  return output;
+}
+
 /**
  * Remove fenced code, indented code and inline code while preserving line
  * numbers. Indented code follows CommonMark closely enough for audits: a line
@@ -211,7 +238,27 @@ function stripCode(markdown) {
     } else {
       previousBlank = true;
     }
-    output.push(line.replace(/`[^`\n]*`/g, ""));
+    output.push(stripInlineCode(line));
+  }
+  return output.join("\n");
+}
+
+/** Blank fenced code (markers and content) while preserving line lengths. */
+function maskFencedCode(markdown) {
+  const output = [];
+  let fence = null;
+  for (const line of markdown.split("\n")) {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) {
+        fence = { char: marker[1][0], length: marker[1].length };
+      } else if (marker[1][0] === fence.char && marker[1].length >= fence.length) {
+        fence = null;
+      }
+      output.push(" ".repeat(line.length));
+      continue;
+    }
+    output.push(fence ? " ".repeat(line.length) : line);
   }
   return output.join("\n");
 }
@@ -239,7 +286,7 @@ function extractLinks(markdown) {
   }
   const text = lines.join("\n");
   const links = [];
-  const pattern = /(!?)\[([^\]]*)\](?:\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)|\[([^\]]*)\])?/g;
+  const pattern = /(?<!\\)(!?)\[([^\]]*)\](?:\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)|\[([^\]]*)\])?/g;
   let match;
   while ((match = pattern.exec(text)) !== null) {
     let target = match[3];
@@ -375,8 +422,13 @@ async function validateManifest({ repoRoot, label, files, submodulePaths, result
     const resolved = path.resolve(repoRoot, entry.path);
     if (path.isAbsolute(entry.path) || !isInside(repoRoot, resolved)) {
       pushError(result, "MANIFEST_PATH_OUTSIDE", MANIFEST, `${label}: entry ${entry.raw} escapes the repository root`);
-    } else if (!existsSync(resolved) && !virtualSubmodule) {
-      pushError(result, "MANIFEST_ENTRY_MISSING", MANIFEST, `${label}: entry ${entry.raw} does not exist`);
+    } else {
+      if (!existsSync(resolved) && !virtualSubmodule) {
+        pushError(result, "MANIFEST_ENTRY_MISSING", MANIFEST, `${label}: entry ${entry.raw} does not exist`);
+      }
+      if (!entry.isDir && (virtualSubmodule || (existsSync(resolved) && statSync(resolved).isDirectory()))) {
+        pushError(result, "MANIFEST_DIRECTORY_WITHOUT_SLASH", MANIFEST, `${label}: directory ${entry.raw} needs a trailing slash`);
+      }
     }
     if (entry.isDir) {
       if (!virtualSubmodule) {
@@ -569,6 +621,22 @@ function detectDependencyCycle(dependencies) {
   return cycle;
 }
 
+function isDependencyAncestor(dependencies, ancestor, descendant) {
+  if (ancestor === descendant) return true;
+  const seen = new Set();
+  const stack = [descendant];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (seen.has(current)) continue;
+    seen.add(current);
+    for (const dependency of dependencies.get(current) ?? []) {
+      if (dependency === ancestor) return true;
+      stack.push(dependency);
+    }
+  }
+  return false;
+}
+
 async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes }) {
   const catalogPath = path.join(repoRoot, "ISSUE-CATALOG.md");
   if (!existsSync(catalogPath)) {
@@ -580,20 +648,21 @@ async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes
     pushErrorOnce(result, "FILE_TOO_LARGE", "ISSUE-CATALOG.md", "issue catalog exceeds the audit size limit");
     return;
   }
-  for (const [index, line] of catalog.split("\n").entries()) {
+  const maskedCatalog = maskFencedCode(catalog);
+  for (const [index, line] of maskedCatalog.split("\n").entries()) {
     if (!/^#{1,6}\s+ISS-/.test(line)) continue;
     if (!/^### ISS-M[0-5]-\d{3} · .+$/.test(line)) {
       pushError(result, "ISSUE_HEADING_INVALID", "ISSUE-CATALOG.md", `line ${index + 1}: expected '### ISS-M<0-5>-<NNN> · Title'`);
     }
   }
-  const headings = [...catalog.matchAll(/^### (ISS-M[0-5]-\d{3}) · .+$/gm)];
+  const headings = [...maskedCatalog.matchAll(/^### (ISS-M[0-5]-\d{3}) · .+$/gm)];
   const ids = new Map();
   const dependencies = new Map();
   for (let index = 0; index < headings.length; index += 1) {
     const match = headings[index];
     const id = match[1];
-    const blockEnd = index + 1 < headings.length ? headings[index + 1].index : catalog.length;
-    const block = catalog.slice(match.index, blockEnd);
+    const blockEnd = index + 1 < headings.length ? headings[index + 1].index : maskedCatalog.length;
+    const block = maskedCatalog.slice(match.index, blockEnd);
     if (ids.has(id)) {
       pushError(result, "ID_DUPLICATE", "ISSUE-CATALOG.md", `duplicate issue ID ${id}`);
     }
@@ -618,10 +687,22 @@ async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes
     const deps = depends && depends[1].trim() !== "ninguna" ? [...depends[1].matchAll(/ISS-M[0-9]+-\d{3}/g)].map((entry) => entry[0]) : [];
     dependencies.set(id, deps);
     const requirements = block.match(/^- Requisitos: (.+)$/m);
-    if (requirements && requirementIds) {
-      for (const requirement of requirements[1].matchAll(/REQ-[A-Z]+-\d{3}/g)) {
-        if (!requirementIds.has(requirement[0])) {
-          pushError(result, "ISSUE_REQUIREMENT_UNKNOWN", "ISSUE-CATALOG.md", `${id} references undefined ${requirement[0]}`);
+    if (requirements) {
+      const value = requirements[1].trim();
+      if (value !== "ALL" && !/REQ-[A-Z]+-\d{3}/.test(value)) {
+        pushError(result, "ISSUE_REQUIREMENT_INVALID", "ISSUE-CATALOG.md", `${id} needs requirement IDs or ALL`);
+      }
+      if (requirementIds) {
+        const tokens = value === "ALL"
+          ? [...requirementIds]
+          : [...value.matchAll(/REQ-[A-Z]+-\d{3}/g)].map((requirement) => requirement[0]);
+        if (tokens.length === 0) {
+          pushError(result, "ISSUE_REQUIREMENT_UNKNOWN", "ISSUE-CATALOG.md", `${id} declares no requirement`);
+        }
+        for (const requirement of tokens) {
+          if (!requirementIds.has(requirement)) {
+            pushError(result, "ISSUE_REQUIREMENT_UNKNOWN", "ISSUE-CATALOG.md", `${id} references undefined ${requirement}`);
+          }
         }
       }
     }
@@ -662,14 +743,48 @@ async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes
         if (row && !row[1].endsWith("/")) planned.add(row[1]);
       }
       const delivered = new Set();
-      for (const block of ids.values()) {
+      const deliveredByIssue = new Map();
+      for (const [id, block] of ids) {
+        const issueDelivered = new Set();
         const line = block.match(/^- Entregables: (.+)$/m);
-        if (!line) continue;
-        for (const token of line[1].matchAll(/`([^`]+)`/g)) delivered.add(token[1].replace(/\/+$/, ""));
+        if (line) {
+          for (const token of line[1].matchAll(/`([^`]+)`/g)) {
+            const deliveredPath = token[1].replace(/\/+$/, "");
+            delivered.add(deliveredPath);
+            issueDelivered.add(deliveredPath);
+          }
+        }
+        deliveredByIssue.set(id, issueDelivered);
       }
       for (const plannedPath of planned) {
         if (!delivered.has(plannedPath)) {
           pushError(result, "PLAN_FILE_UNOWNED", "FILE-PLAN.md", `${plannedPath} has no delivering issue`);
+        }
+      }
+      let inReleaseSection = false;
+      for (const line of filePlan.split("\n")) {
+        if (/^## \d+\. Insumos críticos del release/.test(line)) {
+          inReleaseSection = true;
+          continue;
+        }
+        if (!inReleaseSection) continue;
+        if (/^## /.test(line)) break;
+        const row = line.match(/^\| `([^`]+)` \| (ISS-M[0-5]-\d{3}) \| (ISS-M[0-5]-\d{3}) \|$/);
+        if (!row) continue;
+        const [, plannedPath, creator, consumer] = row;
+        if (!planned.has(plannedPath)) {
+          pushError(result, "PLAN_FILE_NOT_DELIVERED", "FILE-PLAN.md", `release input ${plannedPath} is not in the file plan`);
+        }
+        if (!ids.has(creator)) {
+          pushError(result, "PLAN_FILE_CREATOR_UNKNOWN", "FILE-PLAN.md", `release input ${plannedPath} names unknown creator ${creator}`);
+        } else if (!deliveredByIssue.get(creator)?.has(plannedPath)) {
+          pushError(result, "PLAN_FILE_NOT_DELIVERED", "FILE-PLAN.md", `${creator} does not deliver ${plannedPath}`);
+        }
+        if (!ids.has(consumer)) {
+          pushError(result, "PLAN_FILE_CONSUMER_UNKNOWN", "FILE-PLAN.md", `release input ${plannedPath} names unknown consumer ${consumer}`);
+        }
+        if (ids.has(creator) && ids.has(consumer) && !isDependencyAncestor(dependencies, creator, consumer)) {
+          pushError(result, "PLAN_FILE_OWNER_ORDER", "FILE-PLAN.md", `${plannedPath} is created by ${creator}, which is not an ancestor of ${consumer}`);
         }
       }
     }

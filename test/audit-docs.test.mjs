@@ -292,6 +292,8 @@ test("high-confidence secret patterns are all detected", async (t) => {
   const fixture = await withFixture(t);
   const secrets = [
     "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----",
+    "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----",
+    "-----BEGIN " + "SSH2 ENCRYPTED PRIVATE KEY-----",
     "ASIA" + "A".repeat(16),
     "glpat-" + "A".repeat(20),
     "sk_live_" + "A".repeat(20),
@@ -300,13 +302,15 @@ test("high-confidence secret patterns are all detected", async (t) => {
   await fixture.write("docs/public/secrets.txt", `${secrets}\n`);
   const result = await run(fixture);
   const found = result.errors.filter((error) => error.code === "SECRET_FOUND");
-  assert.equal(found.length, 5);
+  assert.equal(found.length, 7);
 });
 
 test("near-miss secret patterns do not produce false positives", async (t) => {
   const fixture = await withFixture(t);
   const nearMisses = [
     "-----BEGIN PUBLIC KEY-----",
+    "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+    "-----BEGIN SSH2 PUBLIC KEY-----",
     "ASIA" + "A".repeat(15),
     "glpat-" + "A".repeat(19),
     "sk_test_" + "A".repeat(20),
@@ -417,4 +421,89 @@ test("a submodule origin mismatch is detected", async (t) => {
   git(["remote", "add", "origin", "https://wrong.example/docs.git"], fixture.path("docs/public"));
   const result = await run(fixture, { checkGit: true, scope: "public", requireInternal: false });
   assert.ok(codes(result).has("SUBMODULE_ORIGIN_MISMATCH"));
+});
+test("a release-critical input created after its consumer is rejected", async (t) => {
+  const fixture = await withFixture(t);
+  const plan = await fixture.read("docs/internal/FILE-PLAN.md");
+  await fixture.write(
+    "docs/internal/FILE-PLAN.md",
+    plan.replace("| `src/owned.ts` | ISS-M0-001 | ISS-M1-001 |", "| `src/owned.ts` | ISS-M5-001 | ISS-M1-001 |"),
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("PLAN_FILE_OWNER_ORDER"));
+});
+
+test("a release input not delivered by its creator is rejected", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write(
+    "docs/internal/ISSUE-CATALOG.md",
+    catalog.replace("- Entregables: `fixture.txt`, `src/owned.ts`.", "- Entregables: `fixture.txt`."),
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("PLAN_FILE_NOT_DELIVERED"));
+});
+
+test("manifest directory entries need a trailing slash", async (t) => {
+  const fixture = await withFixture(t);
+  await appendManifestRow(fixture, ".", "| `docs/public` | Submodule without slash | Documentation audit |");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("MANIFEST_DIRECTORY_WITHOUT_SLASH"));
+});
+
+test("fenced ISS examples are not parsed as issues", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write(
+    "docs/internal/ISSUE-CATALOG.md",
+    `${catalog}\n\`\`\`text\n### ISS-M7-001 · Example only\n\`\`\`\n`,
+  );
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("ISSUE_HEADING_INVALID"));
+  assert.equal(result.summary.internal.issues, 6);
+});
+
+test("ALL is a valid requirement set", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace("Requisitos: REQ-F-001", "Requisitos: ALL"));
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test("ALL requires a non-empty public requirement set", async (t) => {
+  const fixture = await withFixture(t);
+  const requirements = await fixture.read("docs/public/REQUIREMENTS.md");
+  await fixture.write(
+    "docs/public/REQUIREMENTS.md",
+    requirements.split("\n").filter((line) => !line.startsWith("| REQ-")).join("\n"),
+  );
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace("Requisitos: REQ-F-001", "Requisitos: ALL"));
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ISSUE_REQUIREMENT_UNKNOWN"));
+});
+
+test("a prose requirement field is rejected", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write("docs/internal/ISSUE-CATALOG.md", catalog.replace("Requisitos: REQ-F-001", "Requisitos: todos los del MVP"));
+  const result = await run(fixture);
+  assert.ok(codes(result).has("ISSUE_REQUIREMENT_INVALID"));
+});
+
+test("double-backtick code spans hide link syntax", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\n\`\`[broken](MISSING.md)\`\`\n`);
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("LINK_BROKEN"));
+});
+
+test("escaped link syntax is not a link", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write("docs/public/ARCHITECTURE.md", `${architecture}\n\\[broken](MISSING.md)\n`);
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("LINK_BROKEN"));
 });

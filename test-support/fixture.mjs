@@ -119,6 +119,12 @@ export async function createFixture() {
     "| --- | --- | --- | --- | --- |",
     "| `src/owned.ts` | Owned fixture file | core | Fixture test | low |",
     "",
+    "## 9. Insumos críticos del release v0.1.0",
+    "",
+    "| Archivo | Creado en | Consumido por |",
+    "| --- | --- | --- |",
+    "| `src/owned.ts` | ISS-M0-001 | ISS-M1-001 |",
+    "",
   ].join("\n"));
   await set("docs/internal/DECISION-LOG.md", "# Decisions\n\n### DEC-001 · Fixture decision\n\n- Status: accepted\n");
   await set("docs/internal/RISK-REGISTER.md", [
