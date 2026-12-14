@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
 import { audit } from "../scripts/audit-docs.mjs";
 import { appendManifestRow, createFixture } from "../test-support/fixture.mjs";
 
@@ -29,6 +30,15 @@ test("a complete fixture passes the audit", async (t) => {
 test("public scope passes when docs/internal is absent", async (t) => {
   const fixture = await withFixture(t);
   await fixture.remove("docs/internal");
+  const result = await run(fixture, { scope: "public", requireInternal: false });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.summary.internal, null);
+});
+
+test("an empty submodule directory is treated as absent", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.remove("docs/internal");
+  await mkdir(fixture.path("docs/internal"), { recursive: true });
   const result = await run(fixture, { scope: "public", requireInternal: false });
   assert.deepEqual(result.errors, []);
   assert.equal(result.summary.internal, null);

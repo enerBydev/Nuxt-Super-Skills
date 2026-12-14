@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { audit } from "../scripts/audit-docs.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const hasPublic = existsSync(path.join(repoRoot, "docs/public"));
-const hasInternal = existsSync(path.join(repoRoot, "docs/internal"));
+const hasPublic = existsSync(path.join(repoRoot, "docs/public/README.md"));
+const hasInternal = existsSync(path.join(repoRoot, "docs/internal/FILE-MANIFEST.md"));
 
 test("the checked-out repository passes the full audit", async (t) => {
   if (!hasInternal) return t.skip("docs/internal is not checked out; public-only environment");

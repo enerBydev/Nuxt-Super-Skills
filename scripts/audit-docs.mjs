@@ -73,6 +73,14 @@ function pushWarning(result, code, file, message) {
   result.warnings.push({ code, file: file ?? ".", message });
 }
 
+async function hasContent(directory) {
+  try {
+    return (await readdir(directory)).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function readText(file) {
   const buffer = await readFile(file);
   if (buffer.length > TEXT_READ_LIMIT) {
@@ -637,7 +645,7 @@ export async function audit(options = {}) {
   await validateSecrets({ repoRoot: root, files: mainFiles, result });
 
   const publicRoot = path.join(root, "docs/public");
-  if (existsSync(publicRoot)) {
+  if (await hasContent(publicRoot)) {
     const publicFiles = await walkFiles(publicRoot);
     await validateManifest({ repoRoot: publicRoot, label: "public", files: publicFiles, submodulePaths: new Set(), result, isMain: false });
     await validateMarkdown({ repoRoot: publicRoot, label: "public", files: publicFiles, result });
@@ -653,7 +661,7 @@ export async function audit(options = {}) {
     // Public scope must never read the private submodule.
   } else {
     const internalRoot = path.join(root, "docs/internal");
-    if (existsSync(internalRoot)) {
+    if (await hasContent(internalRoot)) {
       const internalFiles = await walkFiles(internalRoot);
       await validateManifest({ repoRoot: internalRoot, label: "internal", files: internalFiles, submodulePaths: new Set(), result, isMain: false });
       await validateMarkdown({ repoRoot: internalRoot, label: "internal", files: internalFiles, result });
