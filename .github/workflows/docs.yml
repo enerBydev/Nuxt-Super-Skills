@@ -1,0 +1,51 @@
+name: docs
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout without submodules or persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Initialize docs/public only over HTTPS
+        run: |
+          git submodule update --init docs/public
+          test -f docs/public/README.md
+
+      - name: Assert private documentation is absent
+        run: |
+          test ! -f docs/internal/README.md
+          test ! -e docs/internal/.git
+
+      - name: Run tests
+        timeout-minutes: 10
+        run: npm test
+
+      - name: Audit public documentation
+        timeout-minutes: 10
+        run: npm run docs:audit:public
