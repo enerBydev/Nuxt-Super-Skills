@@ -1,0 +1,230 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (file) => readFileSync(path.join(repoRoot, file), "utf8");
+const readJson = (file) => JSON.parse(read(file));
+
+const packageJson = readJson("package.json");
+const corePackageJson = readJson("packages/core/package.json");
+const lockfile = readJson("package-lock.json");
+const baseTsconfig = readJson("tsconfig.base.json");
+
+const REQUIRED_SCRIPTS = [
+  "build",
+  "test",
+  "typecheck",
+  "lint",
+  "docs:audit",
+  "docs:audit:public",
+  "docs:audit:strict",
+];
+const STRICT_FLAGS = ["strict", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes"];
+
+function productionDependencyViolations(pkg) {
+  const violations = [];
+  for (const field of ["dependencies", "peerDependencies", "optionalDependencies", "bundledDependencies"]) {
+    const value = pkg[field];
+    if (value !== undefined && (typeof value !== "object" || value === null || Object.keys(value).length > 0)) {
+      violations.push(`${field} must be absent or empty`);
+    }
+  }
+  return violations;
+}
+
+function toolchainPolicyViolations(pkg) {
+  const violations = productionDependencyViolations(pkg);
+  if (pkg.private !== true) violations.push("the root package must be private");
+  if (pkg.type !== "module") violations.push("the workspace must be ESM (type: module)");
+  if (pkg.engines?.node !== ">=22") violations.push("engines.node must be >=22");
+  if (!Array.isArray(pkg.workspaces) || !pkg.workspaces.includes("packages/*")) {
+    violations.push("workspaces must include packages/*");
+  }
+  for (const script of REQUIRED_SCRIPTS) {
+    if (typeof pkg.scripts?.[script] !== "string") violations.push(`missing script ${script}`);
+  }
+  if (pkg.scripts?.test !== "npm run build && node --test") {
+    violations.push("the test script must build the workspace before running node --test");
+  }
+  const devDependencies = pkg.devDependencies ?? {};
+  if (Object.keys(devDependencies).length === 0) violations.push("development dependencies are required");
+  for (const [name, version] of Object.entries(devDependencies)) {
+    if (!/^\d+\.\d+\.\d+$/.test(version)) violations.push(`${name} must be pinned exactly, got ${version}`);
+  }
+  return violations;
+}
+
+function lockfilePolicyViolations(lock) {
+  const violations = [];
+  if (lock.lockfileVersion !== 3) violations.push("lockfileVersion must be 3");
+  const root = lock.packages?.[""];
+  if (!root) {
+    violations.push("the lockfile has no root package entry");
+  } else {
+    for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+      const value = root[field];
+      if (value && Object.keys(value).length > 0) violations.push(`the lockfile root declares production ${field}`);
+    }
+  }
+  for (const [key, entry] of Object.entries(lock.packages ?? {})) {
+    if (key === "") continue;
+    const workspacePackage = key.startsWith("packages/") && !key.includes("node_modules");
+    if (entry.dev !== true && entry.link !== true && !workspacePackage) {
+      violations.push(`${key} is not a development-only dependency`);
+    }
+  }
+  return violations;
+}
+
+function tsconfigPolicyViolations(config) {
+  const options = config.compilerOptions ?? {};
+  return STRICT_FLAGS.filter((flag) => options[flag] !== true).map((flag) => `${flag} must be true`);
+}
+
+function npmrcPolicyViolations(text) {
+  const settings = new Map(
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("#") && line.includes("="))
+      .map((line) => {
+        const index = line.indexOf("=");
+        return [line.slice(0, index).trim(), line.slice(index + 1).trim()];
+      }),
+  );
+  const violations = [];
+  for (const [key, value] of [
+    ["engine-strict", "true"],
+    ["save-exact", "true"],
+    ["package-lock", "true"],
+    ["ignore-scripts", "true"],
+  ]) {
+    if (settings.get(key) !== value) violations.push(`.npmrc must set ${key}=${value}`);
+  }
+  return violations;
+}
+
+test("the root package declares a pinned development-only workspace toolchain", () => {
+  assert.deepEqual(toolchainPolicyViolations(packageJson), []);
+});
+
+test("the core package has no runtime dependencies and ships built output", () => {
+  assert.deepEqual(productionDependencyViolations(corePackageJson), []);
+  assert.equal(corePackageJson.engines?.node, ">=22");
+  assert.equal(corePackageJson.type, "module");
+  assert.match(corePackageJson.exports?.["."]?.import ?? "", /^\.\/dist\//);
+  assert.ok(corePackageJson.files?.includes("dist"));
+});
+
+test("the lockfile contains no production dependency", () => {
+  assert.deepEqual(lockfilePolicyViolations(lockfile), []);
+});
+
+test("the shared TypeScript config is strict", () => {
+  assert.deepEqual(tsconfigPolicyViolations(baseTsconfig), []);
+  assert.equal(baseTsconfig.compilerOptions?.types?.length, 0);
+});
+
+test(".npmrc keeps installs reproducible and script-free", () => {
+  assert.deepEqual(npmrcPolicyViolations(read(".npmrc")), []);
+});
+
+test("editor and git normalization defaults are LF and UTF-8", () => {
+  const editorconfig = read(".editorconfig");
+  for (const expected of ["root = true", "charset = utf-8", "end_of_line = lf", "insert_final_newline = true"]) {
+    assert.ok(editorconfig.includes(expected), `missing ${expected}`);
+  }
+  const gitattributes = read(".gitattributes");
+  assert.ok(gitattributes.includes("* text=auto eol=lf"));
+  assert.ok(gitattributes.includes("package-lock.json text eol=lf"));
+});
+
+test("the core package keeps a behavioral test against the built output", () => {
+  const source = read("packages/core/test/public-api.test.mjs");
+  assert.match(source, /from "\.\.\/dist\/index\.js"/);
+});
+
+test("generated build output exists, is ignored and is not tracked", () => {
+  const distIndex = path.join(repoRoot, "packages/core/dist/index.js");
+  assert.ok(existsSync(distIndex), "npm test must build packages/core before testing");
+  assert.equal(execFileSync("git", ["ls-files", "packages/core/dist"], { cwd: repoRoot, encoding: "utf8" }).trim(), "");
+  assert.doesNotThrow(() =>
+    execFileSync("git", ["check-ignore", "-q", "packages/core/dist/index.js"], { cwd: repoRoot }),
+  );
+});
+
+test("eslint checks the core source and the test suite", async () => {
+  const eslint = new ESLint({ cwd: repoRoot });
+  const results = await eslint.lintFiles(["packages/core/src/index.ts", "test/toolchain.test.mjs"]);
+  assert.equal(results.length, 2);
+  for (const result of results) {
+    assert.equal(result.errorCount, 0, `${result.filePath}: ${result.messages.map((message) => message.message).join("; ")}`);
+  }
+});
+
+test("eslint reports real errors inside the core package", async () => {
+  const eslint = new ESLint({ cwd: repoRoot });
+  const [result] = await eslint.lintText("export const value: any = 1;\n", {
+    filePath: "packages/core/src/probe.ts",
+  });
+  assert.ok(result.errorCount > 0, "a type error inside packages/core must be reported");
+});
+
+test("eslint ignores generated output", async () => {
+  const eslint = new ESLint({ cwd: repoRoot });
+  assert.equal(await eslint.isPathIgnored("packages/core/dist/index.js"), true);
+});
+
+test("the toolchain policy rejects a production dependency", () => {
+  const mutated = { ...packageJson, dependencies: { "left-pad": "1.3.0" } };
+  assert.match(toolchainPolicyViolations(mutated).join("; "), /dependencies/);
+});
+
+test("the toolchain policy rejects an unpinned development dependency", () => {
+  const mutated = {
+    ...packageJson,
+    devDependencies: { ...packageJson.devDependencies, eslint: "^10.17.0" },
+  };
+  assert.match(toolchainPolicyViolations(mutated).join("; "), /pinned exactly/);
+});
+
+test("the toolchain policy rejects a missing Node engine", () => {
+  const mutated = { ...packageJson, engines: {} };
+  assert.match(toolchainPolicyViolations(mutated).join("; "), />=22/);
+});
+
+test("the toolchain policy rejects a test script that skips the build", () => {
+  const mutated = { ...packageJson, scripts: { ...packageJson.scripts, test: "node --test" } };
+  assert.match(toolchainPolicyViolations(mutated).join("; "), /build the workspace/);
+});
+
+test("the lockfile policy rejects an unmarked production package", () => {
+  const mutated = structuredClone(lockfile);
+  mutated.packages["node_modules/left-pad"] = { version: "1.3.0", license: "MIT" };
+  assert.match(lockfilePolicyViolations(mutated).join("; "), /node_modules\/left-pad/);
+});
+
+for (const flag of STRICT_FLAGS) {
+  test(`the TypeScript policy rejects removing ${flag}`, () => {
+    const mutated = {
+      ...baseTsconfig,
+      compilerOptions: { ...baseTsconfig.compilerOptions, [flag]: false },
+    };
+    assert.ok(tsconfigPolicyViolations(mutated).some((violation) => violation.includes(flag)));
+  });
+}
+
+for (const setting of ["engine-strict", "save-exact", "ignore-scripts"]) {
+  test(`the npm policy rejects removing ${setting}`, () => {
+    const mutated = read(".npmrc")
+      .split("\n")
+      .filter((line) => !line.startsWith(`${setting}=`))
+      .join("\n");
+    assert.ok(npmrcPolicyViolations(mutated).some((violation) => violation.includes(setting)));
+  });
+}

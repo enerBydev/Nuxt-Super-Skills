@@ -18,7 +18,7 @@ jobs:
   docs:
     name: docs
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout without submodules or persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,9 +43,26 @@ jobs:
           test ! -f docs/internal/README.md
           test ! -e docs/internal/.git
 
+      - name: Install locked development dependencies
+        run: npm ci
+
+      - name: Build workspace packages
+        run: npm run build
+
       - name: Run tests
         timeout-minutes: 10
         run: npm test
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Verify the Node.js engine contract
+        run: |
+          node -e 'const pkg = require("./package.json"); if (pkg.engines?.node !== ">=22") throw new Error("package.json engines.node must be >=22"); const major = Number(process.versions.node.split(".")[0]); if (major < 22) throw new Error("Node.js >=22 is required, running " + process.versions.node);'
+          test "$(npm config get engine-strict)" = "true"
 
       - name: Audit public documentation
         timeout-minutes: 10

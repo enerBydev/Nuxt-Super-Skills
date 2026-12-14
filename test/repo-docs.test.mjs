@@ -92,21 +92,21 @@ function workflowPolicyViolations(text) {
       if (!/\bmain\b/.test(branches)) add(`${trigger} must target main`);
       if (!/\bdevelop\b/.test(branches)) add(`${trigger} must target develop`);
     }
-    if (!on.some((line) => /^  workflow_dispatch:/.test(line))) add("workflow_dispatch trigger is required");
+    if (!on.some((line) => /^ {2}workflow_dispatch:/.test(line))) add("workflow_dispatch trigger is required");
   }
 
   if (!has(/^permissions:$/)) add("top-level permissions are required");
-  if (!has(/^  contents: read$/)) add("permissions must grant contents: read");
+  if (!has(/^ {2}contents: read$/)) add("permissions must grant contents: read");
   if (has(/^\s+[a-z-]+: write$/)) add("workflow must not request write permissions");
 
   if (!has(/^concurrency:$/)) add("concurrency is required");
   if (!has(/^\s+cancel-in-progress: true$/)) add("concurrency must cancel in progress");
 
   if (!has(/^jobs:$/)) add("jobs are required");
-  if (!has(/^  docs:$/)) add("job id must be docs");
-  if (!has(/^    name: docs$/)) add("job name must be docs so the check context is docs");
-  if (!has(/^    runs-on: ubuntu-latest$/)) add("job must run on ubuntu-latest");
-  if (!has(/^    timeout-minutes: \d+$/)) add("job timeout-minutes is required");
+  if (!has(/^ {2}docs:$/)) add("job id must be docs");
+  if (!has(/^ {4}name: docs$/)) add("job name must be docs so the check context is docs");
+  if (!has(/^ {4}runs-on: ubuntu-latest$/)) add("job must run on ubuntu-latest");
+  if (!has(/^ {4}timeout-minutes: \d+$/)) add("job timeout-minutes is required");
 
   const actions = lines
     .map((line) => line.match(/^\s*-?\s*uses:\s*(\S+)\s*(?:#.*)?$/))
@@ -148,9 +148,20 @@ function workflowPolicyViolations(text) {
   }
 
   const commands = lines.map((line) => line.trim().replace(/^run:\s*/, ""));
-  if (!commands.includes("npm test")) add("npm test is required");
-  if (!commands.includes("npm run docs:audit:public")) add("npm run docs:audit:public is required");
-  if (commands.some((line) => /^npm (?:install|ci)\b/.test(line))) add("no npm install is needed at M0");
+  for (const command of [
+    "npm ci",
+    "npm run build",
+    "npm test",
+    "npm run typecheck",
+    "npm run lint",
+    "npm run docs:audit:public",
+  ]) {
+    if (!commands.includes(command)) add(`${command} is required`);
+  }
+  if (commands.some((line) => /^npm install\b/.test(line))) add("npm install is forbidden; the workflow must use npm ci");
+  const ciIndex = commands.indexOf("npm ci");
+  const testIndex = commands.indexOf("npm test");
+  if (ciIndex !== -1 && testIndex !== -1 && ciIndex > testIndex) add("npm ci must run before npm test");
 
   return violations;
 }
@@ -175,13 +186,17 @@ const workflowMutations = [
   ["the submodule URL assertion switches to SSH", (text) => text.replace('= "https://github.com/enerBydev/Nuxt-Super-Skills-docs.git"', '= "git@github.com:enerBydev/Nuxt-Super-Skills-docs.git"'), /HTTPS/],
   ["an action is unpinned", (text) => text.replace(/actions\/checkout@[0-9a-f]{40}/, "actions/checkout@v7"), /pinned/],
   ["npm test is removed", (text) => text.replace("run: npm test", "run: echo skipped"), /npm test/],
+  ["npm ci is replaced by npm install", (text) => text.replace("run: npm ci", "run: npm install"), /npm ci/],
+  ["the workspace build is removed", (text) => text.replace("run: npm run build", "run: echo skipped"), /npm run build/],
+  ["type checking is removed", (text) => text.replace("run: npm run typecheck", "run: echo skipped"), /typecheck/],
+  ["linting is removed", (text) => text.replace("run: npm run lint", "run: echo skipped"), /npm run lint/],
   ["the public audit is removed", (text) => text.replace("run: npm run docs:audit:public", "run: echo skipped"), /docs:audit:public/],
   ["credentials are persisted", (text) => text.replace("persist-credentials: false", "persist-credentials: true"), /persist-credentials/],
   ["a write permission is added", (text) => text.replace("  contents: read", "  contents: write"), /write permissions/],
   ["the docs/internal absence assertion is removed", (text) => text.replace(/\n\s*test ! -f docs\/internal\/README\.md/, ""), /docs\/internal/],
   ["workflow_dispatch is removed", (text) => text.replace("  workflow_dispatch:\n", ""), /workflow_dispatch/],
   ["the job is renamed", (text) => text.replace("    name: docs\n", "    name: documentation\n"), /check context/],
-  ["the job timeout is removed", (text) => text.replace("    timeout-minutes: 15\n", ""), /timeout/],
+  ["the job timeout is removed", (text) => text.replace("    timeout-minutes: 20\n", ""), /timeout/],
 ];
 
 for (const [label, mutate, expected] of workflowMutations) {
@@ -237,7 +252,7 @@ const securityRequirements = [
   ["coordinated disclosure is missing", /## Coordinated disclosure/],
   ["in-scope areas are missing", /In scope:/],
   ["out-of-scope areas are missing", /Out of scope:/],
-  ["the current M0 scope is missing", /Supported \(M0\)/],
+  ["the current M1 scope is missing", /Supported \(M1\)/],
   ["planned CLI scope is missing", /\| CLI `nuxt-skills` \| Planned \(M2\) \|/],
   ["planned MCP scope is missing", /\| MCP server and host adapters \| Planned \(M3\) \|/],
   ["the reporting fallback must be stated accurately", /If the advisory form is unavailable/],

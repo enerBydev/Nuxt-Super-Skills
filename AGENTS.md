@@ -1,14 +1,15 @@
 # AGENTS.md — instructions for agents working in this repository
 
 This file is for agents developing **this repository**. The skills consumed by
-end agents are canonical content under `skills/`; they do not exist yet in M0.
+end agents are canonical content under `skills/`; they do not exist yet.
 
 ## What this repository is
 
 Nuxt Super Skills: a portable, versioned Nuxt fullstack knowledge pack with a
-CLI and a read-only MCP server. At M0 the repository contains the documentation
-federation, the architecture/requirements contracts and the documentation
-audit. The runtime is planned in M1–M5.
+CLI and a read-only MCP server. At M1 the repository contains the documentation
+federation, the architecture/requirements contracts, the documentation audit,
+an npm workspace with a strict TypeScript/ESLint toolchain and the first
+compilable `@nuxt-skills/core` package. The runtime is planned in M1–M5.
 
 ## Canonical vs generated
 
@@ -17,12 +18,13 @@ audit. The runtime is planned in M1–M5.
 | Canonical skills | `skills/` (planned) | Edit and review; one owner per topic |
 | Canonical references | `references/` (planned) | Each declares sources, licence and verification date |
 | Canonical source registry | `sources/registry.toml` (planned) | Declarations only; the lockfile is generated |
+| Canonical package source | `packages/*/src` | Edit and review; strict TypeScript, no runtime dependencies |
 | Canonical public docs | `docs/public` (submodule) | English; public architecture, API, tests, operations |
 | Canonical internal docs | `docs/internal` (submodule) | Spanish; program, roadmap, evaluation, risk, evidence |
 | Generated snapshots/indexes | `snapshots/`, `.nuxt-skills/` | Derived, immutable; never edited |
-| Generated build output | `dist/`, `coverage/`, `reports/` | Never committed |
+| Generated build output | `packages/*/dist/`, `coverage/`, `reports/` | Never committed |
 | Generated host adapters | host config directories | Never edited by hand |
-| Dependencies | `node_modules/` | Never committed |
+| Dependencies | `node_modules/` | Never committed; restored with `npm ci` |
 
 If a generated file appears in `git status`, the ignore configuration is
 wrong: fix it, do not commit the file.
@@ -37,11 +39,21 @@ wrong: fix it, do not commit the file.
 
 ## Commands (exact)
 
-The M0 toolchain has no npm dependencies; `npm install` is not required.
+Node.js 22 or newer is required. Development dependencies are pinned and
+locked; the workspace has zero runtime dependencies. Use `npm ci`, never
+`npm install`, and never add a runtime dependency without an ADR.
 
 ```bash
+# Install the locked development toolchain
+npm ci
+
+# Build, test, type-check and lint
+npm run build                         # build @nuxt-skills/core into dist/
+npm test                              # build, then node --test
+npm run typecheck                     # tsc -p packages/core --noEmit
+npm run lint                          # eslint .
+
 # Documentation and tests
-npm test                              # node --test test/
 npm run docs:audit                    # audit main + public + internal if present
 npm run docs:audit:public             # public-only scope, never reads docs/internal
 npm run docs:audit:strict             # requires docs/internal (governance work)
@@ -58,8 +70,8 @@ git diff --check
 git status --short
 ```
 
-Runtime commands (`npm run build`, `npm run bench`, `npm run eval`) are added
-when the runtime exists. They are not documented here as if they worked today.
+Runtime commands (`npm run bench`, `npm run eval`) are added when the runtime
+exists. They are not documented here as if they worked today.
 
 ## Workflow
 
@@ -100,7 +112,8 @@ Not-tested: Host adapter installation
 ## Definition of done
 
 - [ ] The issue acceptance criteria are met with executed evidence.
-- [ ] `npm test` passes.
+- [ ] `npm ci` installs from the lockfile without production dependencies.
+- [ ] `npm test`, `npm run typecheck` and `npm run lint` pass.
 - [ ] `npm run docs:audit` passes; `--require-internal` when internal docs are part of the change.
 - [ ] `git diff --check` is clean.
 - [ ] Every added/removed file is reflected in its manifest.
