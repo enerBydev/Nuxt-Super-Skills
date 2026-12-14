@@ -75,3 +75,8 @@ export function compareSchemaVersions(left: number, right: number): -1 | 0 | 1 {
   if (left > right) return 1;
   return 0;
 }
+
+// Content model: typed documents, stable errors and strict parsing/loading.
+export * from "./types.js";
+export * from "./errors.js";
+export { CONTENT_LIMITS, loadCorpus, parseReference, parseSkill } from "./content.js";
