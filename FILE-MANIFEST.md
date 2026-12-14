@@ -34,6 +34,7 @@ or an entry does not exist. Submodule contents are inventoried by their own
 | `docs/public/` | Public documentation submodule (`enerBydev/Nuxt-Super-Skills-docs`) | `git submodule status`; origin is HTTPS; audit of its own manifest |
 | `docs/internal/` | Private documentation submodule (`enerBydev/Nuxt-Super-Skills-docs-internal`) | `git submodule status`; origin is SSH; optional for public work |
 | `scripts/audit-docs.mjs` | Node-stdlib documentation audit: manifests, links, IDs, placeholders, submodules, secrets | `npm run docs:audit`; malformed-fixture tests |
+| `scripts/verify-engines.mjs` | Verifies `engines.node >=22`, the running Node major and `engine-strict` | `node scripts/verify-engines.mjs`; unit and mutation tests in `test/toolchain.test.mjs`; required by the CI policy |
 | `test/audit-docs.test.mjs` | Unit tests that mutate a valid fixture and assert each audit error code | `npm test` |
 | `test/repo-docs.test.mjs` | Integration tests against the real repository, the audit CLI, the CI policy and the governance documents/templates | `npm test` |
 | `test/toolchain.test.mjs` | Workspace, lockfile, strict-config, npm-policy and ESLint-coverage policy tests with mutations | `npm test` |

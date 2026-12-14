@@ -53,8 +53,24 @@ export function assertSupportedSchemaVersion(value: unknown): asserts value is S
   }
 }
 
-/** Total order used when sorting or upgrading schema versions. */
+function assertSchemaVersionNumber(value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(
+      `Schema version must be a non-negative safe integer, received: ${String(value)}`,
+    );
+  }
+}
+
+/**
+ * Total order used when sorting or upgrading schema versions.
+ *
+ * Both operands must be non-negative safe integers. `NaN`, infinities,
+ * fractions and negative values are rejected with a `TypeError` so an invalid
+ * version can never compare equal to a valid one.
+ */
 export function compareSchemaVersions(left: number, right: number): -1 | 0 | 1 {
+  assertSchemaVersionNumber(left);
+  assertSchemaVersionNumber(right);
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;

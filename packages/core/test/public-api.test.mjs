@@ -38,7 +38,16 @@ test("an unsupported schema version throws a typed error", () => {
 });
 
 test("schema versions have a total order", () => {
+  assert.equal(compareSchemaVersions(0, 1), -1);
   assert.equal(compareSchemaVersions(1, 2), -1);
   assert.equal(compareSchemaVersions(2, 2), 0);
   assert.equal(compareSchemaVersions(3, 2), 1);
+});
+
+test("schema version comparison rejects values outside the numeric domain", () => {
+  const invalid = [NaN, Infinity, -Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1];
+  for (const value of invalid) {
+    assert.throws(() => compareSchemaVersions(value, 1), TypeError, String(value));
+    assert.throws(() => compareSchemaVersions(1, value), TypeError, String(value));
+  }
 });

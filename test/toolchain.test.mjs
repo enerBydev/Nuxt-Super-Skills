@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
+import eslintConfig from "../eslint.config.js";
+import { verifyEngines } from "../scripts/verify-engines.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(path.join(repoRoot, file), "utf8");
@@ -81,6 +84,18 @@ function lockfilePolicyViolations(lock) {
   return violations;
 }
 
+function coreTestScriptViolations(script) {
+  if (typeof script !== "string") return ["the core package must declare a test script"];
+  const violations = [];
+  if (script !== "npm run build && node --test") {
+    violations.push("the core test script must build, then run bare node --test");
+  }
+  if (/node --test\s+test\/?/.test(script)) {
+    violations.push("the core test script must not pass a directory argument to node --test");
+  }
+  return violations;
+}
+
 function tsconfigPolicyViolations(config) {
   const options = config.compilerOptions ?? {};
   return STRICT_FLAGS.filter((flag) => options[flag] !== true).map((flag) => `${flag} must be true`);
@@ -125,6 +140,15 @@ test("the lockfile contains no production dependency", () => {
   assert.deepEqual(lockfilePolicyViolations(lockfile), []);
 });
 
+test("the core workspace test script builds and runs bare node --test", () => {
+  assert.deepEqual(coreTestScriptViolations(corePackageJson.scripts?.test), []);
+});
+
+test("the core test policy rejects the old directory argument", () => {
+  const violations = coreTestScriptViolations("node --test test/");
+  assert.ok(violations.some((violation) => /directory argument/.test(violation)), violations.join("; "));
+});
+
 test("the shared TypeScript config is strict", () => {
   assert.deepEqual(tsconfigPolicyViolations(baseTsconfig), []);
   assert.equal(baseTsconfig.compilerOptions?.types?.length, 0);
@@ -158,14 +182,37 @@ test("generated build output exists, is ignored and is not tracked", () => {
   );
 });
 
-test("eslint checks the core source and the test suite", async () => {
-  const eslint = new ESLint({ cwd: repoRoot });
-  const results = await eslint.lintFiles(["packages/core/src/index.ts", "test/toolchain.test.mjs"]);
-  assert.equal(results.length, 2);
-  for (const result of results) {
-    assert.equal(result.errorCount, 0, `${result.filePath}: ${result.messages.map((message) => message.message).join("; ")}`);
-  }
+async function lintWithConfig(config, files) {
+  const eslint = new ESLint({ cwd: repoRoot, overrideConfigFile: true, overrideConfig: config });
+  return eslint.lintFiles(files);
+}
+
+function lintCoverageViolations(results) {
+  return results.flatMap((result) => {
+    const relative = path.relative(repoRoot, result.filePath);
+    if (result.errorCount === 0 && result.warningCount === 0) return [];
+    const messages = result.messages.map((message) => `${relative}:${message.line ?? 0} ${message.message}`);
+    return messages.length > 0 ? messages : [`${relative}: errors=${result.errorCount} warnings=${result.warningCount}`];
+  });
+}
+
+test("eslint covers the core source and the test suite without ignored-file warnings", async () => {
+  const files = ["packages/core/src/index.ts", "test/toolchain.test.mjs"];
+  const results = await lintWithConfig(eslintConfig, files);
+  assert.deepEqual(results.map((result) => path.relative(repoRoot, result.filePath)).sort(), [...files].sort());
+  assert.deepEqual(lintCoverageViolations(results), []);
 });
+
+for (const [label, ignorePattern, file] of [
+  ["the test suite", "test/**", "test/toolchain.test.mjs"],
+  ["the core source", "packages/core/src/**", "packages/core/src/index.ts"],
+]) {
+  test(`the eslint coverage guard rejects ignoring ${label}`, async () => {
+    const results = await lintWithConfig([{ ignores: [ignorePattern] }, ...eslintConfig], [file]);
+    const violations = lintCoverageViolations(results);
+    assert.ok(violations.some((violation) => /ignored/i.test(violation)), violations.join("; "));
+  });
+}
 
 test("eslint reports real errors inside the core package", async () => {
   const eslint = new ESLint({ cwd: repoRoot });
@@ -175,9 +222,71 @@ test("eslint reports real errors inside the core package", async () => {
   assert.ok(result.errorCount > 0, "a type error inside packages/core must be reported");
 });
 
-test("eslint ignores generated output", async () => {
+test("eslint ignores generated output but not canonical source", async () => {
   const eslint = new ESLint({ cwd: repoRoot });
   assert.equal(await eslint.isPathIgnored("packages/core/dist/index.js"), true);
+  assert.equal(await eslint.isPathIgnored("packages/core/src/index.ts"), false);
+  assert.equal(await eslint.isPathIgnored("packages/core/test/public-api.test.mjs"), false);
+  assert.equal(await eslint.isPathIgnored("test/toolchain.test.mjs"), false);
+});
+
+test("npm test -w @nuxt-skills/core runs the core tests after deleting dist", () => {
+  const workspace = mkdtempSync(path.join(tmpdir(), "nuxt-skills-core-workspace-"));
+  try {
+    const coreSource = path.join(repoRoot, "packages/core");
+    cpSync(coreSource, path.join(workspace, "packages/core"), {
+      recursive: true,
+      filter: (source) => path.relative(coreSource, source).split(path.sep)[0] !== "dist",
+    });
+    cpSync(path.join(repoRoot, "tsconfig.base.json"), path.join(workspace, "tsconfig.base.json"));
+    writeFileSync(
+      path.join(workspace, "package.json"),
+      JSON.stringify({ name: "workspace-regression", private: true, workspaces: ["packages/*"] }),
+    );
+    symlinkSync(path.join(repoRoot, "node_modules"), path.join(workspace, "node_modules"), "dir");
+    assert.equal(existsSync(path.join(workspace, "packages/core/dist")), false);
+    const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const output = execFileSync(npm, ["test", "-w", "@nuxt-skills/core"], { cwd: workspace, encoding: "utf8", env });
+    const count = (label) => Number(new RegExp(`(?:#|ℹ) ${label} (\\d+)`).exec(output)?.[1]);
+    assert.ok(count("pass") >= 4, `expected at least 4 passing core tests, got: ${output}`);
+    assert.equal(count("fail"), 0, output);
+    assert.ok(existsSync(path.join(workspace, "packages/core/dist/index.js")), "the workspace script must build dist");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("the engine verification accepts supported versions and rejects invalid ones", () => {
+  assert.doesNotThrow(() =>
+    verifyEngines({ engines: { node: ">=22" }, nodeVersion: "v22.15.0", engineStrict: true }),
+  );
+  assert.doesNotThrow(() =>
+    verifyEngines({ engines: { node: ">=22" }, nodeVersion: "v24.22.3", engineStrict: true }),
+  );
+  assert.throws(
+    () => verifyEngines({ engines: { node: ">=20" }, nodeVersion: "v22.15.0", engineStrict: true }),
+    /engines\.node/,
+  );
+  assert.throws(
+    () => verifyEngines({ engines: { node: ">=22" }, nodeVersion: "v20.20.2", engineStrict: true }),
+    /Node\.js >=22/,
+  );
+  assert.throws(
+    () => verifyEngines({ engines: { node: ">=22" }, nodeVersion: "not-a-version", engineStrict: true }),
+    /Node\.js >=22/,
+  );
+  assert.throws(
+    () => verifyEngines({ engines: { node: ">=22" }, nodeVersion: "v22.15.0", engineStrict: false }),
+    /engine-strict/,
+  );
+});
+
+test("the engine verification script runs from the command line", () => {
+  assert.doesNotThrow(() =>
+    execFileSync(process.execPath, ["scripts/verify-engines.mjs"], { cwd: repoRoot, encoding: "utf8" }),
+  );
 });
 
 test("the toolchain policy rejects a production dependency", () => {

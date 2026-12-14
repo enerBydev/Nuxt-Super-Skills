@@ -22,6 +22,6 @@
   "scripts": {
     "build": "tsc -p .",
     "typecheck": "tsc -p . --noEmit",
-    "test": "node --test test/"
+    "test": "npm run build && node --test"
   }
 }

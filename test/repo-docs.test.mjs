@@ -154,14 +154,23 @@ function workflowPolicyViolations(text) {
     "npm test",
     "npm run typecheck",
     "npm run lint",
+    "node scripts/verify-engines.mjs",
     "npm run docs:audit:public",
   ]) {
     if (!commands.includes(command)) add(`${command} is required`);
   }
-  if (commands.some((line) => /^npm install\b/.test(line))) add("npm install is forbidden; the workflow must use npm ci");
+  if (commands.some((line) => /^npm (?:i|install|add)\b/.test(line))) {
+    add("npm install is forbidden; the workflow must use npm ci");
+  }
   const ciIndex = commands.indexOf("npm ci");
   const testIndex = commands.indexOf("npm test");
   if (ciIndex !== -1 && testIndex !== -1 && ciIndex > testIndex) add("npm ci must run before npm test");
+  if (has(/^\s+continue-on-error:\s*true\s*$/)) add("continue-on-error: true is forbidden");
+  if (has(/^\s+if:\s*(?:false|\$\{\{\s*false\s*\}\})\s*$/)) add("if: false is forbidden");
+  if (has(/^\s+(?:[a-z-]+:\s*)?write-all\s*$/)) add("write-all permissions are forbidden");
+  if (!has(/^\s*test "\$\(npm config get engine-strict\)" = "true"\s*$/)) {
+    add("the workflow must verify engine-strict");
+  }
 
   return violations;
 }
@@ -187,6 +196,12 @@ const workflowMutations = [
   ["an action is unpinned", (text) => text.replace(/actions\/checkout@[0-9a-f]{40}/, "actions/checkout@v7"), /pinned/],
   ["npm test is removed", (text) => text.replace("run: npm test", "run: echo skipped"), /npm test/],
   ["npm ci is replaced by npm install", (text) => text.replace("run: npm ci", "run: npm install"), /npm ci/],
+  ["an extra npm i step is added", (text) => `${text}\n      - name: Extra install\n        run: npm i left-pad\n`, /npm install is forbidden/],
+  ["continue-on-error is enabled", (text) => text.replace("        run: npm ci", "        continue-on-error: true\n        run: npm ci"), /continue-on-error/],
+  ["a step is disabled with if: false", (text) => text.replace("        run: npm ci", "        if: false\n        run: npm ci"), /if: false/],
+  ["write-all permissions are granted", (text) => text.replace("  contents: read", "  contents: write-all"), /write-all/],
+  ["the Node engine verification is removed", (text) => text.replace("node scripts/verify-engines.mjs", "echo skipped"), /verify-engines/],
+  ["the engine-strict assertion is removed", (text) => text.replace(/\n\s*test "\$\(npm config get engine-strict\)" = "true"/, ""), /engine-strict/],
   ["the workspace build is removed", (text) => text.replace("run: npm run build", "run: echo skipped"), /npm run build/],
   ["type checking is removed", (text) => text.replace("run: npm run typecheck", "run: echo skipped"), /typecheck/],
   ["linting is removed", (text) => text.replace("run: npm run lint", "run: echo skipped"), /npm run lint/],
