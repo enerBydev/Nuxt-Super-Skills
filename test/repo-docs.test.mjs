@@ -200,6 +200,7 @@ const workflowMutations = [
   ["continue-on-error is enabled", (text) => text.replace("        run: npm ci", "        continue-on-error: true\n        run: npm ci"), /continue-on-error/],
   ["a step is disabled with if: false", (text) => text.replace("        run: npm ci", "        if: false\n        run: npm ci"), /if: false/],
   ["write-all permissions are granted", (text) => text.replace("  contents: read", "  contents: write-all"), /write-all/],
+  ["job permissions become write-all", (text) => text.replace("    timeout-minutes: 20", "    permissions: write-all\n    timeout-minutes: 20"), /write-all/],
   ["the Node engine verification is removed", (text) => text.replace("node scripts/verify-engines.mjs", "echo skipped"), /verify-engines/],
   ["the engine-strict assertion is removed", (text) => text.replace(/\n\s*test "\$\(npm config get engine-strict\)" = "true"/, ""), /engine-strict/],
   ["the workspace build is removed", (text) => text.replace("run: npm run build", "run: echo skipped"), /npm run build/],
