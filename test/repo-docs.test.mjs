@@ -135,6 +135,9 @@ function workflowPolicyViolations(text) {
     }
   }
   if (has(/--recursive/)) add("recursive submodule checkout is forbidden");
+  const urlAssertion = lines.find((line) => line.includes("submodule.docs/public.url"));
+  if (!urlAssertion) add("workflow must assert the docs/public submodule URL");
+  else if (!/= "https:\/\//.test(urlAssertion)) add("workflow must assert the docs/public submodule URL is HTTPS");
 
   if (!has(/^\s*test\s+!\s+-f\s+docs\/internal\/README\.md\s*$/)) add("workflow must assert docs/internal/README.md is absent");
   const privateMentions = lines.filter((line) => line.includes("docs/internal"));
@@ -169,6 +172,7 @@ const workflowMutations = [
   ["Node 22 is replaced by Node 24", (text) => text.replace('node-version: "22"', 'node-version: "24"'), /Node 22/],
   ["the public submodule is replaced by docs/internal", (text) => text.replace("git submodule update --init docs/public", "git submodule update --init docs/internal"), /docs\/internal/],
   ["a recursive checkout is added", (text) => text.replace("git submodule update --init docs/public", "git submodule update --init --recursive docs/public"), /recursive/],
+  ["the submodule URL assertion switches to SSH", (text) => text.replace('= "https://github.com/enerBydev/Nuxt-Super-Skills-docs.git"', '= "git@github.com:enerBydev/Nuxt-Super-Skills-docs.git"'), /HTTPS/],
   ["an action is unpinned", (text) => text.replace(/actions\/checkout@[0-9a-f]{40}/, "actions/checkout@v7"), /pinned/],
   ["npm test is removed", (text) => text.replace("run: npm test", "run: echo skipped"), /npm test/],
   ["the public audit is removed", (text) => text.replace("run: npm run docs:audit:public", "run: echo skipped"), /docs:audit:public/],

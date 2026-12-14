@@ -34,6 +34,7 @@ jobs:
 
       - name: Initialize docs/public only over HTTPS
         run: |
+          test "$(git config -f .gitmodules submodule.docs/public.url)" = "https://github.com/enerBydev/Nuxt-Super-Skills-docs.git"
           git submodule update --init docs/public
           test -f docs/public/README.md
 
