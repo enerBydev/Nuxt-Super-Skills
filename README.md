@@ -81,3 +81,5 @@ for public work: public tests and builds never require it.
 
 MIT. See [LICENSE](LICENSE). Public documentation is CC-BY-4.0 in its own
 repository.
+
+[Intentional broken link for CI negative testing](MISSING-CI-NEGATIVE-TEST.md)
