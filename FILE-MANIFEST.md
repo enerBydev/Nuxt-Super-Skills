@@ -9,7 +9,9 @@ or an entry does not exist. Submodule contents are inventoried by their own
 | --- | --- | --- |
 | `.gitignore` | Excludes generated snapshots, builds, reports and local state | `git status --short` stays clean after a build |
 | `.gitmodules` | Pins the public (HTTPS) and private (SSH) documentation submodules | Audit: submodule mapping; `git submodule status` |
+| `.github/workflows/docs.yml` | Documentation CI: Node 22, public submodule only, `npm test` and the public audit | Workflow-policy tests in `test/repo-docs.test.mjs`; remote `docs` check after rollout |
 | `AGENTS.md` | Development rules for agents: canonical vs generated, commands, workflow, DoD | Audit: link and reachability; reviewed with each workflow change |
+| `CODEOWNERS` | Default code owner for every path | GitHub review routing; static test in `test/repo-docs.test.mjs` |
 | `LICENSE` | MIT licence for the main repository | Referenced from README; reviewed by maintainers |
 | `README.md` | Current reality, architecture brief, repository map and links | Audit: link and reachability |
 | `FILE-MANIFEST.md` | This inventory | Audit: every file listed exactly once |

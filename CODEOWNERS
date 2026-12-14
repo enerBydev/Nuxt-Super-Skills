@@ -1,0 +1,4 @@
+# Every path in this repository is owned by the repository maintainer.
+# CODEOWNERS documents ownership; it does not replace the independent
+# developer/evaluator review, which is procedural.
+* @enerBydev
