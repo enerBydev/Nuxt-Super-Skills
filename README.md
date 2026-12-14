@@ -5,16 +5,19 @@ agents.
 
 ## Status
 
-**M0: documentation and governance foundation.** The runtime is not
-implemented yet.
+**M1: toolchain bootstrap.** The npm workspace, the strict TypeScript and
+ESLint toolchain and the first compilable `@nuxt-skills/core` package exist.
+The runtime CLI and MCP server are not implemented yet.
 
 | Capability | State |
 | --- | --- |
 | Federated public/private documentation | Available in this repository |
 | Architecture, requirements, API and testing contracts | Available (specified) |
 | Executable documentation audit with `node:test` | Available |
+| Strict TypeScript workspace and ESLint flat config | Available in this repository |
+| `@nuxt-skills/core` schema/version contract | Available (compiled package) |
 | Router and domain skills | Planned (M1) |
-| Deterministic offline core | Planned (M1) |
+| Deterministic offline retrieval | Planned (M1) |
 | `nuxt-skills` CLI | Planned (M2) |
 | Read-only MCP server | Planned (M3) |
 | Host adapters | Planned (M3) |
@@ -38,17 +41,25 @@ The full design is in the public documentation:
 
 ```text
 .
-├── AGENTS.md          instructions for agents developing this repo
-├── README.md          this file
-├── FILE-MANIFEST.md   every file with purpose and verification
-├── package.json       no-dependency scripts for the docs audit
+├── AGENTS.md            instructions for agents developing this repo
+├── README.md            this file
+├── FILE-MANIFEST.md     every file with purpose and verification
+├── package.json         npm workspace, scripts and pinned dev dependencies
+├── package-lock.json    reproducible dependency tree (no runtime dependencies)
+├── tsconfig.base.json   shared strict TypeScript options
+├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
+├── packages/
+│   └── core/            @nuxt-skills/core: schema and version contract
+│       ├── src/         canonical TypeScript source
+│       ├── test/        node:test suite against the built package
+│       └── dist/        generated build output (never committed)
 ├── docs/
-│   ├── README.md      submodule setup, access and ownership
-│   ├── public/        public docs   → enerBydev/Nuxt-Super-Skills-docs
-│   └── internal/      private docs  → enerBydev/Nuxt-Super-Skills-docs-internal
+│   ├── README.md        submodule setup, access and ownership
+│   ├── public/          public docs   → enerBydev/Nuxt-Super-Skills-docs
+│   └── internal/        private docs  → enerBydev/Nuxt-Super-Skills-docs-internal
 ├── scripts/
-│   └── audit-docs.mjs Node-stdlib documentation audit
-└── test/              node:test suites and fixture builder
+│   └── audit-docs.mjs   Node-stdlib documentation audit
+└── test/                node:test suites and fixture builder
 ```
 
 ## Working with the documentation
@@ -60,8 +71,16 @@ git submodule update --init docs/public
 # Full documentation (requires SSH access to the private repository)
 git submodule update --init --recursive
 
-# Audit and tests (no npm dependencies in M0)
+# Install the locked development toolchain (Node.js 22 or newer)
+npm ci
+
+# Build, test, type-check and lint
+npm run build
 npm test
+npm run typecheck
+npm run lint
+
+# Documentation audit
 npm run docs:audit
 ```
 

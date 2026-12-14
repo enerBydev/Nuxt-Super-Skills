@@ -218,7 +218,7 @@ test("an incomplete issue section is detected", async (t) => {
   const fixture = await withFixture(t);
   const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
   const mutated = catalog.replace(
-    /(### ISS-M2-001[\s\S]*?)- Aceptación:\n(?:  - \[ \].*\n)+/,
+    /(### ISS-M2-001[\s\S]*?)- Aceptación:\n(?: {2}- \[ \].*\n)+/,
     "$1- Aceptación:\n",
   );
   assert.notEqual(mutated, catalog);

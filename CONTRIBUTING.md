@@ -1,9 +1,11 @@
 # Contributing
 
-Thanks for contributing to Nuxt Super Skills. This guide covers the current M0
-repository: documentation, the documentation audit and repository governance.
-The runtime (core, CLI, MCP server, adapters) is planned for M1–M5 and is not
-installable yet; do not document planned commands as if they worked.
+Thanks for contributing to Nuxt Super Skills. This guide covers the current M1
+repository state: documentation, the documentation audit, repository
+governance and the npm workspace toolchain with the first compilable
+`@nuxt-skills/core` package. The runtime (CLI, MCP server, adapters) is planned
+for M1–M5 and is not installable yet; do not document planned commands as if
+they worked.
 
 ## Before you start
 
@@ -19,7 +21,9 @@ installable yet; do not document planned commands as if they worked.
 
 - Node.js 22 or newer (`node --version`) and npm.
 - Git with submodule support. SSH is only needed for the private documentation.
-- M0 has no npm dependencies, so `npm install` is not required.
+- The workspace has pinned development dependencies (TypeScript and ESLint) and
+  zero runtime dependencies. Run `npm ci` from the lockfile; do not use
+  `npm install` and never add a runtime dependency without an ADR.
 
 Clone and initialize only the public documentation (no private credentials):
 
@@ -139,7 +143,11 @@ Every issue runs an independent SubQ developer/evaluator loop:
 Run from the worktree root:
 
 ```bash
-npm test                       # node --test test/
+npm ci                         # install the locked development toolchain
+npm run build                  # build @nuxt-skills/core into packages/core/dist
+npm test                       # build, then node --test
+npm run typecheck              # tsc -p packages/core --noEmit
+npm run lint                   # eslint .
 npm run docs:audit             # main + public + internal when present
 npm run docs:audit:public      # public-only; never reads docs/internal
 npm run docs:audit:strict      # requires docs/internal
@@ -185,7 +193,8 @@ catalog and rollout commands.
 
 ## Honest limitations
 
-- M0 has no runtime, no npm dependencies and no installable CLI or MCP server.
+- M1 has a strict TypeScript/ESLint workspace and a compilable core package,
+  but no runtime, no runtime dependencies and no installable CLI or MCP server.
 - `docs/internal` is private and optional; only maintainers can run the strict audit.
 - With a single GitHub identity, GitHub cannot enforce an independent approval.
   The developer/evaluator loop is procedural and recorded in the internal

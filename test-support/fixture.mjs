@@ -25,7 +25,7 @@ function issue(milestone, index, dependency) {
     `- Depende: ${dependency}`,
     "- Requisitos: REQ-F-001",
     "- Alcance: Fixture scope for the audit.",
-    `- Entregables: \`fixture.txt\`${milestone === 0 ? ", \`src/owned.ts\`" : ""}.`,
+    `- Entregables: \`fixture.txt\`${milestone === 0 ? ", `src/owned.ts`" : ""}.`,
     "- Aceptación:",
     "  - [ ] Fixture acceptance one.",
     "  - [ ] Fixture acceptance two.",

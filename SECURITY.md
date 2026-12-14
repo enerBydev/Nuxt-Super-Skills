@@ -2,12 +2,15 @@
 
 ## Supported scope
 
-This repository is at M0: documentation federation, the documentation audit and
-repository governance. No runtime has been released.
+This repository is at M1: documentation federation, the documentation audit,
+repository governance and the npm workspace toolchain (strict TypeScript and
+ESLint) with the first compilable `@nuxt-skills/core` package. No runtime CLI or
+MCP server has been released.
 
 | Area | State |
 | --- | --- |
-| Documentation audit, scripts and CI workflow | Supported (M0) |
+| Documentation audit, scripts and CI workflow | Supported (M1) |
+| npm workspace, TypeScript and ESLint toolchain | Supported (M1) |
 | Submodule and credential handling | Supported (M0) |
 | CLI `nuxt-skills` | Planned (M2) |
 | MCP server and host adapters | Planned (M3) |
@@ -61,6 +64,8 @@ say so in the advisory.
 In scope:
 
 - the documentation audit (`scripts/audit-docs.mjs`) and its tests;
+- the npm workspace, TypeScript/ESLint configuration and the `@nuxt-skills/core`
+  package surface;
 - path handling, manifest parsing and secret scanning;
 - the documentation federation, submodule URLs and credential handling;
 - the GitHub Actions workflow, its permissions and pinned actions;
