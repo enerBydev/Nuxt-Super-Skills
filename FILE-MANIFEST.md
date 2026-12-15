@@ -28,7 +28,14 @@ or an entry does not exist. Submodule contents are inventoried by their own
 | `eslint.config.js` | ESLint flat config covering JS/MJS and TypeScript source | `npm run lint`; `test/toolchain.test.mjs` checks real coverage with the ESLint API |
 | `packages/core/package.json` | Core package metadata, exports, engine and build/test scripts | `npm run build -w @nuxt-skills/core`; `test/toolchain.test.mjs` |
 | `packages/core/tsconfig.json` | Core build config extending the shared strict base | `npx tsc -p packages/core --noEmit` |
-| `packages/core/src/index.ts` | Public schema/version API of `@nuxt-skills/core` | `packages/core/test/public-api.test.mjs` against the built JS |
+| `packages/core/src/index.ts` | Public schema/version and content-model API of `@nuxt-skills/core` | `packages/core/test/public-api.test.mjs` and `packages/core/test/content.test.mjs` against the built JS |
+| `packages/core/src/types.ts` | Typed domain model for parsed skills, references, ownership and corpora | `npm run typecheck`; consumed by `packages/core/test/content.test.mjs` |
+| `packages/core/src/errors.ts` | Stable content error codes and the typed `ContentError` | `packages/core/test/content.test.mjs` asserts codes, fields and the frozen code tuple |
+| `packages/core/src/content.ts` | Strict frontmatter subset parser, skill/reference validation, ownership checks and confined corpus loader | `packages/core/test/content.test.mjs` |
+| `packages/core/test/content.test.mjs` | Behavioral content-model tests against the built JS: parsing, stable errors, limits, encoding, paths, symlinks, ownership, determinism and inert hostile content | `npm test -w @nuxt-skills/core` |
+| `packages/core/test/fixtures/corpus/skills/SKILL.md` | Router fixture with a dispatch table and deliberately overlapping trigger hints | Loaded by `packages/core/test/content.test.mjs` |
+| `packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md` | Nuxt routing domain fixture with English/Spanish triggers and topic ownership | Loaded by `packages/core/test/content.test.mjs` |
+| `packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md` | Nuxt pages reference fixture with provenance, licence and verification date | Loaded by `packages/core/test/content.test.mjs` |
 | `packages/core/test/public-api.test.mjs` | Behavioral test of the built core public API | `npm test` |
 | `docs/README.md` | Submodule access, initialisation, update and ownership rules | Audit: link check; manual review of commands |
 | `docs/public/` | Public documentation submodule (`enerBydev/Nuxt-Super-Skills-docs`) | `git submodule status`; origin is HTTPS; audit of its own manifest |

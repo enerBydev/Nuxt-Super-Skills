@@ -5,9 +5,10 @@ agents.
 
 ## Status
 
-**M1: toolchain bootstrap.** The npm workspace, the strict TypeScript and
-ESLint toolchain and the first compilable `@nuxt-skills/core` package exist.
-The runtime CLI and MCP server are not implemented yet.
+**M1: offline knowledge core.** The npm workspace, the strict TypeScript
+and ESLint toolchain and `@nuxt-skills/core` exist. The core contains the
+schema/version contract and the content model that parses and loads skills
+and references. The runtime CLI and MCP server are not implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -16,7 +17,8 @@ The runtime CLI and MCP server are not implemented yet.
 | Executable documentation audit with `node:test` | Available |
 | Strict TypeScript workspace and ESLint flat config | Available in this repository |
 | `@nuxt-skills/core` schema/version contract | Available (compiled package) |
-| Router and domain skills | Planned (M1) |
+| `@nuxt-skills/core` content model and corpus loader | Available (compiled package) |
+| Canonical router and domain skills | Planned (M1; only the test fixture corpus exists) |
 | Deterministic offline retrieval | Planned (M1) |
 | `nuxt-skills` CLI | Planned (M2) |
 | Read-only MCP server | Planned (M3) |
@@ -49,7 +51,7 @@ The full design is in the public documentation:
 ├── tsconfig.base.json   shared strict TypeScript options
 ├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
 ├── packages/
-│   └── core/            @nuxt-skills/core: schema and version contract
+│   └── core/            @nuxt-skills/core: schema, version and content model
 │       ├── src/         canonical TypeScript source
 │       ├── test/        node:test suite against the built package
 │       └── dist/        generated build output (never committed)
@@ -61,6 +63,8 @@ The full design is in the public documentation:
 │   └── audit-docs.mjs   Node-stdlib documentation audit
 └── test/                node:test suites and fixture builder
 ```
+
+The content-model fixture corpus is [the router skill](packages/core/test/fixtures/corpus/skills/SKILL.md), [the routing domain skill](packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md) and [the pages reference](packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md). They are test fixtures, not shipped canonical content.
 
 ## Working with the documentation
 
