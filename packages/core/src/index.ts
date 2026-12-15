@@ -85,3 +85,9 @@ export { CONTENT_LIMITS, loadCorpus, parseReference, parseSkill } from "./conten
 // integrity verification.
 export * from "./hash.js";
 export * from "./registry.js";
+
+// Snapshot store: canonical JSON, confined filesystem access and
+// content-addressed immutable snapshots.
+export * from "./json.js";
+export * from "./fs-safe.js";
+export * from "./snapshot.js";
