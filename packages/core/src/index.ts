@@ -91,3 +91,7 @@ export * from "./registry.js";
 export * from "./json.js";
 export * from "./fs-safe.js";
 export * from "./snapshot.js";
+
+// Configuration resolution and project-local session pinning.
+export * from "./config.js";
+export * from "./session.js";
