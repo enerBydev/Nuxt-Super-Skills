@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -17,13 +18,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  FsSafeError,
   JsonError,
   SnapshotError,
   buildSnapshot,
   canonicalJson,
   commitSnapshot,
   createSnapshotManifest,
+  createSnapshotMeta,
   discardStagedSnapshot,
+  isFsSafeError,
   isJsonError,
   isSnapshotError,
   listSnapshots,
@@ -38,6 +42,7 @@ import {
   stageSnapshot,
   validateSnapshotManifest,
   verifySnapshot,
+  writeFileExclusive,
 } from "../dist/index.js";
 
 const FIXTURE_ROOT = fileURLToPath(new URL("./fixtures/corpus/", import.meta.url));
@@ -119,6 +124,22 @@ function expectJsonError(fn, code, check = () => {}) {
     return error;
   }
   return assert.fail(`expected ${code} to be thrown`);
+}
+
+function expectFsError(fn, code) {
+  try {
+    fn();
+  } catch (error) {
+    assert.ok(error instanceof FsSafeError, `expected FsSafeError, got ${String(error)}`);
+    assert.ok(isFsSafeError(error));
+    assert.equal(error.code, code);
+    return error;
+  }
+  return assert.fail(`expected ${code} to be thrown`);
+}
+
+function runNodeBounded(code, timeout = 5000) {
+  return spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout });
 }
 
 function buildFixture(store, corpusRoot = FIXTURE_ROOT, meta) {
@@ -283,6 +304,26 @@ test("meta.json is operational metadata and never affects identity", (t) => {
   assert.equal(verifySnapshot({ directory: first.directory }).id, first.id);
 });
 
+test("meta timestamps are exact UTC calendar values", () => {
+  for (const value of ["2026-12-15T00:00:00Z", "2026-12-15T23:59:59.999Z", "2028-02-29T12:30:45.123Z"]) {
+    assert.equal(createSnapshotMeta({ createdAt: value }).createdAt, value);
+  }
+  const invalid = [
+    "2026-02-30T00:00:00Z",
+    "2026-12-15T24:00:00Z",
+    "2026-12-15T23:60:00Z",
+    "2026-12-15T23:59:60Z",
+    "2026-13-01T00:00:00Z",
+    "2027-02-29T00:00:00Z",
+    "2026-12-15T00:00:00.0000Z",
+    "2026-12-15T00:00:00",
+    "2026-12-15T00:00:00Z\n",
+  ];
+  for (const value of invalid) {
+    expectSnapshotError(() => createSnapshotMeta({ createdAt: value }), "SNAPSHOT_META_INVALID");
+  }
+});
+
 test("a manifest that is not canonical is rejected", (t) => {
   const result = buildFixture(fixtureStore(t));
   const text = readText(join(result.directory, "manifest.json"));
@@ -293,6 +334,79 @@ test("a manifest that is not canonical is rejected", (t) => {
   for (const key of ["units", "sources", "schema"]) shuffled[key] = reordered[key];
   expectSnapshotError(() => parseSnapshotManifest(JSON.stringify(shuffled)), "SNAPSHOT_MANIFEST_NOT_CANONICAL");
   assert.equal(parseSnapshotManifest(text).units.length, result.unitCount);
+});
+
+test("manifest read failures keep their documented codes", (t) => {
+  const empty = join(tempDir(t), "snapshot");
+  mkdirSync(empty);
+  expectSnapshotError(() => verifySnapshot({ directory: empty }), "SNAPSHOT_MANIFEST_MISSING");
+
+  const linked = copyBuiltSnapshot(t);
+  const manifestPath = join(linked.result.directory, "manifest.json");
+  const outside = join(tempDir(t), "outside-manifest.json");
+  writeFileSync(outside, readText(manifestPath));
+  unlinkSync(manifestPath);
+  symlinkSync(outside, manifestPath);
+  expectSnapshotError(
+    () => verifySnapshot({ directory: linked.result.directory }),
+    "SNAPSHOT_SYMLINK_NOT_ALLOWED",
+  );
+
+  const directoryManifest = copyBuiltSnapshot(t);
+  const directoryPath = join(directoryManifest.result.directory, "manifest.json");
+  unlinkSync(directoryPath);
+  mkdirSync(directoryPath);
+  expectSnapshotError(
+    () => verifySnapshot({ directory: directoryManifest.result.directory }),
+    "SNAPSHOT_MANIFEST_INVALID",
+  );
+});
+
+test("a FIFO manifest cannot hang verification or commit", (t) => {
+  if (process.platform === "win32") {
+    t.skip("mkfifo is not available on Windows");
+    return;
+  }
+  const source = buildFixture(fixtureStore(t));
+  const snapshot = join(tempDir(t), "snapshot");
+  mkdirSync(snapshot);
+  execFileSync("mkfifo", [join(snapshot, "manifest.json")]);
+
+  const verifyCode = `import { verifySnapshot } from ${JSON.stringify(CORE_ENTRY)};
+try {
+  verifySnapshot({ directory: ${JSON.stringify(snapshot)} });
+  console.log("NO_ERROR");
+} catch (error) {
+  console.log(String(error.name) + ":" + String(error.code));
+}`;
+  const verified = runNodeBounded(verifyCode);
+  assert.equal(verified.error, undefined, "verifySnapshot must not time out on a FIFO");
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.equal(verified.stdout.trim(), "SnapshotError:SNAPSHOT_MANIFEST_INVALID");
+
+  const store = fixtureStore(t);
+  mkdirSync(join(store, ".staging"), { recursive: true });
+  const staging = join(store, ".staging", "stage.fifo");
+  mkdirSync(staging);
+  execFileSync("mkfifo", [join(staging, "manifest.json")]);
+  const commitCode = `import { commitSnapshot } from ${JSON.stringify(CORE_ENTRY)};
+try {
+  commitSnapshot({
+    id: ${JSON.stringify(source.id)},
+    storeDir: ${JSON.stringify(store)},
+    stagingDirectory: ${JSON.stringify(staging)},
+    manifest: null,
+    unitCount: 0,
+    byteCount: 0,
+  });
+  console.log("NO_ERROR");
+} catch (error) {
+  console.log(String(error.name) + ":" + String(error.code));
+}`;
+  const committed = runNodeBounded(commitCode);
+  assert.equal(committed.error, undefined, "commitSnapshot must not time out on a FIFO");
+  assert.equal(committed.status, 0, committed.stderr);
+  assert.equal(committed.stdout.trim(), "SnapshotError:SNAPSHOT_MANIFEST_INVALID");
 });
 
 test("malformed and hostile manifests fail closed", (t) => {
@@ -495,6 +609,26 @@ test("path attacks and unsafe on-disk names are rejected", (t) => {
   expectSnapshotError(() => verifySnapshot({ directory: second }), "SNAPSHOT_UNSAFE_PATH");
 });
 
+test("exclusive writes never remove a pre-existing file", (t) => {
+  const directory = tempDir(t);
+  const target = join(directory, "existing.txt");
+  writeFileSync(target, "original bytes");
+  expectFsError(() => writeFileExclusive(target, "replacement"), "WRITE_FAILED");
+  assert.equal(readText(target), "original bytes");
+
+  const readOnly = join(directory, "read-only");
+  mkdirSync(readOnly);
+  chmodSync(readOnly, 0o500);
+  try {
+    if (typeof process.getuid === "function" && process.getuid() !== 0) {
+      expectFsError(() => writeFileExclusive(join(readOnly, "new.txt"), "x"), "WRITE_FAILED");
+      assert.deepEqual(readdirSync(readOnly), []);
+    }
+  } finally {
+    chmodSync(readOnly, 0o700);
+  }
+});
+
 test("an interrupted stage is invisible and failures are cleaned up", (t) => {
   const store = fixtureStore(t);
   const built = buildFixture(fixtureStore(t));
@@ -530,6 +664,28 @@ test("an interrupted stage is invisible and failures are cleaned up", (t) => {
   );
   assert.equal(stagingEntries(store).length, 0);
   assert.equal(listSnapshots(store).length, 0);
+});
+
+test("staging rejects file/directory unit conflicts with the snapshot taxonomy", (t) => {
+  const source = buildFixture(fixtureStore(t));
+  const manifest = readSnapshotManifest(source.directory);
+  const unit = manifest.units[0];
+  assert.ok(unit);
+  const conflicting = {
+    ...manifest,
+    units: [...manifest.units, { ...unit, path: `${unit.path}/nested` }].sort((left, right) =>
+      left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+    ),
+  };
+  expectSnapshotError(
+    () =>
+      stageSnapshot({
+        storeDir: fixtureStore(t),
+        manifest: conflicting,
+        readUnit: () => "x",
+      }),
+    "SNAPSHOT_UNIT_DUPLICATE",
+  );
 });
 
 test("a partial snapshot under a final ID is rejected and never overwritten", (t) => {
@@ -579,6 +735,28 @@ test("commit refuses a symlinked staging directory", (t) => {
   expectSnapshotError(() => commitSnapshot(staged), "SNAPSHOT_STORE_INVALID");
 });
 
+test("a forged staged snapshot cannot publish", (t) => {
+  const source = buildFixture(fixtureStore(t));
+  const manifest = readSnapshotManifest(source.directory);
+  const readUnit = (unit) => readFileSync(join(source.directory, unit.path));
+  const unit = manifest.units[0];
+  assert.ok(unit);
+
+  const store = fixtureStore(t);
+  const staged = stageSnapshot({ storeDir: store, manifest, readUnit });
+  flipByte(join(staged.stagingDirectory, unit.path));
+  expectSnapshotError(() => commitSnapshot(staged), "SNAPSHOT_UNIT_HASH_MISMATCH");
+  assert.equal(listSnapshots(store).length, 0);
+  discardStagedSnapshot(staged);
+
+  const secondStore = fixtureStore(t);
+  const second = stageSnapshot({ storeDir: secondStore, manifest, readUnit });
+  const foreignId = `sha256:${"0".repeat(64)}`;
+  expectSnapshotError(() => commitSnapshot({ ...second, id: foreignId }), "SNAPSHOT_ID_MISMATCH");
+  assert.equal(listSnapshots(secondStore).length, 0);
+  discardStagedSnapshot(second);
+});
+
 test("concurrent builder processes produce one valid snapshot", async (t) => {
   const store = fixtureStore(t);
   const script = join(tempDir(t), "build.mjs");
@@ -618,6 +796,21 @@ test("concurrent builder processes produce one valid snapshot", async (t) => {
 /* ------------------------------------------------------------------ */
 /* Scripts and real exit codes                                         */
 /* ------------------------------------------------------------------ */
+
+test("the build script derives snapshot directory names with basename", async (t) => {
+  if (!HAS_ROOT_SCRIPTS) {
+    t.skip(NO_SCRIPTS);
+    return;
+  }
+  const { snapshotDirectoryNameOf } = await import("../../../scripts/build-snapshot.mjs");
+  assert.equal(snapshotDirectoryNameOf("/tmp/store/sha256-abc"), "sha256-abc");
+  if (process.platform === "win32") {
+    assert.equal(snapshotDirectoryNameOf("C:\\tmp\\store\\sha256-abc"), "sha256-abc");
+  }
+  const source = readText(BUILD_SCRIPT);
+  assert.match(source, /basename\(/);
+  assert.doesNotMatch(source, /\.split\("\/"\)\.pop\(\)/);
+});
 
 test("build and verify scripts execute with real exit codes", (t) => {
   if (!HAS_ROOT_SCRIPTS) {

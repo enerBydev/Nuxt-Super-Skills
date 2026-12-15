@@ -398,7 +398,8 @@ export interface SnapshotBuildResult {
 const SNAPSHOT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SNAPSHOT_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 const SNAPSHOT_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const SNAPSHOT_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+const SNAPSHOT_TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{3}))?Z$/;
 
 function manifestInvalid(message: string, field: string, details: SnapshotErrorDetails = {}): never {
   throw new SnapshotError("SNAPSHOT_MANIFEST_INVALID", message, { field, details });
@@ -703,6 +704,12 @@ export function validateSnapshotManifest(value: unknown): SnapshotManifest {
         field: "units",
       });
     }
+    if (previousUnitPath !== null && unit.path.startsWith(`${previousUnitPath}/`)) {
+      throw new SnapshotError("SNAPSHOT_UNIT_DUPLICATE", "unit path is a prefix of another unit path", {
+        path: unit.path,
+        field: "units",
+      });
+    }
     previousUnitPath = unit.path;
     unitPaths.add(unit.path);
     for (const sourceId of unit.sourceIds) {
@@ -889,6 +896,11 @@ export function readSnapshotManifest(directory: string): SnapshotManifest {
       }
       if (error.code === "TOO_LARGE") {
         throw new SnapshotError("SNAPSHOT_MANIFEST_TOO_LARGE", "manifest.json exceeds the size limit", {
+          path: SNAPSHOT_MANIFEST_FILE,
+        });
+      }
+      if (error.code === "NOT_REGULAR_FILE") {
+        throw new SnapshotError("SNAPSHOT_MANIFEST_INVALID", "manifest.json must be a regular file", {
           path: SNAPSHOT_MANIFEST_FILE,
         });
       }
@@ -1347,20 +1359,48 @@ export function verifySnapshot(options: VerifySnapshotOptions): SnapshotVerifica
 // Meta, staging, commit and build                                     */
 /* ------------------------------------------------------------------ */
 
-/** Create validated operational metadata, never part of the snapshot ID. */
-export function createSnapshotMeta(input: SnapshotMetaInput = {}): SnapshotMeta {
-  const createdAt = input.createdAt ?? new Date().toISOString();
-  if (typeof createdAt !== "string" || !SNAPSHOT_TIMESTAMP_PATTERN.test(createdAt)) {
+function validateTimestamp(value: string): string {
+  const match = SNAPSHOT_TIMESTAMP_PATTERN.exec(value);
+  if (match === null || match[0] !== value) {
     throw new SnapshotError("SNAPSHOT_META_INVALID", "createdAt must be an ISO-8601 UTC timestamp", {
       field: "createdAt",
     });
   }
-  const parsed = new Date(createdAt);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new SnapshotError("SNAPSHOT_META_INVALID", "createdAt must be a real timestamp", {
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const millisecond = Number(match[7] ?? "0");
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, millisecond));
+  if (
+    year < 2000 ||
+    year > 9999 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    date.getUTCHours() !== hour ||
+    date.getUTCMinutes() !== minute ||
+    date.getUTCSeconds() !== second ||
+    date.getUTCMilliseconds() !== millisecond
+  ) {
+    throw new SnapshotError("SNAPSHOT_META_INVALID", "createdAt must be a real UTC calendar timestamp", {
       field: "createdAt",
     });
   }
+  return value;
+}
+
+/** Create validated operational metadata, never part of the snapshot ID. */
+export function createSnapshotMeta(input: SnapshotMetaInput = {}): SnapshotMeta {
+  const rawCreatedAt: unknown = input.createdAt ?? new Date().toISOString();
+  if (typeof rawCreatedAt !== "string") {
+    throw new SnapshotError("SNAPSHOT_META_INVALID", "createdAt must be an ISO-8601 UTC timestamp", {
+      field: "createdAt",
+    });
+  }
+  const createdAt = validateTimestamp(rawCreatedAt);
   const toolVersion = input.toolVersion ?? null;
   if (toolVersion !== null) {
     if (
@@ -1469,7 +1509,17 @@ export function stageSnapshot(options: StageSnapshotOptions): StagedSnapshot {
   if (stagingStats.isSymbolicLink() || !stagingStats.isDirectory()) {
     throw new SnapshotError("SNAPSHOT_STORE_INVALID", "staging path must be a real directory");
   }
-  const stagingDirectory = createPrivateDirectory(stagingRoot, "stage");
+  let stagingDirectory: string;
+  try {
+    stagingDirectory = createPrivateDirectory(stagingRoot, "stage");
+  } catch (error) {
+    if (isFsSafeError(error)) {
+      throw new SnapshotError("SNAPSHOT_WRITE_FAILED", "staging directory cannot be created", {
+        details: { reason: error.code },
+      });
+    }
+    throw error;
+  }
   try {
     let byteCount = 0;
     for (const unit of manifest.units) {
@@ -1547,6 +1597,11 @@ export function stageSnapshot(options: StageSnapshotOptions): StagedSnapshot {
     } catch {
       // The original failure is the one that matters.
     }
+    if (isFsSafeError(error)) {
+      throw new SnapshotError("SNAPSHOT_WRITE_FAILED", "staging filesystem operation failed", {
+        details: { reason: error.code },
+      });
+    }
     throw error;
   }
 }
@@ -1606,6 +1661,15 @@ export function commitSnapshot(staged: StagedSnapshot): SnapshotCommitResult {
     }
     removeTreeNoFollow(stagingPath);
     return Object.freeze({ id: staged.id, directory: finalDirectory, created: false });
+  }
+
+  // Rebind the caller-supplied staged object to its content before publishing:
+  // a forged StagedSnapshot must never be renamed into the store.
+  try {
+    verifySnapshot({ directory: stagingPath, expectedId: staged.id });
+  } catch (error) {
+    if (isSnapshotError(error)) throw error;
+    throw new SnapshotError("SNAPSHOT_WRITE_FAILED", "staged snapshot cannot be verified before publish");
   }
 
   let renamed: boolean;

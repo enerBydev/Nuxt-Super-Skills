@@ -322,14 +322,24 @@ export function ensureDirectory(root: string, relativePath: string, mode = 0o755
   return real;
 }
 
-/** Read a regular file without following a final symlink and with a size cap. */
+/**
+ * Read a regular file without following a final symlink and with a size cap.
+ *
+ * The open is non-blocking (`O_NONBLOCK` where the platform defines it) so a
+ * FIFO or device can never hang the caller: the open returns and `fstat`
+ * rejects anything that is not a regular file. The flag has no effect on
+ * regular files.
+ */
 export function readFileNoFollow(path: string, maxBytes = FS_SAFE_LIMITS.maxFileBytes): Uint8Array {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new TypeError(`maxBytes must be a non-negative safe integer, received ${String(maxBytes)}`);
   }
   let descriptor: number | null = null;
   try {
-    descriptor = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    descriptor = openSync(
+      path,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
     const stats = fstatSync(descriptor);
     if (!stats.isFile()) {
       throw new FsSafeError("NOT_REGULAR_FILE", "expected a regular file");
@@ -344,7 +354,14 @@ export function readFileNoFollow(path: string, maxBytes = FS_SAFE_LIMITS.maxFile
     return data;
   } catch (error) {
     if (error instanceof FsSafeError) throw error;
-    throw new FsSafeError("READ_FAILED", "file cannot be read");
+    const reason = errorCode(error) ?? "unknown";
+    if (reason === "ENOENT") {
+      throw new FsSafeError("NOT_FOUND", "file does not exist", null, { reason });
+    }
+    if (reason === "ELOOP") {
+      throw new FsSafeError("SYMLINK_NOT_ALLOWED", "symbolic links are not allowed", null, { reason });
+    }
+    throw new FsSafeError("READ_FAILED", "file cannot be read", null, { reason });
   } finally {
     if (descriptor !== null) closeSync(descriptor);
   }
@@ -362,12 +379,14 @@ export function writeFileExclusive(
 ): void {
   const buffer = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
   let descriptor: number | null = null;
+  let created = false;
   try {
     descriptor = openSync(
       path,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
       mode,
     );
+    created = true;
     let offset = 0;
     while (offset < buffer.byteLength) {
       offset += writeSync(descriptor, buffer, offset, buffer.byteLength - offset);
@@ -382,10 +401,14 @@ export function writeFileExclusive(
       }
       descriptor = null;
     }
-    try {
-      unlinkSync(path);
-    } catch {
-      // Nothing to clean up.
+    // Only a file this call created may be removed: O_EXCL can fail with
+    // EEXIST on a pre-existing file whose bytes must survive untouched.
+    if (created) {
+      try {
+        unlinkSync(path);
+      } catch {
+        // The original failure is the one that matters.
+      }
     }
     if (error instanceof FsSafeError) throw error;
     throw new FsSafeError("WRITE_FAILED", "file cannot be written");

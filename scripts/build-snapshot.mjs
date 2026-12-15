@@ -11,8 +11,8 @@
  * 5 store or snapshot unavailable, 1 unexpected I/O failure.
  */
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CORE_ENTRY = resolve(REPO_ROOT, "packages/core/dist/index.js");
@@ -22,6 +22,15 @@ const DEFAULTS = Object.freeze({
 });
 const USAGE =
   "Usage: node scripts/build-snapshot.mjs [--corpus <dir>] [--store <dir>] [--json] [--quiet]";
+
+/**
+ * Last component of a snapshot path using the host path rules. Exported so the
+ * platform-independent part can be unit tested; Windows itself is not claimed
+ * as tested evidence.
+ */
+export function snapshotDirectoryNameOf(directory) {
+  return basename(directory);
+}
 
 function parseArgs(argv) {
   const options = { corpus: DEFAULTS.corpus, store: DEFAULTS.store, json: false, quiet: false, help: false };
@@ -82,7 +91,7 @@ async function main() {
       ok: true,
       command: "build-snapshot",
       id: result.id,
-      directoryName: result.directory.split("/").pop(),
+      directoryName: snapshotDirectoryNameOf(result.directory),
       created: result.created,
       unitCount: result.unitCount,
       sourceCount: result.sourceCount,
@@ -110,4 +119,6 @@ async function main() {
   }
 }
 
-await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}
