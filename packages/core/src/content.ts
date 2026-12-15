@@ -98,7 +98,15 @@ function hasControlCharacter(value: string): boolean {
 
 function renderValue(value: unknown): string {
   if (typeof value === "string") return JSON.stringify(value);
-  return String(value);
+  try {
+    return String(value);
+  } catch {
+    try {
+      return Object.prototype.toString.call(value);
+    } catch {
+      return `<unprintable ${typeof value}>`;
+    }
+  }
 }
 
 /**
@@ -120,6 +128,19 @@ function displayPath(path: unknown): string | null {
     return null;
   }
   return path;
+}
+
+/**
+ * Reject an entry whose name is outside the documented corpus layout before
+ * it is joined into a filesystem path. The reported path is sanitized so it
+ * stays POSIX-safe even when the entry name contains separators or controls.
+ */
+function unexpectedEntry(relativeDirectory: string, name: string, expected: string): never {
+  const safeName = name.replace(/[^A-Za-z0-9._-]/g, "?");
+  throw new ContentError("UNEXPECTED_ENTRY", expected, {
+    path: `${relativeDirectory}/${safeName}`,
+    details: { name: JSON.stringify(name) },
+  });
 }
 
 function invalidPath(path: unknown, reason: string): never {
@@ -303,12 +324,8 @@ function parseFrontmatter(text: string, path: string): ParsedFrontmatter {
 
   for (let index = 1; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
-    frontmatterLines += 1;
     frontmatterBytes += Buffer.byteLength(line, "utf8") + 1;
-    if (
-      frontmatterLines > CONTENT_LIMITS.maxFrontmatterLines ||
-      frontmatterBytes > CONTENT_LIMITS.maxFrontmatterBytes
-    ) {
+    if (frontmatterBytes > CONTENT_LIMITS.maxFrontmatterBytes) {
       throw new ContentError(
         "FRONTMATTER_TOO_LARGE",
         "frontmatter exceeds the supported size limit",
@@ -325,6 +342,21 @@ function parseFrontmatter(text: string, path: string): ParsedFrontmatter {
     if (line === "---") {
       commitList();
       return { fields, body: lines.slice(index + 1).join("\n") };
+    }
+    frontmatterLines += 1;
+    if (frontmatterLines > CONTENT_LIMITS.maxFrontmatterLines) {
+      throw new ContentError(
+        "FRONTMATTER_TOO_LARGE",
+        "frontmatter exceeds the supported line limit",
+        {
+          path,
+          line: index + 1,
+          details: {
+            maxBytes: CONTENT_LIMITS.maxFrontmatterBytes,
+            maxLines: CONTENT_LIMITS.maxFrontmatterLines,
+          },
+        },
+      );
     }
     if (line.trim().length === 0) continue;
     if (line.includes("\t")) {
@@ -509,8 +541,19 @@ function validateSlug(value: string, path: string, field: string, maxLength: num
   return value;
 }
 
+function validateSemanticText(value: string, path: string, field: string): string {
+  if (value.trim().length === 0) {
+    invalidField(path, field, "a non-empty value");
+  }
+  if (value !== value.trim()) {
+    invalidField(path, field, "a value without leading or trailing whitespace");
+  }
+  return value;
+}
+
 function validateDescription(value: string, path: string): string {
-  if (value.length === 0 || value.length > CONTENT_LIMITS.maxDescriptionLength) {
+  validateSemanticText(value, path, "description");
+  if (value.length > CONTENT_LIMITS.maxDescriptionLength) {
     invalidField(
       path,
       "description",
@@ -527,7 +570,8 @@ function validateTriggers(values: readonly string[], path: string): readonly str
   }
   const seen = new Set<string>();
   for (const value of values) {
-    if (value.length === 0 || value.length > CONTENT_LIMITS.maxTriggerLength) {
+    validateSemanticText(value, path, "triggers");
+    if (value.length > CONTENT_LIMITS.maxTriggerLength) {
       invalidField(path, "triggers", `a list of non-empty items of at most ${CONTENT_LIMITS.maxTriggerLength} characters`);
     }
     const normalized = value.toLowerCase();
@@ -556,8 +600,8 @@ function validateSources(values: readonly string[], path: string): readonly stri
 }
 
 function validateLicense(value: string, path: string): string {
+  validateSemanticText(value, path, "license");
   if (
-    value.length === 0 ||
     value.length > CONTENT_LIMITS.maxLicenseLength ||
     !LICENSE_PATTERN.test(value) ||
     !/[A-Za-z0-9]/.test(value)
@@ -589,7 +633,7 @@ function validateDate(value: string, path: string): string {
   const month = Number(match[2]);
   const day = Number(match[3]);
   if (year < 2000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
-    invalidField(path, "last_verified", "a real ISO-8601 calendar date");
+    invalidField(path, "last_verified", "a real ISO-8601 calendar date between 2000-01-01 and 9999-12-31");
   }
   const date = new Date(Date.UTC(year, month - 1, day));
   if (
@@ -603,7 +647,8 @@ function validateDate(value: string, path: string): string {
 }
 
 function validateTitle(value: string, path: string): string {
-  if (value.length === 0 || value.length > CONTENT_LIMITS.maxTitleLength) {
+  validateSemanticText(value, path, "title");
+  if (value.length > CONTENT_LIMITS.maxTitleLength) {
     invalidField(path, "title", `a non-empty title of at most ${CONTENT_LIMITS.maxTitleLength} characters`);
   }
   return value;
@@ -854,31 +899,28 @@ function loadSkills(root: string): Skill[] {
   requireDirectory(directory, relativeRoot);
   const skills: Skill[] = [];
   for (const entry of readEntries(directory, relativeRoot)) {
+    if (entry.name !== "SKILL.md" && !SLUG_PATTERN.test(entry.name)) {
+      unexpectedEntry(
+        relativeRoot,
+        entry.name,
+        "skills/ may only contain SKILL.md and lowercase domain directories",
+      );
+    }
     const relativePath = `${relativeRoot}/${entry.name}`;
     const fullPath = resolveInsideRoot(root, relativePath);
     const stats = entryStats(fullPath, relativePath);
     if (stats.isFile()) {
       if (entry.name !== "SKILL.md") {
-        throw new ContentError(
-          "UNEXPECTED_ENTRY",
-          "only SKILL.md is allowed at the top of skills/",
-          { path: relativePath },
-        );
+        unexpectedEntry(relativeRoot, entry.name, "only SKILL.md is allowed at the top of skills/");
       }
       skills.push(parseSkill(readDocument(fullPath, relativePath), relativePath));
       continue;
     }
     if (!stats.isDirectory()) {
-      throw new ContentError("UNEXPECTED_ENTRY", "expected a file or directory", {
-        path: relativePath,
-      });
+      unexpectedEntry(relativeRoot, entry.name, "expected a file or directory");
     }
     if (!SLUG_PATTERN.test(entry.name)) {
-      throw new ContentError(
-        "UNEXPECTED_ENTRY",
-        "skill directory names must be lowercase slugs",
-        { path: relativePath },
-      );
+      unexpectedEntry(relativeRoot, entry.name, "skill directory names must be lowercase slugs");
     }
     const children = readEntries(fullPath, relativePath);
     if (children.length === 0) {
@@ -887,15 +929,14 @@ function loadSkills(root: string): Skill[] {
       });
     }
     for (const child of children) {
+      if (child.name !== "SKILL.md") {
+        unexpectedEntry(relativePath, child.name, "only SKILL.md is allowed inside a skill directory");
+      }
       const childRelative = `${relativePath}/${child.name}`;
       const childFull = resolveInsideRoot(root, childRelative);
       const childStats = entryStats(childFull, childRelative);
-      if (!childStats.isFile() || child.name !== "SKILL.md") {
-        throw new ContentError(
-          "UNEXPECTED_ENTRY",
-          "only SKILL.md is allowed inside a skill directory",
-          { path: childRelative },
-        );
+      if (!childStats.isFile()) {
+        unexpectedEntry(relativePath, child.name, "only SKILL.md is allowed inside a skill directory");
       }
       skills.push(parseSkill(readDocument(childFull, childRelative), childRelative));
     }
@@ -909,14 +950,21 @@ function loadReferences(root: string): Reference[] {
   if (!optionalDirectory(directory, relativeRoot)) return [];
   const references: Reference[] = [];
   for (const domainEntry of readEntries(directory, relativeRoot)) {
+    if (!SLUG_PATTERN.test(domainEntry.name)) {
+      unexpectedEntry(
+        relativeRoot,
+        domainEntry.name,
+        "references/ may only contain lowercase domain directories",
+      );
+    }
     const domainRelative = `${relativeRoot}/${domainEntry.name}`;
     const domainFull = resolveInsideRoot(root, domainRelative);
     const domainStats = entryStats(domainFull, domainRelative);
-    if (!domainStats.isDirectory() || !SLUG_PATTERN.test(domainEntry.name)) {
-      throw new ContentError(
-        "UNEXPECTED_ENTRY",
+    if (!domainStats.isDirectory()) {
+      unexpectedEntry(
+        relativeRoot,
+        domainEntry.name,
         "references/ may only contain lowercase domain directories",
-        { path: domainRelative },
       );
     }
     const children = readEntries(domainFull, domainRelative);
@@ -926,19 +974,14 @@ function loadReferences(root: string): Reference[] {
       });
     }
     for (const child of children) {
+      if (!child.name.endsWith(".md") || !SLUG_PATTERN.test(child.name.slice(0, -3))) {
+        unexpectedEntry(domainRelative, child.name, "reference documents must be <topic>.md files");
+      }
       const childRelative = `${domainRelative}/${child.name}`;
       const childFull = resolveInsideRoot(root, childRelative);
       const childStats = entryStats(childFull, childRelative);
-      if (
-        !childStats.isFile() ||
-        !child.name.endsWith(".md") ||
-        !SLUG_PATTERN.test(child.name.slice(0, -3))
-      ) {
-        throw new ContentError(
-          "UNEXPECTED_ENTRY",
-          "reference documents must be <topic>.md files",
-          { path: childRelative },
-        );
+      if (!childStats.isFile()) {
+        unexpectedEntry(domainRelative, child.name, "reference documents must be <topic>.md files");
       }
       references.push(parseReference(readDocument(childFull, childRelative), childRelative));
     }

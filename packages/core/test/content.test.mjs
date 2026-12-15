@@ -248,6 +248,22 @@ test("invalid reference metadata is rejected", () => {
   }
 });
 
+test("last_verified covers exactly the documented 2000-9999 domain", () => {
+  for (const date of ["2000-01-01", "2000-02-29", "2026-12-14", "9999-12-31"]) {
+    assert.equal(
+      parseReference(referenceText({ last_verified: date }), REFERENCE_PATH).lastVerified,
+      date,
+    );
+  }
+  for (const date of ["1999-12-31", "0000-01-01", "10000-01-01", "2001-02-29"]) {
+    expectContentError(
+      () => parseReference(referenceText({ last_verified: date }), REFERENCE_PATH),
+      "INVALID_FIELD",
+      (error) => assert.equal(error.field, "last_verified"),
+    );
+  }
+});
+
 test("quoted scalars are supported without escapes", () => {
   const skill = parseSkill(
     skillText({ license: '"MIT"', description: "'Routing'" }),
@@ -263,6 +279,43 @@ test("quoted scalars are supported without escapes", () => {
     () => parseSkill(skillText({ license: '"MIT' }), SKILL_PATH),
     "FRONTMATTER_INVALID",
   );
+});
+
+test("whitespace-only and padded semantic values are rejected", () => {
+  const skillCases = [
+    [{ description: '"   "' }, "description"],
+    [{ description: '" Routing "' }, "description"],
+    [{ triggers: ['"  "'] }, "triggers"],
+    [{ triggers: ['" pages "'] }, "triggers"],
+    [{ license: '"   "' }, "license"],
+    [{ license: '" MIT "' }, "license"],
+  ];
+  for (const [overrides, field] of skillCases) {
+    expectContentError(
+      () => parseSkill(skillText(overrides), SKILL_PATH),
+      "INVALID_FIELD",
+      (error) => assert.equal(error.field, field),
+    );
+  }
+  for (const title of ['"  "', '" Pages "']) {
+    expectContentError(
+      () => parseReference(referenceText({ title }), REFERENCE_PATH),
+      "INVALID_FIELD",
+      (error) => assert.equal(error.field, "title"),
+    );
+  }
+
+  const preserved = parseSkill(
+    skillText({
+      description: '"Routing and pages"',
+      triggers: ['"use fetch"', '"route rules"'],
+      license: '"MIT OR Apache-2.0"',
+    }),
+    SKILL_PATH,
+  );
+  assert.equal(preserved.description, "Routing and pages");
+  assert.deepEqual(preserved.triggers, ["use fetch", "route rules"]);
+  assert.equal(preserved.license, "MIT OR Apache-2.0");
 });
 
 test("full-line comments are ignored and inline hashes stay literal", () => {
@@ -367,6 +420,22 @@ test("document, frontmatter and scalar limits are enforced", (t) => {
   );
 });
 
+test("the frontmatter line limit counts content lines, not delimiters", () => {
+  const fieldLines = renderFields(VALID_SKILL).split("\n");
+  const padding = CONTENT_LIMITS.maxFrontmatterLines - fieldLines.length;
+  const atLimit = withFrontmatter([
+    ...Array.from({ length: padding }, () => "# padding"),
+    ...fieldLines,
+  ]);
+  assert.doesNotThrow(() => parseSkill(atLimit, SKILL_PATH));
+
+  const overLimit = withFrontmatter([
+    ...Array.from({ length: padding + 1 }, () => "# padding"),
+    ...fieldLines,
+  ]);
+  expectContentError(() => parseSkill(overLimit, SKILL_PATH), "FRONTMATTER_TOO_LARGE");
+});
+
 test("CRLF input parses identically to LF and normalizes the body", () => {
   const lf = skillText();
   const crlf = lf.replace(/\n/g, "\r\n");
@@ -424,6 +493,44 @@ test("paths are confined to the documented POSIX layout", () => {
   ]) {
     expectContentError(() => parseReference(referenceText(), path), "INVALID_PATH");
   }
+});
+
+test("path validation is total for non-string JS inputs and stays pollution-free", () => {
+  const hostile = [
+    null,
+    undefined,
+    0,
+    true,
+    Symbol("path"),
+    [],
+    {},
+    Object.create(null),
+    { toString: null },
+    new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("boom");
+        },
+        getPrototypeOf() {
+          throw new Error("boom");
+        },
+      },
+    ),
+  ];
+  for (const path of hostile) {
+    expectContentError(
+      () => parseSkill(skillText(), path),
+      "INVALID_PATH",
+      (error) => {
+        assert.equal(error.path, null);
+        assert.equal(error.message.includes("boom"), false);
+        assert.equal(error.message.includes("Cannot convert"), false);
+      },
+    );
+  }
+  assert.equal(Object.prototype.polluted, undefined);
+  assert.equal({}.polluted, undefined);
 });
 
 test("an empty body is rejected", () => {
@@ -555,6 +662,38 @@ test("unexpected entries are rejected instead of silently ignored", (t) => {
   expectContentError(() => loadCorpus(emptyReferenceDirectory), "MISSING_ENTRY");
 });
 
+test("dotfiles and other unexpected entries are UNEXPECTED_ENTRY", (t) => {
+  const cases = [
+    { "skills/SKILL.md": routerText(), "skills/.DS_Store": "x" },
+    { "skills/SKILL.md": routerText(), "skills/nuxt-routing/.keep": "x" },
+    { "skills/SKILL.md": routerText(), "skills/.hidden/SKILL.md": skillText() },
+    { "skills/SKILL.md": routerText(), "references/.DS_Store": "x" },
+    { "skills/SKILL.md": routerText(), "references/nuxt-routing/.DS_Store": "x" },
+  ];
+  for (const documents of cases) {
+    const root = createTree(t, documents);
+    const error = captureContentError(() => loadCorpus(root), "UNEXPECTED_ENTRY");
+    assert.equal(typeof error.path, "string");
+    assert.equal(error.path.includes(root), false);
+    assert.equal(error.path.includes("\\"), false);
+  }
+  expectContentError(() => parseSkill(skillText(), "skills/../SKILL.md"), "INVALID_PATH");
+});
+
+test(
+  "entry names with separators or controls are rendered safely",
+  { skip: process.platform === "win32" },
+  (t) => {
+    for (const name of ["evil\\name.md", "evil\nname.md"]) {
+      const root = createTree(t, { "skills/SKILL.md": routerText() });
+      writeFileSync(join(root, "skills", name), "x");
+      const error = captureContentError(() => loadCorpus(root), "UNEXPECTED_ENTRY");
+      assert.equal(typeof error.path, "string");
+      assert.equal(/[\\\n\r]/.test(error.path), false);
+    }
+  },
+);
+
 test("the corpus root is required and must be a directory", (t) => {
   expectContentError(() => loadCorpus(join(tmpdir(), "nuxt-skills-does-not-exist-006")), "CORPUS_NOT_FOUND");
 
@@ -573,9 +712,10 @@ test(
   (t) => {
     const root = createTree(t, { [ROUTER_PATH]: routerText() });
     const outside = createTree(t, { "evil.md": skillText() });
-    symlinkSync(join(outside, "evil.md"), join(root, "skills", "evil.md"));
+    mkdirSync(join(root, "skills", "nuxt-evil"));
+    symlinkSync(join(outside, "evil.md"), join(root, "skills", "nuxt-evil", "SKILL.md"));
     expectContentError(() => loadCorpus(root), "SYMLINK_NOT_ALLOWED", (error) => {
-      assert.equal(error.path, "skills/evil.md");
+      assert.equal(error.path, "skills/nuxt-evil/SKILL.md");
     });
   },
 );
