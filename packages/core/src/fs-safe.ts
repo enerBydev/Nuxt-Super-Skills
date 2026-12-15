@@ -7,6 +7,10 @@
  * enforced by the content and registry loaders: no empty, `.` or `..`
  * segments, no absolute path, no Windows drive or UNC prefix, no backslash,
  * no NUL or other control character, and every segment is an ASCII name.
+ * Callers that must address documented hidden state (for example the
+ * project-local `.nuxt-skills/` session directory) opt in with
+ * `allowHiddenSegments`, which only permits one leading dot in a segment:
+ * `.` and `..` remain rejected.
  *
  * Defences, in order:
  *
@@ -146,10 +150,18 @@ export interface RelativePathOptions {
   readonly maxLength?: number;
   /** Allow one trailing `/` (a directory prefix such as `docs/`). */
   readonly allowTrailingSlash?: boolean;
+  /**
+   * Allow segments with one leading dot (`.nuxt-skills`). `.` and `..` are
+   * still rejected. Defaults to false.
+   */
+  readonly allowHiddenSegments?: boolean;
 }
 
 /** ASCII segment grammar shared with the content and registry loaders. */
 export const SAFE_PATH_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** Segment grammar when hidden (one leading dot) names are explicitly allowed. */
+export const SAFE_HIDDEN_PATH_SEGMENT_PATTERN = /^\.?[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
  * Validate a POSIX path relative to a root.
@@ -188,11 +200,13 @@ export function assertPosixRelativePath(value: unknown, options: RelativePathOpt
     path = path.slice(0, -1);
     if (path.length === 0) fail("path must not be the root");
   }
+  const segmentPattern =
+    options.allowHiddenSegments === true ? SAFE_HIDDEN_PATH_SEGMENT_PATTERN : SAFE_PATH_SEGMENT_PATTERN;
   for (const segment of path.split("/")) {
     if (segment.length === 0 || segment === "." || segment === "..") {
       fail("path must not contain empty, current or parent segments");
     }
-    if (!SAFE_PATH_SEGMENT_PATTERN.test(segment)) {
+    if (!segmentPattern.test(segment)) {
       fail("path segments must be ASCII names without control characters");
     }
   }
@@ -200,8 +214,12 @@ export function assertPosixRelativePath(value: unknown, options: RelativePathOpt
 }
 
 /** Resolve `relativePath` under `root` and prove it is lexically confined. */
-export function resolveConfined(root: string, relativePath: string): string {
-  const safePath = assertPosixRelativePath(relativePath);
+export function resolveConfined(
+  root: string,
+  relativePath: string,
+  options: RelativePathOptions = {},
+): string {
+  const safePath = assertPosixRelativePath(relativePath, options);
   const base = resolve(root);
   const full = resolve(base, safePath);
   if (!full.startsWith(`${base}${sep}`)) {
@@ -226,8 +244,9 @@ export function inspectConfinedPath(
   root: string,
   relativePath: string,
   kind: ConfinedEntryKind = "any",
+  options: RelativePathOptions = {},
 ): string {
-  const safePath = assertPosixRelativePath(relativePath);
+  const safePath = assertPosixRelativePath(relativePath, options);
   const realRoot = realpathRoot(root);
   let current = realRoot;
   const segments = safePath.split("/");
@@ -289,8 +308,13 @@ export function realpathRoot(root: string): string {
  * Create `relativePath` as a directory under an existing `root`, one segment
  * at a time, refusing symlinks at every level.
  */
-export function ensureDirectory(root: string, relativePath: string, mode = 0o755): string {
-  const safePath = assertPosixRelativePath(relativePath);
+export function ensureDirectory(
+  root: string,
+  relativePath: string,
+  mode = 0o755,
+  options: RelativePathOptions = {},
+): string {
+  const safePath = assertPosixRelativePath(relativePath, options);
   let current = realpathRoot(root);
   for (const segment of safePath.split("/")) {
     current = join(current, segment);
