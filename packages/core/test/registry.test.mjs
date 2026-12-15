@@ -22,6 +22,7 @@ import {
   TRUST_LEVELS,
   aggregateContentSha256,
   classifyLicense,
+  decodeTextBytes,
   hashContent,
   isRegistryError,
   isSha256Hex,
@@ -183,6 +184,20 @@ test("text normalization does not trim, add a newline or normalize Unicode", () 
   assert.equal(sha256Text(" a\n"), sha256Text(" a\n"));
 });
 
+test("BOM handling is identical for strings and UTF-8 bytes", () => {
+  for (const count of [1, 2, 3]) {
+    const text = "﻿".repeat(count) + "abc";
+    const bytes = Buffer.from(text, "utf8");
+    assert.equal(hashContent(text).sha256, hashContent(bytes).sha256, `BOM x${count}`);
+    assert.equal(hashContent(text).bytes, hashContent(bytes).bytes, `BOM x${count}`);
+    assert.equal(hashContent(text).text, true);
+  }
+  assert.equal(normalizeText("﻿abc"), "abc");
+  assert.equal(normalizeText("﻿﻿abc"), "﻿abc");
+  assert.equal(normalizeText("﻿﻿﻿abc"), "﻿﻿abc");
+  assert.equal(decodeTextBytes(Buffer.from("﻿abc"))?.startsWith("﻿"), true);
+});
+
 test("binary content is hashed byte for byte", () => {
   const bytes = Buffer.from([0x61, 0x0d, 0x0a, 0x00, 0xff]);
   const hashed = hashContent(bytes);
@@ -300,7 +315,15 @@ test("duplicate source IDs fail deterministically", () => {
   assert.equal(error.message, repeated.message);
 });
 
-test("source URLs must be public HTTPS URLs", () => {
+test("source URLs must be canonical public HTTPS URLs", () => {
+  for (const url of [
+    "https://nuxt.com/docs",
+    "https://github.com/nuxt/nuxt",
+    "https://vuejs.org/guide/",
+    "https://router.vuejs.org/guide/",
+  ]) {
+    assert.equal(singleRegistry({ url }).sources[0].url, url);
+  }
   const invalid = [
     "http://nuxt.com/docs",
     "ftp://nuxt.com/docs",
@@ -311,6 +334,21 @@ test("source URLs must be public HTTPS URLs", () => {
     "https://user:pass@nuxt.com/docs",
     "https://nuxt.com:8443/docs",
     "https://",
+    "https:///docs",
+    "HTTPS://nuxt.com/docs",
+    "https://nuxt.com:443/docs",
+    "https://localhost/docs",
+    "https://intranet/docs",
+    "https://127.0.0.1/docs",
+    "https://10.0.0.1/",
+    "https://172.16.0.1/",
+    "https://192.168.1.1/",
+    "https://169.254.169.254/",
+    "https://100.64.0.1/",
+    "https://0.0.0.0/",
+    "https://[::1]/",
+    "https://[fe80::1]/",
+    "https://[fc00::1]/",
   ];
   for (const url of invalid) {
     expectRegistryError(() => singleRegistry({ url }), "INSECURE_URL", (error) => {
@@ -367,6 +405,9 @@ test("TOML syntax outside the documented subset is rejected, never executed", ()
     ['[[source]]\nid = { a = "b" }', "UNSUPPORTED_TOML_SYNTAX"],
     ["[[source]]\nid = 'x'", "UNSUPPORTED_TOML_SYNTAX"],
     ['[[source]]\nid = "a\\nb"', "UNSUPPORTED_TOML_SYNTAX"],
+    ['[[source]]\nmeta.id = "a"', "UNSUPPORTED_TOML_SYNTAX"],
+    ['[[source]]\nid = """a"""', "UNSUPPORTED_TOML_SYNTAX"],
+    ["[[source]]\nid = '''a'''", "UNSUPPORTED_TOML_SYNTAX"],
     ["[[source]]\nid = 1", "UNSUPPORTED_TOML_SYNTAX"],
     ["[[source]]\nid = true", "UNSUPPORTED_TOML_SYNTAX"],
     ['[[source]]\npaths = [["a"]]', "UNSUPPORTED_TOML_SYNTAX"],
@@ -432,6 +473,8 @@ test("registry files are loaded with size, encoding and symlink checks", (t) => 
   const bomPath = join(directory, "bom.toml");
   writeFileSync(bomPath, `\uFEFF${readText(REGISTRY_PATH)}`);
   assert.equal(loadRegistryFile(bomPath).sources.length, 5);
+
+
 
   const missing = expectRegistryError(
     () => loadRegistryFile(join(directory, "missing.toml")),
@@ -570,6 +613,14 @@ test("lockfile root and entry types are validated", () => {
   expectLockObjectError(hugeBytes, "LOCK_INVALID_FIELD");
 });
 
+test("lock entry IDs use the specific LOCK_INVALID_FIELD contract", () => {
+  for (const id of ["", "Nuxt", "../x", "a b", "a".repeat(65), 1]) {
+    const object = fixtureLockObject();
+    object.sources[0].id = id;
+    expectLockObjectError(object, "LOCK_INVALID_FIELD", (error) => assert.equal(error.field, "id"));
+  }
+});
+
 test("commits, hashes and timestamps are validated", () => {
   const missingCommit = fixtureLockObject();
   delete missingCommit.sources[0].commit;
@@ -643,6 +694,36 @@ test("content_sha256 must match the locked file list", () => {
   });
 });
 
+test("the aggregate binds the text flag and normalized byte count", () => {
+  const baseFile = { path: "docs/a.md", sha256: "a".repeat(64), bytes: 7, text: true };
+  assert.equal(
+    aggregateContentSha256([baseFile]),
+    aggregateContentSha256([{ ...baseFile }]),
+  );
+  assert.notEqual(
+    aggregateContentSha256([baseFile]),
+    aggregateContentSha256([{ ...baseFile, text: false }]),
+  );
+  assert.notEqual(
+    aggregateContentSha256([baseFile]),
+    aggregateContentSha256([{ ...baseFile, bytes: 8 }]),
+  );
+
+  const registry = fixtureRegistry();
+  const object = fixtureLockObject();
+  const entry = object.sources.find((source) => source.id === "nuxt-docs");
+  const routing = entry.files.find((file) => file.path === "docs/routing.md");
+  routing.text = !routing.text;
+  const legacy = [...entry.files]
+    .sort((left, right) => (left.path < right.path ? -1 : 1))
+    .map((file) => `${file.path}\u0000${file.sha256}\n`)
+    .join("");
+  entry.content_sha256 = sha256(legacy);
+  expectRegistryError(() => parseLockfile(JSON.stringify(object), registry), "LOCK_INVALID_FIELD", (error) => {
+    assert.equal(error.field, "content_sha256");
+  });
+});
+
 test("prototype pollution keys never reach the prototype chain", () => {
   const registry = fixtureRegistry();
   expectRegistryError(
@@ -670,6 +751,10 @@ test("lockfiles are loaded with size, encoding and symlink checks", (t) => {
   const bomPath = join(directory, "bom.lock.json");
   writeFileSync(bomPath, `\uFEFF${readText(LOCK_PATH)}`);
   assert.equal(loadLockfileFile(bomPath, registry).sources.length, 5);
+
+  const doubleBomPath = join(directory, "double-bom.lock.json");
+  writeFileSync(doubleBomPath, `\uFEFF\uFEFF${readText(LOCK_PATH)}`);
+  expectRegistryError(() => loadLockfileFile(doubleBomPath, registry), "LOCK_MALFORMED_JSON");
 
   const missing = expectRegistryError(
     () => loadLockfileFile(join(directory, "missing.json"), registry),
@@ -824,6 +909,24 @@ test("a hand-built lock with a wrong aggregate fails closed", () => {
   });
 });
 
+test("verification revalidates registry-to-lock completeness", () => {
+  const registry = fixtureRegistry();
+  const lock = fixtureLock(registry);
+
+  const missing = { ...lock, sources: lock.sources.slice(0, 4) };
+  expectRegistryError(() => verifyLockedContent(FIXTURE_ROOT, registry, missing), "LOCK_SOURCE_MISSING", (error) => {
+    assert.equal(error.details.id, "vue-router-docs");
+  });
+
+  const unknown = { ...lock, sources: [...lock.sources, { ...lock.sources[0], id: "ghost-source" }] };
+  expectRegistryError(() => verifyLockedContent(FIXTURE_ROOT, registry, unknown), "LOCK_SOURCE_UNKNOWN", (error) => {
+    assert.equal(error.details.id, "ghost-source");
+  });
+
+  const duplicate = { ...lock, sources: [...lock.sources, lock.sources[0]] };
+  expectRegistryError(() => verifyLockedContent(FIXTURE_ROOT, registry, duplicate), "LOCK_DUPLICATE_SOURCE_ID");
+});
+
 test("a locked byte count mismatch fails closed", (t) => {
   const root = copySources(t);
   const { registry } = loadCopied(root);
@@ -833,6 +936,19 @@ test("a locked byte count mismatch fails closed", (t) => {
   entry.content_sha256 = aggregateContentSha256(entry.files);
   const mutated = parseLockfile(JSON.stringify(object), registry);
   expectRegistryError(() => verifyLockedContent(root, registry, mutated), "INTEGRITY_MISMATCH");
+});
+
+test("verification reports raw bytes separately from normalized hashed bytes", (t) => {
+  const root = copySources(t);
+  const { registry, lock } = loadCopied(root);
+  const routing = join(root, "sources/content/nuxt-docs/docs/routing.md");
+  writeFileSync(routing, readText(routing).replace(/\n/g, "\r\n"));
+  const result = verifyLockedContent(root, registry, lock);
+  const lockedBytes = lock.sources.reduce(
+    (total, entry) => total + entry.files.reduce((sum, file) => sum + file.bytes, 0),
+    0,
+  );
+  assert.equal(result.byteCount - lockedBytes, 4);
 });
 
 test("a missing snapshot root fails closed", () => {

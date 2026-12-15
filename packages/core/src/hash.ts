@@ -76,10 +76,14 @@ export function sha256Text(text: string): string {
  * Decode bytes as strict UTF-8 text, or return `null` when the content is
  * binary: invalid UTF-8 or a NUL byte. NUL is rejected because it is a binary
  * marker even when the surrounding bytes happen to be valid UTF-8.
+ *
+ * A leading BOM is preserved (`ignoreBOM: true`), not silently consumed by
+ * the decoder: `normalizeText` removes exactly one BOM, exactly like the
+ * string API. This keeps string and UTF-8-byte hashing identical.
  */
 export function decodeTextBytes(input: Uint8Array): string | null {
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(input);
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(input);
     return text.includes("\0") ? null : text;
   } catch {
     return null;

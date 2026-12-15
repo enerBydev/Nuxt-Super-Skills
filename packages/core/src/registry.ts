@@ -28,8 +28,9 @@
  * documented in `hash.ts` (one leading BOM removed, CRLF and lone CR become
  * LF, nothing else); binary content is hashed byte for byte. A source entry
  * additionally records `content_sha256 = SHA-256(UTF-8(concat(path + NUL +
- * file_sha256 + LF))) over its files sorted by POSIX path. Verification
- * recomputes every layer and fails closed.
+ * mode + NUL + bytes + NUL + file_sha256 + LF)))` over its files sorted by
+ * POSIX path, where `mode` is `text` or `binary`. Verification recomputes
+ * every layer and fails closed.
  */
 import { Buffer } from "node:buffer";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -308,6 +309,12 @@ export interface VerifiedSource {
 export interface LockVerification {
   readonly sources: readonly VerifiedSource[];
   readonly fileCount: number;
+  /**
+   * Sum of raw on-disk bytes read for every verified file. This is not the
+   * sum of `LockedFile.bytes`, which is the size of the normalized hashed
+   * representation: a CRLF checkout is larger on disk than its normalized
+   * text.
+   */
   readonly byteCount: number;
 }
 
@@ -498,6 +505,65 @@ function isAllowedPath(path: string, allowed: readonly string[]): boolean {
   return false;
 }
 
+const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/** True for every IPv4 range that is not globally routable public space. */
+function isNonPublicIpv4(address: string): boolean {
+  const parts = address.split(".").map((part) => Number(part));
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
+    return true;
+  }
+  const [a = 0, b = 0, c = 0] = parts;
+  if (a === 0) return true; // unspecified / this network
+  if (a === 10) return true; // private
+  if (a === 100 && b >= 64 && b <= 127) return true; // carrier-grade NAT
+  if (a === 127) return true; // loopback
+  if (a === 169 && b === 254) return true; // link-local
+  if (a === 172 && b >= 16 && b <= 31) return true; // private
+  if (a === 192 && b === 0 && c === 0) return true; // IETF protocol assignments
+  if (a === 192 && b === 168) return true; // private
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a >= 224) return true; // multicast, reserved and broadcast
+  return false;
+}
+
+/** True for IPv6 ranges that are not globally routable public space. */
+function isNonPublicIpv6(address: string): boolean {
+  const host = address.toLowerCase();
+  if (host === "::" || host === "::1") return true; // unspecified and loopback
+  if (host.startsWith("::ffff:")) {
+    const tail = host.slice("::ffff:".length).split(":").filter((part) => part.length > 0);
+    if (tail.length !== 2) return true;
+    const high = Number.parseInt(tail[0] ?? "", 16);
+    const low = Number.parseInt(tail[1] ?? "", 16);
+    if (!Number.isSafeInteger(high) || !Number.isSafeInteger(low)) return true;
+    return isNonPublicIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+  }
+  const first = Number.parseInt(host.split(":")[0] || "0", 16);
+  if (!Number.isSafeInteger(first)) return true;
+  if ((first & 0xfe00) === 0xfc00) return true; // unique local fc00::/7
+  if ((first & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+  if ((first & 0xff00) === 0xff00) return true; // multicast ff00::/8
+  return false;
+}
+
+/**
+ * A public host is a multi-label DNS name or a globally routable IP literal.
+ * Single-label names, `localhost`, and private, loopback, link-local,
+ * unspecified, multicast or reserved IP ranges are rejected. DNS resolution,
+ * rebinding and reachability are deliberately not checked here: they need the
+ * network and belong to the future updater, never to offline validation.
+ */
+function isPublicHostname(hostname: string): boolean {
+  const host =
+    hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
+  if (host.length === 0) return false;
+  if (host === "localhost" || host.endsWith(".localhost")) return false;
+  if (IPV4_PATTERN.test(host)) return !isNonPublicIpv4(host);
+  if (host.includes(":")) return !isNonPublicIpv6(host);
+  return host.includes(".");
+}
+
 function validateHttpsUrl(value: string, field: string, line: number | null): string {
   if (value.length === 0 || value.length > REGISTRY_LIMITS.maxStringLength) {
     throw new RegistryError("INSECURE_URL", `${field} must be a non-empty HTTPS URL`, { field, line });
@@ -522,6 +588,20 @@ function validateHttpsUrl(value: string, field: string, line: number | null): st
   }
   if (url.port !== "") {
     throw new RegistryError("INSECURE_URL", `${field} must not declare a non-default port`, { field, line, details: { port: url.port } });
+  }
+  if (value !== url.href) {
+    throw new RegistryError("INSECURE_URL", `${field} must be in canonical serialized form`, {
+      field,
+      line,
+      details: { canonical: url.href },
+    });
+  }
+  if (!isPublicHostname(url.hostname)) {
+    throw new RegistryError("INSECURE_URL", `${field} must name a public host`, {
+      field,
+      line,
+      details: { hostname: url.hostname },
+    });
   }
   return value;
 }
@@ -668,6 +748,9 @@ function stripTomlComment(line: string): string {
 
 function parseTomlString(raw: string, line: number, field: string): string {
   const value = raw.trim();
+  if (value.startsWith('"""') || value.startsWith("'''")) {
+    throw new RegistryError("UNSUPPORTED_TOML_SYNTAX", "multi-line strings are not supported in the registry subset", { field, line });
+  }
   if (!value.startsWith('"')) {
     if (value.startsWith("'")) {
       throw new RegistryError("UNSUPPORTED_TOML_SYNTAX", "literal strings are not supported; use basic double-quoted strings", { field, line });
@@ -784,6 +867,9 @@ function parseTomlTables(text: string): readonly TomlTable[] {
     const rawValue = line.slice(equals + 1);
     if (FORBIDDEN_KEYS.has(key)) {
       throw new RegistryError("FORBIDDEN_KEY", `field ${JSON.stringify(key)} is not allowed`, { field: key, line: lineNumber });
+    }
+    if (/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(key)) {
+      throw new RegistryError("UNSUPPORTED_TOML_SYNTAX", "dotted keys are not supported in the registry subset", { line: lineNumber });
     }
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(key)) {
       throw new RegistryError("REGISTRY_SYNTAX", "keys must match [A-Za-z][A-Za-z0-9_-]*", { line: lineNumber });
@@ -1176,7 +1262,12 @@ function validateLockEntry(value: unknown, index: number, registryById: Readonly
   for (const field of LOCK_ENTRY_REQUIRED) requireJsonField(record, field, entryPath);
 
   const id = jsonString(record, "id", entryPath);
-  assertSlug(id, "id", null);
+  if (id.length === 0 || id.length > 64 || !SLUG_PATTERN.test(id)) {
+    throw new RegistryError("LOCK_INVALID_FIELD", 'field "id" must be a lowercase slug of at most 64 characters', {
+      path: entryPath,
+      field: "id",
+    });
+  }
   const source = registryById.get(id);
   if (source === undefined) {
     throw new RegistryError("LOCK_SOURCE_UNKNOWN", `lock entry ${JSON.stringify(id)} has no registry source`, {
@@ -1260,14 +1351,18 @@ function validateLockEntry(value: unknown, index: number, registryById: Readonly
 /**
  * Aggregate hash of a locked file list.
  *
- * Exactly `SHA-256(UTF-8(concat(path + U+0000 + sha256 + LF)))` over files
- * sorted by POSIX path. It binds every path and digest into one value.
+ * Exactly `SHA-256(UTF-8(concat(path + U+0000 + mode + U+0000 + bytes +
+ * U+0000 + sha256 + LF)))` over files sorted by POSIX path, where `mode` is
+ * `text` or `binary` and `bytes` is the size of the hashed representation.
+ * It binds every path, hash mode, size and digest into one value, so changing
+ * the text flag or the byte count changes the aggregate.
  */
 export function aggregateContentSha256(files: readonly LockedFile[]): string {
   const sorted = [...files].sort((left, right) => compareStrings(left.path, right.path));
   let payload = "";
   for (const file of sorted) {
-    payload += `${file.path}\u0000${file.sha256}\n`;
+    const mode = file.text ? "text" : "binary";
+    payload += `${file.path}\u0000${mode}\u0000${file.bytes}\u0000${file.sha256}\n`;
   }
   return sha256(payload);
 }
@@ -1407,7 +1502,9 @@ export function serializeLock(lock: SourceLock): string {
 
 function decodeUtf8File(bytes: Buffer, code: RegistryErrorCode, path: string | null): string {
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // Preserve a leading BOM in the decoder and remove exactly one here, so a
+    // second BOM remains visible and is rejected instead of silently dropped.
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     return text.startsWith("\uFEFF") ? text.slice(1) : text;
   } catch {
     throw new RegistryError(code, "file is not valid UTF-8", { path });
@@ -1641,6 +1738,8 @@ export function verifyLockedContent(
   const realRoot = resolveSnapshotRoot(root);
   const registryById = new Map(registry.sources.map((source) => [source.id, source]));
   const summary: VerifiedSource[] = [];
+  const seenIds = new Set<string>();
+  const seenSnapshotPaths = new Set<string>();
   let fileCount = 0;
   let byteCount = 0;
 
@@ -1652,6 +1751,22 @@ export function verifyLockedContent(
         details: { id: entry.id },
       });
     }
+    if (seenIds.has(entry.id)) {
+      throw new RegistryError("LOCK_DUPLICATE_SOURCE_ID", `lock entry ${JSON.stringify(entry.id)} is declared more than once`, {
+        path: "registry.lock.json",
+        field: "id",
+        details: { id: entry.id },
+      });
+    }
+    seenIds.add(entry.id);
+    if (seenSnapshotPaths.has(entry.snapshotPath)) {
+      throw new RegistryError("LOCK_INVALID_FIELD", `snapshot_path ${JSON.stringify(entry.snapshotPath)} is declared more than once`, {
+        path: "registry.lock.json",
+        field: "snapshot_path",
+        details: { snapshotPath: entry.snapshotPath },
+      });
+    }
+    seenSnapshotPaths.add(entry.snapshotPath);
     const snapshotDirectory = resolveSnapshotDirectory(realRoot, entry.snapshotPath);
     const diskFiles = walkSnapshotFiles(snapshotDirectory, "");
     const diskSet = new Set(diskFiles);
@@ -1726,6 +1841,18 @@ export function verifyLockedContent(
     fileCount += entry.files.length;
     byteCount += sourceBytes;
     summary.push(Object.freeze({ id: entry.id, files: entry.files.length, bytes: sourceBytes }));
+  }
+
+  // A hand-built SourceLock can bypass parseLockfile, so the exact
+  // registry-to-lock correspondence is revalidated here as well.
+  for (const source of registry.sources) {
+    if (!seenIds.has(source.id)) {
+      throw new RegistryError("LOCK_SOURCE_MISSING", `registry source ${JSON.stringify(source.id)} has no lock entry`, {
+        path: "registry.lock.json",
+        field: "id",
+        details: { id: source.id },
+      });
+    }
   }
 
   return Object.freeze({
