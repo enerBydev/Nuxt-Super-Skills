@@ -7,8 +7,10 @@ agents.
 
 **M1: offline knowledge core.** The npm workspace, the strict TypeScript
 and ESLint toolchain and `@nuxt-skills/core` exist. The core contains the
-schema/version contract and the content model that parses and loads skills
-and references. The runtime CLI and MCP server are not implemented yet.
+schema/version contract, the content model that parses and loads skills and
+references, and the source registry that validates provenance declarations,
+lockfiles and locked content. The runtime CLI and MCP server are not
+implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -18,6 +20,7 @@ and references. The runtime CLI and MCP server are not implemented yet.
 | Strict TypeScript workspace and ESLint flat config | Available in this repository |
 | `@nuxt-skills/core` schema/version contract | Available (compiled package) |
 | `@nuxt-skills/core` content model and corpus loader | Available (compiled package) |
+| `@nuxt-skills/core` source registry, lockfile and integrity verification | Available (compiled package) |
 | Canonical router and domain skills | Planned (M1; only the test fixture corpus exists) |
 | Deterministic offline retrieval | Planned (M1) |
 | `nuxt-skills` CLI | Planned (M2) |
@@ -51,7 +54,7 @@ The full design is in the public documentation:
 ├── tsconfig.base.json   shared strict TypeScript options
 ├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
 ├── packages/
-│   └── core/            @nuxt-skills/core: schema, version and content model
+│   └── core/            @nuxt-skills/core: schema, content model, source registry
 │       ├── src/         canonical TypeScript source
 │       ├── test/        node:test suite against the built package
 │       └── dist/        generated build output (never committed)
@@ -64,7 +67,7 @@ The full design is in the public documentation:
 └── test/                node:test suites and fixture builder
 ```
 
-The content-model fixture corpus is [the router skill](packages/core/test/fixtures/corpus/skills/SKILL.md), [the routing domain skill](packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md) and [the pages reference](packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md). They are test fixtures, not shipped canonical content.
+The content-model fixture corpus is [the router skill](packages/core/test/fixtures/corpus/skills/SKILL.md), [the routing domain skill](packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md) and [the pages reference](packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md). The provenance fixtures are [the source registry](packages/core/test/fixtures/corpus/sources/registry.toml), [its lockfile](packages/core/test/fixtures/corpus/sources/registry.lock.json) and the locked excerpts: [Nuxt getting started](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/getting-started.md), [Nuxt routing](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/routing.md), [Vue reactivity](packages/core/test/fixtures/corpus/sources/content/vue-docs/guide/reactivity.md) and [Vue Router essentials](packages/core/test/fixtures/corpus/sources/content/vue-router-docs/guide/essentials.md), plus a binary image and Nuxt/Vue core source excerpts. They are test fixtures, not shipped canonical content.
 
 ## Working with the documentation
 

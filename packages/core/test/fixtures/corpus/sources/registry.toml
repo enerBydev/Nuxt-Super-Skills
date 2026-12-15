@@ -1,0 +1,68 @@
+# Fixture source declarations for the registry test suite. This is test data,
+# not the shipped registry. Versions, commits and dates are illustrative;
+# every locked hash is computed from the files under sources/content/.
+
+[[source]]
+id = "vue-docs"
+title = "Vue documentation"
+package = "vue"
+kind = "official-docs"
+url = "https://vuejs.org/guide/"
+repo = "https://github.com/vuejs/docs"
+license = "CC-BY-4.0"
+paths = ["guide/"]
+ref_policy = "release-tag"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "nuxt-docs"
+title = "Nuxt documentation"
+package = "nuxt"
+kind = "official-docs"
+url = "https://nuxt.com/docs"
+repo = "https://github.com/nuxt/nuxt"
+license = "CC-BY-4.0"
+paths = ["docs/"]
+ref_policy = "release-tag"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "vue-core"
+title = "Vue core source"
+package = "vue"
+kind = "source-code"
+url = "https://github.com/vuejs/core"
+repo = "https://github.com/vuejs/core"
+license = "MIT"
+paths = ["packages/runtime-core/src/"]
+ref_policy = "pinned-commit"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "nuxt-source"
+title = "Nuxt framework source"
+package = "nuxt"
+kind = "source-code"
+url = "https://github.com/nuxt/nuxt"
+repo = "https://github.com/nuxt/nuxt"
+license = "MIT"
+paths = ["packages/nuxt/src/"]
+ref_policy = "pinned-commit"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "vue-router-docs"
+title = "Vue Router documentation"
+package = "vue-router"
+kind = "official-docs"
+url = "https://router.vuejs.org/guide/"
+repo = "https://github.com/vuejs/router"
+license = "CC-BY-4.0"
+paths = ["guide/"]
+ref_policy = "release-tag"
+trust = "official"
+ingest = "reviewed"
