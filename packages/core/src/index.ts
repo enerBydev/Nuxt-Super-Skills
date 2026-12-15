@@ -80,3 +80,8 @@ export function compareSchemaVersions(left: number, right: number): -1 | 0 | 1 {
 export * from "./types.js";
 export * from "./errors.js";
 export { CONTENT_LIMITS, loadCorpus, parseReference, parseSkill } from "./content.js";
+
+// Source registry and lockfile: hashing, typed declarations, validation and
+// integrity verification.
+export * from "./hash.js";
+export * from "./registry.js";

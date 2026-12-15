@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "nuxt-docs",
+      "version": "4.2.0",
+      "commit": "4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0",
+      "retrieved_at": "2026-12-01",
+      "content_sha256": "15e71dc13a9a0652e7988b5b09b490b8c78821c6e1d8232b6ec6ae29639dbff3",
+      "snapshot_path": "sources/content/nuxt-docs",
+      "files": [
+        {
+          "path": "docs/getting-started.md",
+          "sha256": "a68ef115eda836c08faef8f909094662fda12a3b3b17bbeed76c2d770e70a9ba",
+          "bytes": 156,
+          "text": true
+        },
+        {
+          "path": "docs/logo.png",
+          "sha256": "4ffd8bb30991e3a6f28d1d03f1aedcd02ccf8e0cc16bb9e969e7bc2bda1ddf03",
+          "bytes": 33,
+          "text": false
+        },
+        {
+          "path": "docs/routing.md",
+          "sha256": "33ca3976c58b059ba417124f247cd0895f791d721c66057c769fcf23ca11850c",
+          "bytes": 99,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "nuxt-source",
+      "version": "4.2.0",
+      "commit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d",
+      "retrieved_at": "2026-12-01",
+      "content_sha256": "80914c6c5bde7bc71f9158eec74d559191c6e073c5f359c190e1a7a787a8a69e",
+      "snapshot_path": "sources/content/nuxt-source",
+      "files": [
+        {
+          "path": "packages/nuxt/src/app/nuxt.ts.txt",
+          "sha256": "3b4508da157756b5d94096f33b4b740b6e1a6a1708fe70e1e36274906da14875",
+          "bytes": 128,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "vue-core",
+      "version": "3.5.22",
+      "commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "retrieved_at": "2026-12-02",
+      "content_sha256": "704ab4c13c4a0c3c7d5dff4dfdfdd5aa8c89210118d36b50e93ffa31977e9592",
+      "snapshot_path": "sources/content/vue-core",
+      "files": [
+        {
+          "path": "packages/runtime-core/src/ref.ts.txt",
+          "sha256": "ea0a2247189c681a6248d12853a493ea59468acb4446af180ebffec99f413b16",
+          "bytes": 114,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "vue-docs",
+      "version": "3.5",
+      "commit": "9e8d7c6b5a4938271605f4e3d2c1b0a99e8d7c6b",
+      "retrieved_at": "2026-12-02",
+      "content_sha256": "7cb1fbf521d47d2b25c7f04b97fb79a096648ebae7d1b48b33f15b4027e1cf99",
+      "snapshot_path": "sources/content/vue-docs",
+      "files": [
+        {
+          "path": "guide/reactivity.md",
+          "sha256": "315adfb41e931baf1b75517a8e7d45b003ef72f6a77df033221fe2964bffc109",
+          "bytes": 137,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "vue-router-docs",
+      "version": "4.6.0",
+      "commit": "5c4b3a291087f6e5d4c3b2a1908f7e6d5c4b3a29",
+      "retrieved_at": "2026-12-02",
+      "content_sha256": "f8b8bb94834179d0c59e419a5cfc6c65271378ee13df010abbf6af495e5b9fb1",
+      "snapshot_path": "sources/content/vue-router-docs",
+      "files": [
+        {
+          "path": "guide/essentials.md",
+          "sha256": "d32e47a09ed113b90784fb31b49e2f8f27e242fa08545448e9c068fb440b48a7",
+          "bytes": 174,
+          "text": true
+        }
+      ]
+    }
+  ]
+}

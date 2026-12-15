@@ -28,14 +28,26 @@ or an entry does not exist. Submodule contents are inventoried by their own
 | `eslint.config.js` | ESLint flat config covering JS/MJS and TypeScript source | `npm run lint`; `test/toolchain.test.mjs` checks real coverage with the ESLint API |
 | `packages/core/package.json` | Core package metadata, exports, engine and build/test scripts | `npm run build -w @nuxt-skills/core`; `test/toolchain.test.mjs` |
 | `packages/core/tsconfig.json` | Core build config extending the shared strict base | `npx tsc -p packages/core --noEmit` |
-| `packages/core/src/index.ts` | Public schema/version and content-model API of `@nuxt-skills/core` | `packages/core/test/public-api.test.mjs` and `packages/core/test/content.test.mjs` against the built JS |
+| `packages/core/src/index.ts` | Public schema/version, content-model and source-registry API of `@nuxt-skills/core` | `packages/core/test/public-api.test.mjs`, `packages/core/test/content.test.mjs` and `packages/core/test/registry.test.mjs` against the built JS |
 | `packages/core/src/types.ts` | Typed domain model for parsed skills, references, ownership and corpora | `npm run typecheck`; consumed by `packages/core/test/content.test.mjs` |
 | `packages/core/src/errors.ts` | Stable content error codes and the typed `ContentError` | `packages/core/test/content.test.mjs` asserts codes, fields and the frozen code tuple |
 | `packages/core/src/content.ts` | Strict frontmatter subset parser, skill/reference validation, ownership checks and confined corpus loader | `packages/core/test/content.test.mjs` |
+| `packages/core/src/hash.ts` | SHA-256 of exact bytes and of normalized text, text/binary classification and content hashing | `packages/core/test/registry.test.mjs`; `npm run typecheck` |
+| `packages/core/src/registry.ts` | Documented TOML subset parser, typed source registry and lockfile validation, canonical lock serialization, corpus source resolution and confined locked-content verification | `packages/core/test/registry.test.mjs`; `npm run typecheck` |
 | `packages/core/test/content.test.mjs` | Behavioral content-model tests against the built JS: parsing, stable errors, limits, encoding, paths, symlinks, ownership, determinism and inert hostile content | `npm test -w @nuxt-skills/core` |
+| `packages/core/test/registry.test.mjs` | Behavioral registry and lockfile tests against the built JS: known SHA-256 vectors, text/binary normalization (LF/CRLF/CR), full schemas, stable error codes, limits, prototype-pollution resistance, path confinement, symlinks, integrity failures and corpus source resolution | `npm test -w @nuxt-skills/core` |
 | `packages/core/test/fixtures/corpus/skills/SKILL.md` | Router fixture with a dispatch table and deliberately overlapping trigger hints | Loaded by `packages/core/test/content.test.mjs` |
 | `packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md` | Nuxt routing domain fixture with English/Spanish triggers and topic ownership | Loaded by `packages/core/test/content.test.mjs` |
 | `packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md` | Nuxt pages reference fixture with provenance, licence and verification date | Loaded by `packages/core/test/content.test.mjs` |
+| `packages/core/test/fixtures/corpus/sources/registry.toml` | Registry fixture: five official Nuxt, Nuxt source, Vue core, Vue docs and Vue Router docs sources | Loaded and validated by `packages/core/test/registry.test.mjs` |
+| `packages/core/test/fixtures/corpus/sources/registry.lock.json` | Lockfile fixture generated from the actual fixture content | Re-read, canonicalized and verified by `packages/core/test/registry.test.mjs` |
+| `packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/getting-started.md` | Locked Nuxt documentation excerpt | Hash verified by the registry suite |
+| `packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/routing.md` | Locked Nuxt routing excerpt; the suite derives CRLF and CR variants to prove line-ending normalization | Hash verified by the registry suite |
+| `packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/logo.png` | Locked binary PNG fixture to prove byte-stable binary hashing | Hash verified by the registry suite |
+| `packages/core/test/fixtures/corpus/sources/content/nuxt-source/packages/nuxt/src/app/nuxt.ts.txt` | Locked Nuxt core source excerpt (non-runnable extension so the test runner never executes fixtures) | Hash verified by the registry suite |
+| `packages/core/test/fixtures/corpus/sources/content/vue-core/packages/runtime-core/src/ref.ts.txt` | Locked Vue core source excerpt (non-runnable extension) | Hash verified by the registry suite |
+| `packages/core/test/fixtures/corpus/sources/content/vue-docs/guide/reactivity.md` | Locked Vue documentation excerpt | Hash verified by the registry suite |
+| `packages/core/test/fixtures/corpus/sources/content/vue-router-docs/guide/essentials.md` | Locked Vue Router documentation excerpt | Hash verified by the registry suite |
 | `packages/core/test/public-api.test.mjs` | Behavioral test of the built core public API | `npm test` |
 | `docs/README.md` | Submodule access, initialisation, update and ownership rules | Audit: link check; manual review of commands |
 | `docs/public/` | Public documentation submodule (`enerBydev/Nuxt-Super-Skills-docs`) | `git submodule status`; origin is HTTPS; audit of its own manifest |
