@@ -759,9 +759,6 @@ function parseTomlTables(text: string): readonly TomlTable[] {
   for (let index = 0; index < lines.length; index += 1) {
     const rawLine = lines[index] ?? "";
     const lineNumber = index + 1;
-    if (rawLine.length > REGISTRY_LIMITS.maxStringLength * 4) {
-      throw new RegistryError("REGISTRY_TOO_LARGE", "registry line exceeds the supported length", { line: lineNumber });
-    }
     const line = stripTomlComment(rawLine).trim();
     if (line.length === 0) continue;
 
@@ -1659,6 +1656,7 @@ export function verifyLockedContent(
     const diskFiles = walkSnapshotFiles(snapshotDirectory, "");
     const diskSet = new Set(diskFiles);
     const lockedSet = new Set(entry.files.map((file) => file.path));
+    const verifiedFiles: LockedFile[] = [];
     let sourceBytes = 0;
 
     for (const file of entry.files) {
@@ -1704,6 +1702,17 @@ export function verifyLockedContent(
         });
       }
       sourceBytes += bytes.byteLength;
+      verifiedFiles.push(
+        Object.freeze({ path: file.path, sha256: hashed.sha256, bytes: hashed.bytes, text: file.text }),
+      );
+    }
+
+    const actualAggregate = aggregateContentSha256(verifiedFiles);
+    if (actualAggregate !== entry.contentSha256) {
+      throw new RegistryError("INTEGRITY_MISMATCH", "locked content aggregate does not match", {
+        path: entry.snapshotPath,
+        details: { expected: entry.contentSha256, actual: actualAggregate },
+      });
     }
 
     for (const diskFile of diskFiles) {

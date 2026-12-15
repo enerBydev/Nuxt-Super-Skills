@@ -419,6 +419,8 @@ test("registry size and count limits are enforced", () => {
   expectRegistryError(() => singleRegistry({ paths: tooManyPaths }), "INVALID_FIELD");
   expectRegistryError(() => singleRegistry({ title: "x".repeat(REGISTRY_LIMITS.maxTitleLength + 1) }), "INVALID_FIELD");
   expectRegistryError(() => parseRegistry(`# ${"x".repeat(REGISTRY_LIMITS.maxRegistryBytes)}`), "REGISTRY_TOO_LARGE");
+  const longPaths = Array.from({ length: REGISTRY_LIMITS.maxPathsPerSource }, (_, index) => `docs/${"a".repeat(400)}-${index}/`);
+  assert.equal(singleRegistry({ paths: longPaths }).sources[0].paths.length, REGISTRY_LIMITS.maxPathsPerSource);
 });
 
 test("registry files are loaded with size, encoding and symlink checks", (t) => {
@@ -809,6 +811,17 @@ test("a text flag mismatch fails closed", (t) => {
   binaryEntry.content_sha256 = aggregateContentSha256(binaryEntry.files);
   const mutatedBinary = parseLockfile(JSON.stringify(binaryObject), registry);
   expectRegistryError(() => verifyLockedContent(root, registry, mutatedBinary), "CONTENT_INVALID_ENCODING");
+});
+
+test("a hand-built lock with a wrong aggregate fails closed", () => {
+  const registry = fixtureRegistry();
+  const lock = fixtureLock(registry);
+  const entry = lock.sources[0];
+  const tampered = { ...lock, sources: [{ ...entry, contentSha256: "0".repeat(64) }] };
+  expectRegistryError(() => verifyLockedContent(FIXTURE_ROOT, registry, tampered), "INTEGRITY_MISMATCH", (error) => {
+    assert.equal(error.details.expected, "0".repeat(64));
+    assert.equal(error.details.actual, entry.contentSha256);
+  });
 });
 
 test("a locked byte count mismatch fails closed", (t) => {
