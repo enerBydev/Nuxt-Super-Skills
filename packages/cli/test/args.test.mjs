@@ -28,6 +28,7 @@ test("an empty argv yields defaults", () => {
     help: false,
     version: false,
     force: false,
+    all: false,
     kind: null,
     limit: null,
     maxTokens: null,
@@ -55,6 +56,14 @@ test("every API §1 global option is accepted", () => {
   assert.equal(parsed.options.noColor, true);
   assert.equal(parsed.options.help, true);
   assert.equal(parsed.options.version, true);
+});
+
+test("the snapshot --all flag is command-scoped", () => {
+  assert.equal(parseArgs(["snapshot", "verify", "--all"]).options.all, true);
+  assert.equal(parseArgs(["--all", "snapshot", "verify"]).options.all, true);
+  for (const argv of [["--all"], ["search", "--all"], ["--all", "--help"]]) {
+    assert.throws(() => parseArgs(argv), usageCode("USAGE_OPTION_NOT_ALLOWED"));
+  }
 });
 
 test("the init --force flag is command-scoped", () => {

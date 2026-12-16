@@ -34,7 +34,8 @@ import {
   isSessionError,
   isSnapshotError,
   loadSession,
-  loadSourceRegistry,
+  parseLockfile,
+  parseRegistry,
   parseSkill,
   provenanceExitCode,
   readFileNoFollow,
@@ -107,7 +108,8 @@ function compareStrings(left: string, right: string): number {
   return 0;
 }
 
-function overridesFor(parsed: ParsedArgs): ConfigOverrides {
+/** Resolve the global `--home`, `--config` and `--snapshot` flags into core overrides. */
+export function configOverridesFor(parsed: ParsedArgs): ConfigOverrides {
   const overrides: { home?: string; config?: string; snapshot?: string } = {};
   if (parsed.options.home !== null) overrides.home = parsed.options.home;
   if (parsed.options.config !== null) overrides.config = parsed.options.config;
@@ -185,11 +187,25 @@ export function readDocumentText(context: SnapshotContext, document: SnapshotDoc
   return readUnitText(context.directory, unit);
 }
 
-/** Registry and lockfile of the pinned snapshot, loaded from its own units. */
+/**
+ * Registry and lockfile of the pinned snapshot, parsed from its own units.
+ *
+ * Both units are read through `readUnitText`, which re-checks their byte
+ * length and SHA-256 against the already verified manifest: a registry or
+ * lockfile swapped after verification is refused instead of trusted.
+ */
 export function loadSnapshotRegistry(context: SnapshotContext): SourceRegistryBundle {
-  const registryPath = inspectConfinedPath(context.directory, REGISTRY_UNIT, "file");
-  const lockPath = inspectConfinedPath(context.directory, LOCK_UNIT, "file");
-  return loadSourceRegistry(registryPath, lockPath);
+  const registryUnit = context.manifest.units.find((unit) => unit.path === REGISTRY_UNIT);
+  const lockUnit = context.manifest.units.find((unit) => unit.path === LOCK_UNIT);
+  if (registryUnit === undefined || lockUnit === undefined) {
+    throw new IntegrityError(
+      "SNAPSHOT_REGISTRY_MISSING",
+      "the snapshot has no registry or lockfile unit",
+    );
+  }
+  const registry = parseRegistry(readUnitText(context.directory, registryUnit));
+  const lock = parseLockfile(readUnitText(context.directory, lockUnit), registry);
+  return Object.freeze({ registry, lock });
 }
 
 /**
@@ -200,7 +216,7 @@ export function loadSnapshotRegistry(context: SnapshotContext): SourceRegistryBu
  * `loadSession` (never silently switched).
  */
 export function openSnapshotContext(parsed: ParsedArgs): SnapshotContext {
-  const config = resolveConfig({ overrides: overridesFor(parsed), cwd: process.cwd() });
+  const config = resolveConfig({ overrides: configOverridesFor(parsed), cwd: process.cwd() });
   const session = loadSession(config);
   const directory = resolveSnapshotDirectory(config.snapshotStore, session.snapshotId);
   const verification = verifySnapshot({ directory, expectedId: session.snapshotId });

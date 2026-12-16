@@ -7,9 +7,9 @@
  * code declared in `./exit-codes.ts`. Argument errors win over help/version;
  * help wins over version; help/version win over command dispatch.
  *
- * M2-002 registers `init` and M2-003 registers `list`, `get` and `search`;
- * the remaining commands are added by later M2 issues and still report an
- * unknown command.
+ * M2-002 registers `init`, M2-003 registers `list`, `get` and `search`
+ * and M2-004 registers `source` and `snapshot`; the remaining commands are
+ * added by later M2 issues and still report an unknown command.
  */
 import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,8 @@ import { runGetCommand } from "./commands/get.js";
 import { runInitCommand } from "./commands/init.js";
 import { runListCommand } from "./commands/list.js";
 import { runSearchCommand } from "./commands/search.js";
+import { runSnapshotCommand } from "./commands/snapshot.js";
+import { runSourceCommand } from "./commands/source.js";
 import { EXIT_CODES, UsageError, exitCodeFor } from "./exit-codes.js";
 import {
   CLI_NAME,
@@ -160,6 +162,24 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
         command: "search",
         data: result.data,
         snapshotId: result.snapshotId,
+        human: result.human,
+      };
+    } else if (parsed.command === "source") {
+      const result = runSourceCommand(parsed);
+      outcome = {
+        kind: "command",
+        command: "source",
+        data: result.data,
+        snapshotId: result.snapshotId,
+        human: result.human,
+      };
+    } else if (parsed.command === "snapshot") {
+      const result = runSnapshotCommand(parsed, { toolVersion: CLI_VERSION });
+      outcome = {
+        kind: "command",
+        command: "snapshot",
+        data: result.data,
+        ...(result.snapshotId === undefined ? {} : { snapshotId: result.snapshotId }),
         human: result.human,
       };
     } else {

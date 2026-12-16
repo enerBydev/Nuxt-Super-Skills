@@ -58,6 +58,13 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       description: "What to list: skill (default), source, document or snapshot",
     }),
   ]),
+  snapshot: Object.freeze([
+    Object.freeze({
+      name: "--all",
+      argument: null,
+      description: "Verify every installed snapshot (only with `snapshot verify`)",
+    }),
+  ]),
   search: Object.freeze([
     Object.freeze({ name: "--limit", argument: "<n>", description: "Maximum ranked hits, 1-50 (default 10)" }),
     Object.freeze({
@@ -100,6 +107,8 @@ export interface GlobalOptions {
   readonly version: boolean;
   /** `init --force` flag; command-scoped like the value options below. */
   readonly force: boolean;
+  /** `snapshot verify --all` flag; command-scoped. */
+  readonly all: boolean;
   /** `list --kind` value; validated by the command. */
   readonly kind: string | null;
   /** `search --limit` value; validated by the command. */
@@ -278,6 +287,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     help: flags.has("--help"),
     version: flags.has("--version"),
     force: flags.has("--force"),
+    all: flags.has("--all"),
     kind: optionValues.get("--kind") ?? null,
     limit: optionValues.get("--limit") ?? null,
     maxTokens: optionValues.get("--max-tokens") ?? null,

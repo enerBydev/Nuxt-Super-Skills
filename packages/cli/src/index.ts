@@ -110,6 +110,7 @@ export {
   type SearchOutcome,
 } from "./commands/search.js";
 export {
+  configOverridesFor,
   documentIdOf,
   loadSnapshotRegistry,
   mapSnapshotError,
@@ -121,3 +122,28 @@ export {
   type SnapshotDocument,
   type SnapshotDocumentKind,
 } from "./commands/snapshot-context.js";
+export {
+  mapSourceError,
+  parseSourceId,
+  runSourceCommand,
+  type SourceData,
+  type SourceOutcome,
+  type SourceUnitItem,
+} from "./commands/source.js";
+export {
+  SNAPSHOT_SUBCOMMANDS,
+  parseSnapshotIdArgument,
+  parseSnapshotSubcommand,
+  runSnapshotCommand,
+  type SnapshotActivateData,
+  type SnapshotData,
+  type SnapshotListData,
+  type SnapshotListEntry,
+  type SnapshotOptions,
+  type SnapshotOutcome,
+  type SnapshotShowData,
+  type SnapshotSubcommand,
+  type SnapshotSummary,
+  type SnapshotVerifyData,
+  type SnapshotVerifyEntry,
+} from "./commands/snapshot.js";
