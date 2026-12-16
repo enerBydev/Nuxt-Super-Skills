@@ -100,3 +100,7 @@ export * from "./session.js";
 // content-addressed inverted index.
 export * from "./tokenizer.js";
 export * from "./index-builder.js";
+
+// Query parsing and versioned BM25 ranking over the index.
+export * from "./query.js";
+export * from "./ranking.js";
