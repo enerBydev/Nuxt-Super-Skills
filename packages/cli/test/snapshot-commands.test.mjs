@@ -11,7 +11,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildSnapshot, parseSourceCitation } from "@nuxt-skills/core";
+import {
+  aggregateContentSha256,
+  buildSnapshot,
+  loadLockfileFile,
+  loadRegistryFile,
+  parseSourceCitation,
+  serializeLock,
+  sha256Text,
+} from "@nuxt-skills/core";
 import { runBinary, parseJson, repoRoot } from "../test-support/cli.mjs";
 import { validateEnvelope } from "../dist/index.js";
 
@@ -59,6 +67,56 @@ function initProject(project, home) {
 
 function snapshotDirectory(home, id) {
   return path.join(home, "snapshots", id.replace(/^sha256:/, "sha256-"));
+}
+
+function initWithId(project, home, id) {
+  const result = run(project, home, ["init", "--snapshot", id]);
+  assert.equal(result.status, 0, result.stderr);
+  return id;
+}
+
+/** A POSIX path of exactly `totalLength` characters with segments <= 100. */
+function nestedPath(totalLength) {
+  let value = "docs";
+  while (value.length < totalLength) {
+    const remaining = totalLength - value.length;
+    value += `/${"a".repeat(Math.min(100, remaining - 1))}`;
+  }
+  return value;
+}
+
+/**
+ * Build a real fixture snapshot whose locked source content contains one file
+ * at exactly `unitPathLength` characters, using only the public core API.
+ */
+function buildLongPathSnapshot(home, root, unitPathLength) {
+  const corpus = path.join(root, `corpus-long-${unitPathLength}`);
+  cpSync(CORPUS_ROOT, corpus, { recursive: true });
+  const registryPath = path.join(corpus, "sources", "registry.toml");
+  const lockPath = path.join(corpus, "sources", "registry.lock.json");
+  const registry = loadRegistryFile(registryPath);
+  const lock = loadLockfileFile(lockPath, registry);
+  const entry = lock.sources[0];
+  const prefix = `${entry.snapshotPath}/`;
+  const filePath = nestedPath(unitPathLength - prefix.length);
+  const content = "long path unit\n";
+  const absolute = path.join(corpus, ...prefix.split("/"), ...filePath.split("/"));
+  mkdirSync(path.dirname(absolute), { recursive: true });
+  writeFileSync(absolute, content);
+  const files = [
+    ...entry.files,
+    { path: filePath, sha256: sha256Text(content), bytes: Buffer.byteLength(content), text: true },
+  ];
+  const updated = {
+    ...lock,
+    sources: lock.sources.map((source) =>
+      source.id === entry.id
+        ? { ...source, files, contentSha256: aggregateContentSha256(files) }
+        : source,
+    ),
+  };
+  writeFileSync(lockPath, serializeLock(updated));
+  return { id: buildStore(home, corpus), unitPath: `${prefix}${filePath}` };
 }
 
 function buildVariant(home, root, label) {
@@ -440,6 +498,31 @@ test("read commands return 4 when the pinned snapshot is corrupt", (t) => {
     const envelope = runJson(box.project, box.home, argv, 4);
     assert.match(String(envelope.error.code), /^SNAPSHOT_UNIT_(SIZE|HASH)_MISMATCH$/);
     assert.equal(envelope.error.exitCode, 4);
+  }
+});
+
+test("corrupt units with long paths still produce valid envelopes", (t) => {
+  for (const length of [80, 81, 494, 495, 510, 511, 512]) {
+    const box = sandbox(t);
+    const { id, unitPath } = buildLongPathSnapshot(box.home, box.root, length);
+    assert.equal(unitPath.length, length);
+    initWithId(box.project, box.home, id);
+    appendFileSync(path.join(snapshotDirectory(box.home, id), ...unitPath.split("/")), "\n");
+
+    const commands =
+      length === 512 ? [["list"], ["get", unitPath], ["search", "export"]] : [["list"]];
+    for (const argv of commands) {
+      const envelope = runJson(box.project, box.home, argv, 4);
+      assert.deepEqual(validateEnvelope(envelope), [], `${length} ${argv.join(" ")}`);
+      assert.ok(envelope.error.message.length <= 512);
+      assert.match(envelope.error.message, /^SNAPSHOT_UNIT_/);
+      if (length >= 494) {
+        assert.ok(envelope.error.message.endsWith("…"), "long messages are marked as truncated");
+      }
+    }
+    const human = run(box.project, box.home, ["list"]);
+    assert.equal(human.status, 4);
+    assert.ok(human.stderr.length < 700, "the human error line is bounded too");
   }
 });
 

@@ -5,7 +5,9 @@ import path from "node:path";
 import {
   CLI_VERSION,
   EXIT_CODES,
+  MAX_ERROR_MESSAGE_LENGTH,
   SCHEMA_VERSION,
+  boundErrorMessage,
   InternalError,
   IntegrityError,
   NotFoundError,
@@ -167,6 +169,33 @@ test("an unexpected error becomes a generic INTERNAL envelope without a stack", 
   assert.equal(envelope.error.exitCode, EXIT_CODES.INTERNAL);
   assert.ok(!envelope.error.message.includes("/home/user"));
   assert.ok(!("stack" in envelope.error));
+});
+
+test("error messages are sanitized and bounded whatever their origin", () => {
+  const longPath = `sources/${"a".repeat(494)}`;
+  const coreStyle = new IntegrityError(
+    "LOCK_INVALID_FIELD",
+    `LOCK_INVALID_FIELD at ${longPath}: content_sha256 does not match the locked file list`,
+  );
+  const envelope = errorEnvelope("get", coreStyle);
+  assert.deepEqual(validateEnvelope(envelope), []);
+  assert.ok(envelope.error.message.length <= MAX_ERROR_MESSAGE_LENGTH);
+  assert.ok(envelope.error.message.endsWith("…"));
+  assert.ok(envelope.error.message.startsWith("LOCK_INVALID_FIELD at sources/"));
+
+  const hostile = errorEnvelope(
+    "search",
+    new UsageError("USAGE_TEST", `${"a".repeat(600)}\u001b[31m\u202e`),
+  );
+  assert.deepEqual(validateEnvelope(hostile), []);
+  assert.ok(!hostile.error.message.includes("\u001b"));
+  assert.ok(!hostile.error.message.includes("\u202e"));
+
+  const astral = errorEnvelope("probe", new UsageError("USAGE_TEST", "😀".repeat(400)));
+  assert.deepEqual(validateEnvelope(astral), []);
+  assert.ok(astral.error.message.length <= MAX_ERROR_MESSAGE_LENGTH);
+
+  assert.equal(boundErrorMessage("SNAPSHOT_ID_MISMATCH: short"), "SNAPSHOT_ID_MISMATCH: short");
 });
 
 test("the schema rejects contract drift", () => {
