@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "nitro-docs",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-16",
+      "content_sha256": "194016be85e45191cac4fae7b7d559b4adf24f237894c018a4db6728ea3a96a4",
+      "snapshot_path": "sources/content/nitro-docs",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "fd98fc062c27f28643c6f2a4f34a9d656ef590362e2616af0cef426bceaa82e2",
+          "bytes": 366,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "nuxt-docs",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-16",
+      "content_sha256": "131ee8421ded7988815762b7e61c2b5a4c7b06373c2e8b6c14e7ebf2028f3e82",
+      "snapshot_path": "sources/content/nuxt-docs",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "68407045813a075f085af78d34d7dfed3aed30c737ffd65eaf899f03c1ef61fa",
+          "bytes": 516,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "nuxt-source",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-16",
+      "content_sha256": "159e747e7b58c9e059f10caff792a59e3ab7c46959d69fba10dd85e09de9199e",
+      "snapshot_path": "sources/content/nuxt-source",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "039454a75bf3fd6a10527c8bcdfd3af1830574c321de72d29a0ea75028a74807",
+          "bytes": 443,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "playwright-docs",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-16",
+      "content_sha256": "a487779382ae7d9d8112d263b52394aa6e363421c4199f8c5aef9830dc5faf67",
+      "snapshot_path": "sources/content/playwright-docs",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "bfec56ace531d7f2b9068327a7a28d61590423e99e346b602c090f2ff1c51e22",
+          "bytes": 375,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "vitest-docs",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-16",
+      "content_sha256": "7bfaa0052dbdc47c9965269e7bfd086f6bfd33d5e1c3fe1aaa215d762f81c0d5",
+      "snapshot_path": "sources/content/vitest-docs",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "ef305042f87b3214d47d1537a3a2ae079a576b9402b00a124efe07a98b348572",
+          "bytes": 351,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "vue-docs",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-16",
+      "content_sha256": "91013f892848e92cd46110bbe9d6bbf34a71c04f7aaf42cde35b6b28143ef999",
+      "snapshot_path": "sources/content/vue-docs",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "d6aa9beb3f7a78acb57e582a4e12dd3937a5838fa255eb64ed2dc7c61bb1addb",
+          "bytes": 332,
+          "text": true
+        }
+      ]
+    },
+    {
+      "id": "vue-router-docs",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-16",
+      "content_sha256": "e46eafc4ea3a7d212e4c0a47c7e44829161340a3c430ee7af81d08befdf653d2",
+      "snapshot_path": "sources/content/vue-router-docs",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "bf7d9446cec9d68276dfa687345672da546ba5ff4af1073581c7d10ebe1eae81",
+          "bytes": 361,
+          "text": true
+        }
+      ]
+    }
+  ]
+}
