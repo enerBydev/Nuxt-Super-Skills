@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   PACK_ERROR_CODES,
@@ -33,6 +33,7 @@ import {
   rankIndex,
   tokenize,
 } from "../dist/index.js";
+import { applyGoldenPolicy, formatByteDiff } from "../test-support/golden.mjs";
 
 const CORE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CORE_ENTRY_URL = pathToFileURL(fileURLToPath(new URL("../dist/index.js", import.meta.url))).href;
@@ -967,13 +968,12 @@ function rankingVersionOf(index, metadata) {
 
 test("the golden pack output matches byte for byte and covers the budget sweep", () => {
   const generated = `${JSON.stringify(buildGolden(), null, 2)}\n`;
-  if (process.env.UPDATE_GOLDEN === "1") {
-    writeFileSync(GOLDEN_PATH, generated);
-  }
   const stored = readFileSync(GOLDEN_PATH, "utf8");
-  assert.equal(stored, generated);
+  applyGoldenPolicy({ goldenPath: GOLDEN_PATH, generated, stored, label: "pack-routing" });
+  const current = readFileSync(GOLDEN_PATH, "utf8");
+  assert.ok(current === generated, formatByteDiff(generated, current, { label: "pack routing golden" }));
 
-  const fixture = JSON.parse(stored);
+  const fixture = JSON.parse(current);
   assert.equal(fixture.provenance.issue, "ISS-M1-008");
   assert.equal(fixture.provenance.packVersion, "pack-v1");
   assert.deepEqual(fixture.provenance.packPolicy, PACK_POLICY);
