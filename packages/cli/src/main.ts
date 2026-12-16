@@ -7,12 +7,13 @@
  * code declared in `./exit-codes.ts`. Argument errors win over help/version;
  * help wins over version; help/version win over command dispatch.
  *
- * No command exists at M2-001: the skeleton routes the token and reports an
- * unknown command. Later M2 issues register handlers here.
+ * M2-002 registers the first command, `init`; the remaining commands are
+ * added by later M2 issues and still report an unknown command.
  */
 import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ArgsError, detectJsonIntent, parseArgs, quoteForDisplay } from "./args.js";
+import { runInitCommand } from "./commands/init.js";
 import { EXIT_CODES, UsageError, exitCodeFor } from "./exit-codes.js";
 import {
   CLI_NAME,
@@ -87,6 +88,20 @@ function unknownCommand(command: string): never {
   throw new UsageError("USAGE_UNKNOWN_COMMAND", `unknown command: ${command}`);
 }
 
+interface CommandOutcome {
+  readonly kind: "command";
+  readonly command: string;
+  readonly data: unknown;
+  readonly snapshotId?: string;
+  readonly human: string;
+}
+
+type Outcome =
+  | { readonly kind: "help" }
+  | { readonly kind: "version" }
+  | CommandOutcome
+  | { readonly kind: "error"; readonly error: unknown };
+
 /**
  * Run one invocation and return its exit code without terminating the
  * process, so the CLI is usable programmatically and from tests.
@@ -94,20 +109,28 @@ function unknownCommand(command: string): never {
 export function runCli(argv: readonly string[], io: CliIO = processIO): number {
   const wantsJson = detectJsonIntent(argv);
   let command = CLI_NAME;
-  let outcome: { readonly kind: "help" } | { readonly kind: "version" } | {
-    readonly kind: "error";
-    readonly error: unknown;
-  };
+  let quiet = false;
+  let outcome: Outcome;
 
   try {
     const parsed = parseArgs(argv);
     command = commandLabel(parsed.command);
+    quiet = parsed.options.quiet;
     if (parsed.options.help) {
       outcome = { kind: "help" };
     } else if (parsed.options.version) {
       outcome = { kind: "version" };
     } else if (parsed.command === null) {
       throw new UsageError("USAGE_COMMAND_REQUIRED", "a command is required");
+    } else if (parsed.command === "init") {
+      const result = runInitCommand(parsed, { toolVersion: CLI_VERSION });
+      outcome = {
+        kind: "command",
+        command: "init",
+        data: result.data,
+        snapshotId: result.snapshotId,
+        human: result.human,
+      };
     } else {
       unknownCommand(command);
     }
@@ -124,6 +147,16 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
   }
   if (outcome.kind === "version") {
     io.stdout(wantsJson ? renderJson(successEnvelope("version", versionData(CLI_VERSION))) : renderVersion(CLI_VERSION));
+    return EXIT_CODES.OK;
+  }
+  if (outcome.kind === "command") {
+    if (wantsJson) {
+      io.stdout(
+        renderJson(successEnvelope(outcome.command, outcome.data, outcome.snapshotId)),
+      );
+    } else if (!quiet) {
+      io.stdout(outcome.human);
+    }
     return EXIT_CODES.OK;
   }
 

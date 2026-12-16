@@ -38,8 +38,38 @@ export const GLOBAL_OPTIONS: readonly GlobalOptionSpec[] = Object.freeze([
   Object.freeze({ name: "--version", argument: null, description: "Show the version and exit" }),
 ]);
 
+/**
+ * Command-scoped options. They are accepted in any position but only for the
+ * commands that declare them; the parser validates ownership once the command
+ * token is known.
+ */
+export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[]>> = Object.freeze({
+  init: Object.freeze([
+    Object.freeze({
+      name: "--force",
+      argument: null,
+      description: "Overwrite the managed configuration content",
+    }),
+  ]),
+});
+
+const COMMAND_OPTION_OWNERS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
+  const owners = new Map<string, Set<string>>();
+  for (const [command, specs] of Object.entries(COMMAND_OPTIONS)) {
+    for (const spec of specs) {
+      const set = owners.get(spec.name) ?? new Set<string>();
+      set.add(command);
+      owners.set(spec.name, set);
+    }
+  }
+  return owners;
+})();
+
 const OPTION_BY_NAME: ReadonlyMap<string, GlobalOptionSpec> = new Map(
-  GLOBAL_OPTIONS.map((option) => [option.name, option]),
+  [
+    ...GLOBAL_OPTIONS,
+    ...Object.values(COMMAND_OPTIONS).flat(),
+  ].map((option) => [option.name, option]),
 );
 
 export interface GlobalOptions {
@@ -51,6 +81,8 @@ export interface GlobalOptions {
   readonly noColor: boolean;
   readonly help: boolean;
   readonly version: boolean;
+  /** Command-scoped flag declared by `COMMAND_OPTIONS` (currently `init`). */
+  readonly force: boolean;
 }
 
 export interface ParsedArgs {
@@ -197,6 +229,18 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     index += 1;
   }
 
+  for (const name of flags) {
+    const owners = COMMAND_OPTION_OWNERS.get(name);
+    if (owners === undefined) continue;
+    if (command === null || !owners.has(command)) {
+      throw new ArgsError(
+        "USAGE_OPTION_NOT_ALLOWED",
+        `option ${name} is only valid for: ${[...owners].join(", ")}`,
+        command,
+      );
+    }
+  }
+
   const options: GlobalOptions = Object.freeze({
     home: optionValues.get("--home") ?? null,
     config: optionValues.get("--config") ?? null,
@@ -206,6 +250,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     noColor: flags.has("--no-color"),
     help: flags.has("--help"),
     version: flags.has("--version"),
+    force: flags.has("--force"),
   });
 
   return Object.freeze({

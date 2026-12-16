@@ -62,12 +62,21 @@ function importSpecifiers(source) {
   return specifiers;
 }
 
+// The CLI may consume the public core entry point; it may not reach into core
+// internals, and it never implements retrieval itself.
+const ALLOWED_EXTERNAL = new Set(["@nuxt-skills/core"]);
+
 function importPolicyViolations(files) {
   const violations = [];
   for (const file of files) {
     const relative = path.relative(cliRoot, file.path);
     for (const specifier of importSpecifiers(file.source)) {
       if (specifier.startsWith("node:")) continue;
+      if (ALLOWED_EXTERNAL.has(specifier)) continue;
+      if (specifier.startsWith("@nuxt-skills/core/")) {
+        violations.push(`${relative}: the core must be imported from its public entry point: ${specifier}`);
+        continue;
+      }
       if (specifier.startsWith("./") || specifier.startsWith("../")) {
         const resolved = path.resolve(path.dirname(file.path), specifier);
         if (!resolved.startsWith(`${srcRoot}${path.sep}`)) {
@@ -200,26 +209,67 @@ test("the CLI source imports only node builtins and its own modules", () => {
   assert.deepEqual(importPolicyViolations(files), []);
 });
 
-test("the import policy rejects core retrieval imports and escapes", () => {
+test("the import policy allows the public core entry point", () => {
+  const violations = importPolicyViolations([
+    {
+      path: path.join(srcRoot, "probe.ts"),
+      source: 'import { resolveConfig } from "@nuxt-skills/core";',
+    },
+  ]);
+  assert.deepEqual(violations, []);
+});
+
+test("the import policy rejects core internals, escapes and computed specifiers", () => {
   const violations = importPolicyViolations([
     {
       path: path.join(srcRoot, "probe.ts"),
       source: [
-        'import { rank } from "@nuxt-skills/core";',
+        'import { rank } from "@nuxt-skills/core/src/ranking.js";',
         'import { pack } from "../../core/src/pack.js";',
-        'const query = await import("@nuxt-skills/core");',
+        'const query = await import("@nuxt-skills/core/src/query.js");',
         'const name = "./x.js"; await import(name);',
       ].join("\n"),
     },
   ]);
   assert.equal(violations.length, 4, violations.join("; "));
-  assert.ok(violations.some((violation) => /@nuxt-skills\/core/.test(violation)));
+  assert.ok(violations.some((violation) => /public entry point/.test(violation)));
   assert.ok(violations.some((violation) => /escapes/.test(violation)));
   assert.ok(violations.some((violation) => /computed/.test(violation)));
 });
 
-test("the CLI declares no runtime dependency and only exact dev pins", () => {
-  for (const field of ["dependencies", "peerDependencies", "optionalDependencies", "bundledDependencies"]) {
+test("init imports only configuration and session symbols from the core", () => {
+  const source = readFileSync(path.join(srcRoot, "commands/init.ts"), "utf8");
+  const block = /import\s*\{([^}]+)\}\s*from\s*"@nuxt-skills\/core"/.exec(source);
+  assert.ok(block, "init must import from the public core entry point");
+  const allowed = new Set([
+    "CONFIG_LIMITS",
+    "activateSession",
+    "createSession",
+    "isConfigError",
+    "isSessionError",
+    "isSnapshotError",
+    "loadSession",
+    "parseConfigToml",
+    "resolveConfig",
+    "sessionExitCode",
+    "toPosixPath",
+    "ConfigOverrides",
+    "ConfigSource",
+  ]);
+  const names = (block[1] ?? "")
+    .split(",")
+    .map((entry) => entry.trim().replace(/^type\s+/, ""))
+    .filter((entry) => entry.length > 0);
+  assert.ok(names.length > 0);
+  for (const name of names) assert.ok(allowed.has(name), `unexpected core import: ${name}`);
+  for (const forbidden of ["search", "rank", "pack", "buildIndex", "tokenize", "resolveProvenance"]) {
+    assert.ok(!names.includes(forbidden), forbidden);
+  }
+});
+
+test("the CLI depends only on the workspace core and has exact dev pins", () => {
+  assert.deepEqual(cliPackage.dependencies, { "@nuxt-skills/core": "0.0.0" });
+  for (const field of ["peerDependencies", "optionalDependencies", "bundledDependencies"]) {
     const value = cliPackage[field];
     assert.ok(value === undefined || Object.keys(value).length === 0, field);
   }

@@ -27,6 +27,7 @@ test("an empty argv yields defaults", () => {
     noColor: false,
     help: false,
     version: false,
+    force: false,
   });
 });
 
@@ -49,6 +50,18 @@ test("every API §1 global option is accepted", () => {
   assert.equal(parsed.options.noColor, true);
   assert.equal(parsed.options.help, true);
   assert.equal(parsed.options.version, true);
+});
+
+test("the init --force flag is command-scoped", () => {
+  assert.equal(parseArgs(["init", "--force"]).options.force, true);
+  assert.equal(parseArgs(["--force", "init"]).options.force, true);
+  for (const argv of [["--force"], ["search", "--force"], ["--force", "--help"]]) {
+    assert.throws(
+      () => parseArgs(argv),
+      usageCode("USAGE_OPTION_NOT_ALLOWED"),
+      argv.join(" "),
+    );
+  }
 });
 
 test("command and positionals are split from options", () => {
