@@ -107,3 +107,6 @@ export * from "./ranking.js";
 
 // Deterministic token-budget packing of ranked hits with provenance.
 export * from "./pack.js";
+
+// Provenance resolution and stable source citations.
+export * from "./provenance.js";
