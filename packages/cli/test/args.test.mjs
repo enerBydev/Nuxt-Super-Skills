@@ -29,6 +29,8 @@ test("an empty argv yields defaults", () => {
     version: false,
     force: false,
     all: false,
+    bundle: null,
+    activate: false,
     kind: null,
     limit: null,
     maxTokens: null,
@@ -70,6 +72,20 @@ test("the init --force flag is command-scoped", () => {
   assert.equal(parseArgs(["init", "--force"]).options.force, true);
   assert.equal(parseArgs(["--force", "init"]).options.force, true);
   for (const argv of [["--force"], ["search", "--force"], ["--force", "--help"]]) {
+    assert.throws(
+      () => parseArgs(argv),
+      usageCode("USAGE_OPTION_NOT_ALLOWED"),
+      argv.join(" "),
+    );
+  }
+});
+
+test("the update --bundle and --activate options are command-scoped", () => {
+  const parsed = parseArgs(["update", "--bundle", "some/dir", "--activate"]);
+  assert.equal(parsed.options.bundle, "some/dir");
+  assert.equal(parsed.options.activate, true);
+  assert.equal(parseArgs(["--activate", "update", "--bundle", "x"]).options.bundle, "x");
+  for (const argv of [["--activate"], ["list", "--activate"], ["list", "--bundle", "x"], ["--bundle", "x"]]) {
     assert.throws(
       () => parseArgs(argv),
       usageCode("USAGE_OPTION_NOT_ALLOWED"),
