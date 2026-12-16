@@ -10,7 +10,7 @@
  * No command exists at M2-001: the skeleton routes the token and reports an
  * unknown command. Later M2 issues register handlers here.
  */
-import { realpathSync } from "node:fs";
+import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ArgsError, detectJsonIntent, parseArgs, quoteForDisplay } from "./args.js";
 import { EXIT_CODES, UsageError, exitCodeFor } from "./exit-codes.js";
@@ -36,17 +36,23 @@ export interface CliIO {
 
 /** Set when stdout or stderr could not be written; the entry point maps it to INTERNAL. */
 let streamFailure = false;
+/** True while the debug detail is being reported, so a nested error cannot re-enter. */
+let reportingStreamError = false;
 
 function reportStreamError(error: unknown): void {
   streamFailure = true;
   process.exitCode = EXIT_CODES.INTERNAL;
-  if (process.env["NUXT_SKILLS_DEBUG"] === "1") {
+  if (reportingStreamError || process.env["NUXT_SKILLS_DEBUG"] !== "1") return;
+  reportingStreamError = true;
+  try {
     const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    try {
-      process.stderr.write(`${detail}\n`);
-    } catch {
-      // stderr itself is broken: there is nowhere left to report.
-    }
+    // A synchronous write to fd 2 fails with an errno instead of emitting
+    // another 'error' event, so a broken stderr cannot loop forever.
+    writeSync(2, `${detail}\n`);
+  } catch {
+    // stderr itself is broken: there is nowhere left to report.
+  } finally {
+    reportingStreamError = false;
   }
 }
 

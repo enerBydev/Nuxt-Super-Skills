@@ -185,7 +185,54 @@ test("a full stdout device exits 1 with no stack", (t) => {
   }
 });
 
-test("the declared bin target is the built entry point", () => {
+test("NUXT_SKILLS_DEBUG=1 with a full stderr exits 1 instead of looping", (t) => {
+  if (!existsSync("/dev/full")) return t.skip("/dev/full is not available on this platform");
+  const fd = openSync("/dev/full", "w");
+  try {
+    const result = spawnSync(process.execPath, [binaryPath, "--bogus"], {
+      stdio: ["ignore", "pipe", fd],
+      encoding: "utf8",
+      timeout: 15_000,
+      env: { ...process.env, NUXT_SKILLS_DEBUG: "1" },
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.signal, null);
+    assert.ok(!result.stdout.includes("at "), "no stack on stdout");
+  } finally {
+    closeSync(fd);
+  }
+});
+
+test("NUXT_SKILLS_DEBUG=1 with both streams full exits 1 instead of looping", (t) => {
+  if (!existsSync("/dev/full")) return t.skip("/dev/full is not available on this platform");
+  const out = openSync("/dev/full", "w");
+  const err = openSync("/dev/full", "w");
+  try {
+    const result = spawnSync(process.execPath, [binaryPath, "--help"], {
+      stdio: ["ignore", out, err],
+      encoding: "utf8",
+      timeout: 15_000,
+      env: { ...process.env, NUXT_SKILLS_DEBUG: "1" },
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.signal, null);
+  } finally {
+    closeSync(out);
+    closeSync(err);
+  }
+});
+
+test("NUXT_SKILLS_DEBUG=1 with a destroyed stderr pipe exits 1 within the bound", async () => {
+  const child = spawn(process.execPath, [binaryPath, "--bogus"], {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, NUXT_SKILLS_DEBUG: "1" },
+  });
+  child.stderr.destroy();
+  child.stdout.resume();
+  const { code, signal } = await waitForExit(child);
+  assert.equal(code, 1);
+  assert.equal(signal, null);
+});test("the declared bin target is the built entry point", () => {
   // npm links the workspace bin only when its target exists at install time, so a
   // fresh checkout runs it as `node packages/cli/dist/main.js` (or `npm exec -w
   // @nuxt-skills/cli -- nuxt-skills`); the link itself is not part of the contract.
