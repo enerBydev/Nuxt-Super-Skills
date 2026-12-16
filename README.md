@@ -18,8 +18,9 @@ versioned BM25 ranking, deterministic token-budget packing with
 provenance, provenance resolution that turns a source ID into a
 canonical record and a stable citation, and a determinism suite that runs the
 full offline pipeline in separate processes under different locales, time
-zones and file creation orders and compares raw output bytes. The runtime CLI
-and MCP server are not implemented yet.
+zones and file creation orders and compares raw output bytes. The initial Nuxt skill package (router, six domain skills, six references,
+source registry and lockfile) is canonical content in this repository. The
+runtime CLI and MCP server that will serve it are not implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -39,7 +40,7 @@ and MCP server are not implemented yet.
 | `@nuxt-skills/core` frozen public API contract (`apiVersion` 1.0.0, 332 exports) | Available (`packages/core/api/public-api.json`) |
 | Determinism suite over the full offline pipeline | Available (`packages/core/test/determinism.test.mjs`) |
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
-| Canonical router and domain skills | Planned (M1; only the test fixture corpus exists) |
+| Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
 | Deterministic offline retrieval | In progress (M1: query, ranking, packing and provenance resolution available; CLI later) |
 | `nuxt-skills` CLI | Planned (M2) |
 | Read-only MCP server | Planned (M3) |
@@ -71,6 +72,9 @@ The full design is in the public documentation:
 ├── package-lock.json    reproducible dependency tree (no runtime dependencies)
 ├── tsconfig.base.json   shared strict TypeScript options
 ├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
+├── skills/              router and six Nuxt domain skills (canonical content)
+├── references/           long-form reference per domain (canonical content)
+├── sources/              source registry, lockfile and locked digest content
 ├── packages/
 │   └── core/            @nuxt-skills/core: schema, content model, source registry, snapshot store, config, session, tokenizer, index, query, ranking, packing, provenance
 │       ├── src/         canonical TypeScript source
@@ -117,6 +121,31 @@ npm run docs:audit
 
 `docs/public` is cloned over HTTPS. `docs/internal` uses SSH and is optional
 for public work: public tests and builds never require it.
+
+## Knowledge pack
+
+The canonical content is the router plus six domain skills, each with one
+long-form reference, backed by a declared source registry:
+
+- Router and topic-ownership table: [skills/SKILL.md](skills/SKILL.md)
+- Domain skills: [nuxt-routing](skills/nuxt-routing/SKILL.md),
+  [nuxt-data](skills/nuxt-data/SKILL.md),
+  [nuxt-rendering](skills/nuxt-rendering/SKILL.md),
+  [nuxt-server](skills/nuxt-server/SKILL.md),
+  [nuxt-testing](skills/nuxt-testing/SKILL.md),
+  [nuxt-deployment](skills/nuxt-deployment/SKILL.md)
+- References: [pages and layouts](references/nuxt-routing/pages-and-layouts.md),
+  [useFetch](references/nuxt-data/use-fetch.md),
+  [SSR, SSG and hybrid rendering](references/nuxt-rendering/ssr-ssg-hybrid.md),
+  [Nitro handlers](references/nuxt-server/nitro-handlers.md),
+  [unit and e2e testing](references/nuxt-testing/unit-and-e2e.md),
+  [presets and environment](references/nuxt-deployment/presets-and-env.md)
+- Source registry, lockfile and locked digests: [sources/README.md](sources/README.md)
+
+Ownership is machine-checked: `test/content-package.test.mjs` parses
+the real corpus, proves that every topic has exactly one owner, compares the
+router table with the `owns` lists, resolves every source ID and recomputes
+every locked hash.
 
 ## Documentation
 

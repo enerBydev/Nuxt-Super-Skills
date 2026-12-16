@@ -1,0 +1,98 @@
+# Canonical source registry for the Nuxt Super Skills knowledge pack.
+#
+# Seven upstream source families back the initial Nuxt skill package. Each
+# entry is declared once; the lockfile sources/registry.lock.json references
+# exactly these IDs.
+#
+# Offline honesty note: this repository was built without network access, so
+# no upstream ref was fetched. `repo` is therefore omitted and `ref_policy` is
+# `default-branch`: the documented lockfile schema only requires `commit` when
+# a source declares a repository or uses `pinned-commit`. The locked content
+# under sources/content/<id>/ is a locally authored digest, and the lockfile
+# pins its exact bytes, not upstream bytes. A maintainer with network access
+# upgrades these declarations with a real tag or commit in the source-update
+# issue; no version, commit or hash is invented here.
+
+[[source]]
+id = "nitro-docs"
+title = "Nitro documentation"
+package = "nitro"
+kind = "official-docs"
+url = "https://nitro.build/"
+license = "MIT"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "nuxt-docs"
+title = "Nuxt documentation"
+package = "nuxt"
+kind = "official-docs"
+url = "https://nuxt.com/docs"
+license = "CC-BY-4.0"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "nuxt-source"
+title = "Nuxt framework source"
+package = "nuxt"
+kind = "source-code"
+url = "https://github.com/nuxt/nuxt"
+license = "MIT"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "playwright-docs"
+title = "Playwright documentation"
+package = "playwright"
+kind = "official-docs"
+url = "https://playwright.dev/docs/intro"
+license = "Apache-2.0"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "vitest-docs"
+title = "Vitest documentation"
+package = "vitest"
+kind = "official-docs"
+url = "https://vitest.dev/guide/"
+license = "MIT"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "vue-docs"
+title = "Vue documentation"
+package = "vue"
+kind = "official-docs"
+url = "https://vuejs.org/guide/"
+license = "CC-BY-4.0"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "vue-router-docs"
+title = "Vue Router documentation"
+package = "vue-router"
+kind = "official-docs"
+url = "https://router.vuejs.org/guide/"
+license = "CC-BY-4.0"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
