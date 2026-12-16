@@ -50,7 +50,7 @@ import {
   type SnapshotUnit,
   type SourceRegistryBundle,
 } from "@nuxt-skills/core";
-import { isUnsafeDisplayCodePoint, type ParsedArgs } from "../args.js";
+import { isUnsafeDisplayCodePoint, quoteForDisplay, type ParsedArgs } from "../args.js";
 import {
   CliError,
   IntegrityError,
@@ -136,10 +136,16 @@ function decodeUnitText(bytes: Uint8Array, path: string): string {
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw new IntegrityError("SNAPSHOT_UNIT_ENCODING", `snapshot unit is not valid UTF-8: ${path}`);
+    throw new IntegrityError(
+      "SNAPSHOT_UNIT_ENCODING",
+      `snapshot unit is not valid UTF-8: ${quoteForDisplay(path)}`,
+    );
   }
   if (text.includes("\0")) {
-    throw new IntegrityError("SNAPSHOT_UNIT_ENCODING", `snapshot unit contains a NUL byte: ${path}`);
+    throw new IntegrityError(
+      "SNAPSHOT_UNIT_ENCODING",
+      `snapshot unit contains a NUL byte: ${quoteForDisplay(path)}`,
+    );
   }
   return text;
 }
@@ -159,7 +165,7 @@ export function readUnitText(directory: string, unit: SnapshotUnit): string {
   if (bytes.byteLength !== unit.bytes || sha256(bytes) !== unit.sha256) {
     throw new IntegrityError(
       "SNAPSHOT_UNIT_CHANGED",
-      `snapshot unit changed after verification: ${unit.path}`,
+      `snapshot unit changed after verification: ${quoteForDisplay(unit.path)}`,
     );
   }
   return decodeUnitText(bytes, unit.path);
@@ -229,7 +235,10 @@ export function openSnapshotContext(parsed: ParsedArgs): SnapshotContext {
   const byId = new Map<string, SnapshotDocument>();
   for (const document of documents) {
     if (byId.has(document.id)) {
-      throw new InternalError("SNAPSHOT_DOCUMENT_DUPLICATE", `two snapshot units share the ID ${document.id}`);
+      throw new InternalError(
+        "SNAPSHOT_DOCUMENT_DUPLICATE",
+        `two snapshot units share the ID ${quoteForDisplay(document.id)}`,
+      );
     }
     byId.set(document.id, document);
   }

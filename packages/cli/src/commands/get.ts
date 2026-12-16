@@ -110,10 +110,16 @@ export function parseGetId(raw: string): ParsedGetId {
 
 function requireUsableLicence(licence: string | null, id: string): string {
   if (licence === null || licence.trim().length === 0) {
-    throw new IntegrityError("PROVENANCE_LICENCE_MISSING", `document ${id} has no licence`);
+    throw new IntegrityError(
+      "PROVENANCE_LICENCE_MISSING",
+      `document ${quoteForDisplay(id)} has no licence`,
+    );
   }
   if (classifyLicense(licence) === "blocked") {
-    throw new IntegrityError("PROVENANCE_LICENCE_BLOCKED", `document ${id} has a blocked licence`);
+    throw new IntegrityError(
+      "PROVENANCE_LICENCE_BLOCKED",
+      `document ${quoteForDisplay(id)} has a blocked licence`,
+    );
   }
   return licence;
 }
@@ -141,17 +147,20 @@ export function runGetCommand(parsed: ParsedArgs): GetOutcome {
     const document = context.byId.get(id.documentId);
     if (document === undefined) {
       if (id.ordinal === null) {
-        throw new NotFoundError("NOT_FOUND_DOCUMENT", `unknown document: ${id.raw}`);
+        throw new NotFoundError(
+          "NOT_FOUND_DOCUMENT",
+          `unknown document: ${quoteForDisplay(id.raw)}`,
+        );
       }
       throw new NotFoundError(
         "NOT_FOUND_CHUNK",
-        `unknown chunk: ${id.raw} (document ${id.documentId} is not in the snapshot)`,
+        `unknown chunk: ${quoteForDisplay(id.raw)} (its document is not in the snapshot)`,
       );
     }
     if (id.ordinal !== null && id.ordinal !== 0) {
       throw new NotFoundError(
         "NOT_FOUND_CHUNK",
-        `unknown chunk: ${id.raw} (document ${id.documentId} has 1 chunk)`,
+        `unknown chunk: ${quoteForDisplay(id.raw)} (its document has 1 chunk)`,
       );
     }
     const content = readDocumentText(context, document);

@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -340,6 +341,48 @@ test("get returns exit 3 with the offending ID for unknown documents and chunks"
   assert.match(binary.stderr, /NOT_FOUND_DOCUMENT/);
 });
 
+test("long IDs never produce a JSON error envelope the schema rejects", (t) => {
+  const box = sandbox(t);
+  initProject(box.project, box.home);
+  const id = "a".repeat(512);
+  for (const value of [id, `${id}#0`, `${id}#9007199254740991`]) {
+    const envelope = runJson(box.project, box.home, ["get", value], 3);
+    assert.deepEqual(validateEnvelope(envelope), []);
+    assert.ok(envelope.error.message.length <= 512, `message length ${envelope.error.message.length}`);
+    assert.ok(!envelope.error.message.includes(id), "the ID must be abbreviated in the message");
+  }
+  // The malformed-ID path echoes the ID through the same bounded formatting.
+  const invalid = runJson(box.project, box.home, ["get", `${id}#01`], 2);
+  assert.equal(invalid.error.code, "USAGE_GET_ID_INVALID");
+  assert.deepEqual(validateEnvelope(invalid), []);
+  assert.ok(invalid.error.message.length <= 512);
+  assert.ok(!invalid.error.message.includes(id));
+
+  // An ID beyond the whole-ID bound is rejected with the same bounded form.
+  const oversized = runJson(box.project, box.home, ["get", "b".repeat(600)], 2);
+  assert.equal(oversized.error.code, "USAGE_GET_ID_INVALID");
+  assert.deepEqual(validateEnvelope(oversized), []);
+  assert.ok(oversized.error.message.length <= 512);
+});
+
+test("boundary ID lengths always keep the envelope valid", (t) => {
+  const box = sandbox(t);
+  initProject(box.project, box.home);
+  for (const length of [80, 81, 510, 511, 512]) {
+    const id = "a".repeat(length);
+    for (const [value, status] of [
+      [id, 3],
+      [`${id}#0`, 3],
+      [`${id}#9007199254740991`, 3],
+      [`${id}#`, 2],
+    ]) {
+      const envelope = runJson(box.project, box.home, ["get", value], status);
+      assert.deepEqual(validateEnvelope(envelope), [], `${value.slice(0, 12)}... (${length})`);
+      assert.ok(envelope.error.message.length <= 512);
+    }
+  }
+});
+
 /* ------------------------------------------------------------------ */
 /* session and snapshot failures                                       */
 /* ------------------------------------------------------------------ */
@@ -398,6 +441,19 @@ test("read commands return 4 when the pinned snapshot is corrupt", (t) => {
     assert.match(String(envelope.error.code), /^SNAPSHOT_UNIT_(SIZE|HASH)_MISMATCH$/);
     assert.equal(envelope.error.exitCode, 4);
   }
+});
+
+test("a symlinked pinned snapshot directory is a session integrity error", (t) => {
+  const box = sandbox(t);
+  const pinned = initProject(box.project, box.home);
+  const other = buildVariant(box.home, box.root, "symlink");
+  const target = snapshotDirectory(box.home, pinned);
+  rmSync(target, { recursive: true, force: true });
+  symlinkSync(snapshotDirectory(box.home, other), target, "dir");
+  const envelope = runJson(box.project, box.home, ["list"], 4);
+  assert.equal(envelope.error.code, "SESSION_SYMLINK_NOT_ALLOWED");
+  assert.match(envelope.error.message, /\.nuxt-skills\/session\.json/);
+  assert.equal(envelope.error.exitCode, 4);
 });
 
 test("a different valid snapshot swapped under the pin is refused", (t) => {
@@ -592,6 +648,30 @@ test("search filters by skill and source before limiting", (t) => {
   const unknown = runJson(box.project, box.home, ["search", "route", "--source", "no-such-source"]);
   assert.deepEqual(unknown.data.hits, []);
   assert.equal(unknown.data.totalHits, 0);
+});
+
+test("source: query filters and --source flags are exact and equivalent", (t) => {
+  const box = sandbox(t);
+  initProject(box.project, box.home);
+  const flag = runJson(box.project, box.home, ["search", "pages", "--source", "vue-router-docs"]);
+  const query = runJson(box.project, box.home, ["search", "pages source:vue-router-docs"]);
+  const both = runJson(box.project, box.home, [
+    "search", "pages source:vue-router-docs", "--source", "vue-router-docs",
+  ]);
+  assert.deepEqual(query.data.hits, flag.data.hits);
+  assert.equal(query.data.totalHits, flag.data.totalHits);
+  assert.deepEqual(both.data.hits, flag.data.hits);
+  assert.ok(
+    flag.data.hits.some((hit) => hit.documentId === "skills/nuxt-routing/SKILL.md"),
+    "a multi-source document must match every source it cites",
+  );
+
+  // Two different required sources are an AND: no document can satisfy both.
+  const contradictory = runJson(box.project, box.home, [
+    "search", "pages source:vue-router-docs", "--source", "vue-core",
+  ]);
+  assert.deepEqual(contradictory.data.hits, []);
+  assert.equal(contradictory.data.totalHits, 0);
 });
 
 test("search rejects invalid filter values", (t) => {

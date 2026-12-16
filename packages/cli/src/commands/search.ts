@@ -23,7 +23,7 @@ import {
   rankIndex,
   type PackResult,
 } from "@nuxt-skills/core";
-import type { ParsedArgs } from "../args.js";
+import { quoteForDisplay, type ParsedArgs } from "../args.js";
 import { IntegrityError, UsageError } from "../exit-codes.js";
 import {
   mapSnapshotError,
@@ -141,22 +141,35 @@ function primarySource(document: SnapshotDocument): string | null {
  */
 function documentsMetadata(
   context: SnapshotContext,
-  source: string | null,
+  requiredSources: readonly string[],
 ): readonly { documentId: string; skill: string | null; source: string | null; sourcePriority: number }[] {
-  return context.documents.map((document) => ({
-    documentId: document.id,
-    skill: document.skill,
-    source:
-      source !== null && document.sourceIds.includes(source) ? source : primarySource(document),
-    sourcePriority: SOURCE_PRIORITY[document.kind],
-  }));
+  if (requiredSources.length === 0) {
+    return context.documents.map((document) => ({
+      documentId: document.id,
+      skill: document.skill,
+      source: primarySource(document),
+      sourcePriority: SOURCE_PRIORITY[document.kind],
+    }));
+  }
+  const label = requiredSources[0] as string;
+  // A document that does not cite every required source is left out of the
+  // metadata; with the source filter below its default label (null) cannot
+  // match, so it is excluded before scoring and limiting.
+  return context.documents
+    .filter((document) => requiredSources.every((source) => document.sourceIds.includes(source)))
+    .map((document) => ({
+      documentId: document.id,
+      skill: document.skill,
+      source: label,
+      sourcePriority: SOURCE_PRIORITY[document.kind],
+    }));
 }
 
 function requireHitLicence(document: SnapshotDocument): string {
   if (document.licence === null || document.licence.trim().length === 0) {
     throw new IntegrityError(
       "PROVENANCE_LICENCE_MISSING",
-      `document ${document.id} has no licence`,
+      `document ${quoteForDisplay(document.id)} has no licence`,
     );
   }
   return document.licence;
@@ -203,6 +216,25 @@ export function runSearchCommand(parsed: ParsedArgs): SearchOutcome {
     const skill = requireFilter(parsed.options.skill, "skill");
     const source = requireFilter(parsed.options.source, "source");
     const parsedQuery = parseQuery(query);
+    const requiredSources = [
+      ...new Set(
+        [parsedQuery.filters.source, source].filter(
+          (value): value is string => value !== null,
+        ),
+      ),
+    ];
+    // The ranking layer carries one source label per document. The source
+    // dimension is therefore resolved here for both the `source:` query
+    // filter and the `--source` flag: documents must cite every required
+    // source, and they are labelled with the first one for the core filter.
+    // Skill filters stay in the core, which already ANDs them.
+    const rankQuery =
+      requiredSources.length === 0
+        ? parsedQuery
+        : Object.freeze({
+            ...parsedQuery,
+            filters: Object.freeze({ ...parsedQuery.filters, source: null }),
+          });
 
     const context = openSnapshotContext(parsed);
     const contentByChunkId = new Map<string, { document: SnapshotDocument; text: string }>();
@@ -214,17 +246,20 @@ export function runSearchCommand(parsed: ParsedArgs): SearchOutcome {
       chunks.push({ documentId: document.id, chunkId, ordinal: 0, text });
     }
     const index = buildInvertedIndex({ chunks });
-    const ranked = rankIndex(index, parsedQuery, {
-      documents: documentsMetadata(context, source),
+    const ranked = rankIndex(index, rankQuery, {
+      documents: documentsMetadata(context, requiredSources),
       skill,
-      source,
+      source: requiredSources[0] ?? null,
       limit,
     });
 
     const contentOf = (chunkId: string): { document: SnapshotDocument; text: string } => {
       const content = contentByChunkId.get(chunkId);
       if (content === undefined) {
-        throw new IntegrityError("SNAPSHOT_DOCUMENT_MISSING", `ranked chunk is not catalogued: ${chunkId}`);
+        throw new IntegrityError(
+          "SNAPSHOT_DOCUMENT_MISSING",
+          `ranked chunk is not catalogued: ${quoteForDisplay(chunkId)}`,
+        );
       }
       return content;
     };
