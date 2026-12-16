@@ -1,7 +1,7 @@
 # Nuxt documentation digest
 
 Upstream: https://nuxt.com/docs
-Licence: CC-BY-4.0
+Licence: MIT
 Scope of the digest: routing, data fetching, rendering, server routes,
 testing and deployment guidance synthesized for Nuxt 4-era projects.
 

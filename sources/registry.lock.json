@@ -20,13 +20,13 @@
       "id": "nuxt-docs",
       "version": "unpinned",
       "retrieved_at": "2026-12-16",
-      "content_sha256": "b7e63252d2208b6fccc58a3ed615ee8e1c2a101e0fc690574aac675286f6c156",
+      "content_sha256": "131ee8421ded7988815762b7e61c2b5a4c7b06373c2e8b6c14e7ebf2028f3e82",
       "snapshot_path": "sources/content/nuxt-docs",
       "files": [
         {
           "path": "digest/overview.md",
-          "sha256": "ac769b2baac57b4865e142ef8c182a6d1712c4f6751be07371c250a1252c6594",
-          "bytes": 522,
+          "sha256": "68407045813a075f085af78d34d7dfed3aed30c737ffd65eaf899f03c1ef61fa",
+          "bytes": 516,
           "text": true
         }
       ]
@@ -95,13 +95,13 @@
       "id": "vue-router-docs",
       "version": "unpinned",
       "retrieved_at": "2026-12-16",
-      "content_sha256": "e3404811e07570af3afa737c9cbcfc5003e668104b616680d45df434971e9424",
+      "content_sha256": "e46eafc4ea3a7d212e4c0a47c7e44829161340a3c430ee7af81d08befdf653d2",
       "snapshot_path": "sources/content/vue-router-docs",
       "files": [
         {
           "path": "digest/overview.md",
-          "sha256": "2c3535b392b8838e2ede65a9905be8bf548bd144d7d67e5595d01bc6afc249d7",
-          "bytes": 367,
+          "sha256": "bf7d9446cec9d68276dfa687345672da546ba5ff4af1073581c7d10ebe1eae81",
+          "bytes": 361,
           "text": true
         }
       ]

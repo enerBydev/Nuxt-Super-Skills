@@ -59,9 +59,11 @@ export default defineEventHandler(async (event) => {
 });
 ```
 
-`defineEventHandler` accepts a handler or an options object with
-`onRequest`, `onBeforeResponse` and `onResponse` hooks. Return a value, not
-`event.node.res.end()`: returning keeps h3 in control of headers and
+In h3 v2 `defineEventHandler` accepts a handler function or an object with
+`middleware`, `handler` and `meta`. The h3 v1 hook shape (`onRequest`,
+`onBeforeResponse`, `onResponse`) and `event.node` are v1-only APIs: do not
+assume them in current Nuxt code. Return a value instead of ending the
+response yourself; returning keeps h3 in control of headers and
 serialization.
 
 ## 4. Reading the request

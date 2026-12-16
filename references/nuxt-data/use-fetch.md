@@ -35,9 +35,11 @@ const { data: stats } = await useAsyncData("stats", async () => {
 });
 ```
 
-`await` is optional. Without it, navigation is not blocked while the request
-resolves (the same effect as `lazy: true`). With it, the server render waits
-and the data is present in the first HTML.
+`await` is optional. Without it, the call behaves similarly to `lazy: true`:
+it does not block the surrounding setup code or client navigation, but the
+server render still waits for the request before sending HTML. With it, the
+result is resolved before the next line. Either way the data is available to
+the template when the server finishes rendering.
 
 ## 2. SSR, payload and hydration
 
@@ -55,7 +57,9 @@ transport, treat the payload as data, not as code.
 The key identifies the cache entry:
 
 - `useFetch` builds it from the URL and the serializable options.
-- `useAsyncData` takes it as the first argument.
+- `useAsyncData` takes it as the first argument; when omitted, Nuxt
+  generates one from the calling file name and line. Pass an explicit key
+  for anything you cache, share or invalidate.
 - Same key, same entry: components share data and an in-flight request.
 - Different resources must have different keys. Include pagination, filters
   and locale in the key, or the second page silently reuses the first.

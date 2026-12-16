@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +22,18 @@ const DOMAINS = Object.freeze([
   "nuxt-testing",
   "nuxt-deployment",
 ]);
+// Frozen expectation: removing a topic from both the router table and the
+// owns list must still fail. Update deliberately when the topic space grows.
+const EXPECTED_TOPIC_COUNT = 105;
+const EXPECTED_DOMAIN_COUNTS = Object.freeze({
+  "nuxt-routing": 17,
+  "nuxt-data": 19,
+  "nuxt-rendering": 22,
+  "nuxt-server": 18,
+  "nuxt-testing": 12,
+  "nuxt-deployment": 17,
+});
+const EXPECTED_TOPICS_SHA256 = "f96d7929ae5594caeabfe2655ce1f5c208691dad4c3dc99db8d88c11ca83bafb";
 
 const corpus = loadCorpus(ROOT);
 
@@ -39,7 +52,16 @@ test("every topic is owned by exactly one skill", () => {
     owners.set(topic, skill);
   }
   assert.equal(owners.size, corpus.ownership.length);
-  assert.ok(owners.size >= 60, `expected broad topic coverage, got ${owners.size}`);
+  assert.equal(owners.size, EXPECTED_TOPIC_COUNT);
+  const domainCounts = Object.fromEntries(DOMAINS.map((domain) => [domain, 0]));
+  for (const topic of owners.keys()) {
+    const domain = topic.split("/")[0];
+    assert.ok(domain in domainCounts, `unknown domain prefix: ${domain}`);
+    domainCounts[domain] += 1;
+  }
+  assert.deepEqual(domainCounts, EXPECTED_DOMAIN_COUNTS);
+  const digest = createHash("sha256").update([...owners.keys()].sort().join("\n")).digest("hex");
+  assert.equal(digest, EXPECTED_TOPICS_SHA256, "the owned topic set changed");
   for (const skill of corpus.skills) {
     if (skill.role === "router") continue;
     assert.ok(skill.owns.length > 0, `${skill.name} owns no topics`);

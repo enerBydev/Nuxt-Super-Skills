@@ -49,9 +49,9 @@ features such as caching, storage and tasks.
 
 `nuxt build` compiles the server into `.output/server/` through Nitro. Nitro
 provides the HTTP router, h3 helpers, storage, tasks, caching and the
-deployment presets. Configure it under the `nitro` key of `nuxt.config.ts` or
-in `nitro.config.ts`; Nuxt passes the server directory and runtime config
-through.
+deployment presets. Configure it under the `nitro` key of `nuxt.config.ts`;
+Nuxt does not read a standalone `nitro.config.ts` and passes the server
+directory and runtime config through itself.
 
 ## Directory layout
 

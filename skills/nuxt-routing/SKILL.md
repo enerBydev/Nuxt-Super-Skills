@@ -137,8 +137,8 @@ export default defineNuxtRouteMiddleware((to, from) => {
 
 - `pages:extend` in `nuxt.config.ts` lets you add, rename or remove generated
   routes before the router is built.
-- `app/router.options.ts` exports `RouterConfigOptions` for
-  `scrollBehavior`, custom routes or `parseQuery`.
+- `app/router.options.ts` exports `RouterConfig` for `scrollBehavior`,
+  custom routes or `parseQuery`.
 - Route aliases can be declared in `definePageMeta({ alias: [...] })`.
 - Named routes come from `definePageMeta({ name: ... })`; prefer
   `router.push({ name, params })` when the path is not stable.

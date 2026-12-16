@@ -90,7 +90,8 @@ discriminator and avoids impossible states.
 ## Keys, caching and deduplication
 
 - `useFetch` derives a key from the URL and the serializable options.
-  `useAsyncData` requires the key you pass.
+  `useAsyncData` generates a key from the calling file name and line when you
+  omit it, so pass an explicit key for anything you cache or share.
 - Two components that use the same key share one in-flight request and one
   cache entry. Make keys stable and unique per data set; include filters that
   change the result.

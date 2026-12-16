@@ -1,7 +1,7 @@
 # Vue Router documentation digest
 
 Upstream: https://router.vuejs.org/guide/
-Licence: CC-BY-4.0
+Licence: MIT
 Scope of the digest: route records, dynamic segments, nested routes,
 navigation guards and router options used by Nuxt pages.
 

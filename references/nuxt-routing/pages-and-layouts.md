@@ -114,7 +114,7 @@ trigger `layoutTransition`; page changes trigger `pageTransition`.
 
 ## 5. Middleware
 
-Middleware files are named exports of `defineNuxtRouteMiddleware`:
+Middleware files are default exports of `defineNuxtRouteMiddleware`:
 
 - `app/middleware/auth.ts`: named, run only when referenced.
 - `app/middleware/auth.global.ts`: global, run on every navigation.

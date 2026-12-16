@@ -10,12 +10,12 @@ documented in `docs/public/API.md` section 9.
 | ID | Upstream | Licence | Local digest |
 | --- | --- | --- | --- |
 | `nitro-docs` | <https://nitro.build/> | MIT | [overview](content/nitro-docs/digest/overview.md) |
-| `nuxt-docs` | <https://nuxt.com/docs> | CC-BY-4.0 | [overview](content/nuxt-docs/digest/overview.md) |
+| `nuxt-docs` | <https://nuxt.com/docs> | MIT | [overview](content/nuxt-docs/digest/overview.md) |
 | `nuxt-source` | <https://github.com/nuxt/nuxt> | MIT | [overview](content/nuxt-source/digest/overview.md) |
 | `playwright-docs` | <https://playwright.dev/docs/intro> | Apache-2.0 | [overview](content/playwright-docs/digest/overview.md) |
 | `vitest-docs` | <https://vitest.dev/guide/> | MIT | [overview](content/vitest-docs/digest/overview.md) |
 | `vue-docs` | <https://vuejs.org/guide/> | CC-BY-4.0 | [overview](content/vue-docs/digest/overview.md) |
-| `vue-router-docs` | <https://router.vuejs.org/guide/> | CC-BY-4.0 | [overview](content/vue-router-docs/digest/overview.md) |
+| `vue-router-docs` | <https://router.vuejs.org/guide/> | MIT | [overview](content/vue-router-docs/digest/overview.md) |
 
 ## Locking, honestly
 
