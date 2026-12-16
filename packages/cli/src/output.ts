@@ -17,18 +17,24 @@ import {
   type ExitCode,
   type ExitCodeName,
 } from "./exit-codes.js";
-import { GLOBAL_OPTIONS, hasUnsafeDisplayCharacter, type GlobalOptionSpec } from "./args.js";
+import {
+  GLOBAL_OPTIONS,
+  hasUnsafeDisplayCharacter,
+  isUnsafeDisplayCodePoint,
+  type GlobalOptionSpec,
+} from "./args.js";
 
 export const CLI_NAME = "nuxt-skills";
 /** Commands registered by this build, in help order. */
-export const CLI_COMMANDS: readonly string[] = Object.freeze(["init"]);
+export const CLI_COMMANDS: readonly string[] = Object.freeze(["init", "list", "get", "search"]);
 export const SCHEMA_VERSION = "1";
 export const USAGE_LINE = `${CLI_NAME} [global options] <command> [command options]`;
 
 const SNAPSHOT_ID_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/;
 const MAX_ENVELOPE_COMMAND_LENGTH = 64;
-const MAX_ERROR_MESSAGE_LENGTH = 512;
+/** Schema limit for `error.message`, measured in UTF-16 code units. */
+export const MAX_ERROR_MESSAGE_LENGTH = 512;
 const INTERNAL_ERROR_CODE = "INTERNAL_ERROR";
 
 export interface EnvelopeError {
@@ -95,12 +101,35 @@ export function versionData(version: string): VersionData {
   return Object.freeze({ name: CLI_NAME, version });
 }
 
+/**
+ * Sanitize one message and bound it to the envelope schema limit.
+ *
+ * Every code point that `quoteForDisplay` would replace (C0/C1 controls, bidi
+ * overrides, line separators) becomes `?`, and the result is cut to at most
+ * `MAX_ERROR_MESSAGE_LENGTH` UTF-16 code units, reserving one unit for a
+ * trailing `…` when anything is dropped. A surrogate pair is never split.
+ * The bound is applied whatever the message's origin: a core error can carry
+ * a path as long as the snapshot path limit.
+ */
+export function boundErrorMessage(message: string): string {
+  let bounded = "";
+  let units = 0;
+  for (const character of message) {
+    const safe = isUnsafeDisplayCodePoint(character.codePointAt(0) ?? 0) ? "?" : character;
+    if (units + safe.length > MAX_ERROR_MESSAGE_LENGTH - 1) return `${bounded}…`;
+    bounded += safe;
+    units += safe.length;
+  }
+  return bounded;
+}
+
 /** Normalize any thrown value into the envelope error entry (no stack, no host path). */
 export function envelopeError(error: unknown): EnvelopeError {
   if (error instanceof CliError) {
+    const message = boundErrorMessage(error.message);
     return Object.freeze({
       code: error.code,
-      message: error.message,
+      message: message.length === 0 ? error.code : message,
       exitCode: exitCodeFor(error),
     });
   }

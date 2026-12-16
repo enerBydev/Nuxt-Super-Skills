@@ -28,6 +28,11 @@ test("an empty argv yields defaults", () => {
     help: false,
     version: false,
     force: false,
+    kind: null,
+    limit: null,
+    maxTokens: null,
+    skill: null,
+    source: null,
   });
 });
 

@@ -7,13 +7,17 @@
  * code declared in `./exit-codes.ts`. Argument errors win over help/version;
  * help wins over version; help/version win over command dispatch.
  *
- * M2-002 registers the first command, `init`; the remaining commands are
- * added by later M2 issues and still report an unknown command.
+ * M2-002 registers `init` and M2-003 registers `list`, `get` and `search`;
+ * the remaining commands are added by later M2 issues and still report an
+ * unknown command.
  */
 import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ArgsError, detectJsonIntent, parseArgs, quoteForDisplay } from "./args.js";
+import { runGetCommand } from "./commands/get.js";
 import { runInitCommand } from "./commands/init.js";
+import { runListCommand } from "./commands/list.js";
+import { runSearchCommand } from "./commands/search.js";
 import { EXIT_CODES, UsageError, exitCodeFor } from "./exit-codes.js";
 import {
   CLI_NAME,
@@ -127,6 +131,33 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
       outcome = {
         kind: "command",
         command: "init",
+        data: result.data,
+        snapshotId: result.snapshotId,
+        human: result.human,
+      };
+    } else if (parsed.command === "list") {
+      const result = runListCommand(parsed);
+      outcome = {
+        kind: "command",
+        command: "list",
+        data: result.data,
+        snapshotId: result.snapshotId,
+        human: result.human,
+      };
+    } else if (parsed.command === "get") {
+      const result = runGetCommand(parsed);
+      outcome = {
+        kind: "command",
+        command: "get",
+        data: result.data,
+        snapshotId: result.snapshotId,
+        human: result.human,
+      };
+    } else if (parsed.command === "search") {
+      const result = runSearchCommand(parsed);
+      outcome = {
+        kind: "command",
+        command: "search",
         data: result.data,
         snapshotId: result.snapshotId,
         human: result.human,

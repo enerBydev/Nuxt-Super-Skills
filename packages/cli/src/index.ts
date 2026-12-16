@@ -41,7 +41,9 @@ export {
   CLI_COMMANDS,
   CLI_NAME,
   HELP_EXIT_CODES,
+  MAX_ERROR_MESSAGE_LENGTH,
   SCHEMA_VERSION,
+  boundErrorMessage,
   USAGE_LINE,
   envelopeError,
   errorEnvelope,
@@ -74,3 +76,48 @@ export {
   type InitOptions,
   type InitOutcome,
 } from "./commands/init.js";
+export {
+  DEFAULT_LIST_KIND,
+  LIST_KINDS,
+  parseListKind,
+  runListCommand,
+  type DocumentListItem,
+  type ListData,
+  type ListItem,
+  type ListKind,
+  type ListOutcome,
+  type SkillListItem,
+  type SnapshotListItem,
+  type SourceListItem,
+} from "./commands/list.js";
+export {
+  GET_ID_MAX_LENGTH,
+  parseGetId,
+  runGetCommand,
+  type GetData,
+  type GetOutcome,
+  type ParsedGetId,
+} from "./commands/get.js";
+export {
+  SEARCH_MIN_TOKENS,
+  SOURCE_PRIORITY,
+  parseSearchLimit,
+  parseSearchMaxTokens,
+  runSearchCommand,
+  type SearchData,
+  type SearchFilters,
+  type SearchHitRecord,
+  type SearchOutcome,
+} from "./commands/search.js";
+export {
+  documentIdOf,
+  loadSnapshotRegistry,
+  mapSnapshotError,
+  openSnapshotContext,
+  readDocumentText,
+  readUnitText,
+  requireFilter,
+  type SnapshotContext,
+  type SnapshotDocument,
+  type SnapshotDocumentKind,
+} from "./commands/snapshot-context.js";
