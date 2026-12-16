@@ -749,19 +749,38 @@ export function createSnapshotManifest(input: SnapshotManifestInput): SnapshotMa
   if (!Array.isArray(input.sources) || !Array.isArray(input.units)) {
     throw new SnapshotError("SNAPSHOT_MANIFEST_INVALID", "manifest input needs sources and units arrays");
   }
-  const sources = input.sources.map((source) => ({
-    id: source.id,
-    version: source.version,
-    commit: source.commit,
-    retrievedAt: source.retrievedAt,
-    contentSha256: source.contentSha256,
-    snapshotPath: source.snapshotPath,
-    url: source.url,
-    license: source.license,
-  }));
+  const sources = input.sources.map((source, index) => {
+    if (typeof source !== "object" || source === null || Array.isArray(source)) {
+      throw new SnapshotError("SNAPSHOT_MANIFEST_INVALID", `sources[${index}] must be an object`, {
+        field: "sources",
+      });
+    }
+    return {
+      id: source.id,
+      version: source.version,
+      commit: source.commit,
+      retrievedAt: source.retrievedAt,
+      contentSha256: source.contentSha256,
+      snapshotPath: source.snapshotPath,
+      url: source.url,
+      license: source.license,
+    };
+  });
   sources.sort((left, right) => compareJsonKeys(left.id, right.id));
-  const units = input.units.map((unit) => {
-    const sourceIds = [...(unit.sourceIds ?? [])];
+  const units = input.units.map((unit, index) => {
+    if (typeof unit !== "object" || unit === null || Array.isArray(unit)) {
+      throw new SnapshotError("SNAPSHOT_MANIFEST_INVALID", `units[${index}] must be an object`, {
+        field: "units",
+      });
+    }
+    const rawSourceIds: unknown = unit.sourceIds ?? [];
+    if (!Array.isArray(rawSourceIds)) {
+      throw new SnapshotError("SNAPSHOT_MANIFEST_INVALID", "unit sourceIds must be an array", {
+        path: typeof unit.path === "string" ? displaySafePath(unit.path) : null,
+        field: "sourceIds",
+      });
+    }
+    const sourceIds = [...rawSourceIds];
     if (new Set(sourceIds).size !== sourceIds.length) {
       throw new SnapshotError("SNAPSHOT_UNIT_DUPLICATE", "unit sourceIds must not repeat", {
         path: unit.path,

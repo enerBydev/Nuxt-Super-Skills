@@ -1,9 +1,10 @@
 import { Buffer } from "node:buffer";
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import type { Dirent, Stats } from "node:fs";
 import { resolve, sep } from "node:path";
 import { TextDecoder } from "node:util";
 import { ContentError } from "./errors.js";
+import { FsSafeError, readFileNoFollow } from "./fs-safe.js";
 import type {
   ContentLimits,
   Corpus,
@@ -91,7 +92,27 @@ function errorCode(error: unknown): string | null {
 function hasControlCharacter(value: string): boolean {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
-    if (code <= 0x1f || code === 0x7f) return true;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
+  }
+  return false;
+}
+
+/**
+ * True when the string contains a UTF-16 surrogate that is not part of a
+ * well-formed pair. Such a string cannot round-trip through UTF-8 (a snapshot
+ * write would silently replace it with U+FFFD), so it is rejected instead of
+ * being stored as different bytes than were parsed.
+ */
+function hasUnpairedSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
   }
   return false;
 }
@@ -218,6 +239,11 @@ function normalizeDocumentText(text: string, path: string): string {
   }
   if (text.includes("\0")) {
     throw new ContentError("INVALID_ENCODING", "document contains a NUL byte", {
+      path: displayPath(path),
+    });
+  }
+  if (hasUnpairedSurrogate(text)) {
+    throw new ContentError("INVALID_ENCODING", "document contains an unpaired UTF-16 surrogate", {
       path: displayPath(path),
     });
   }
@@ -854,10 +880,31 @@ function readDocument(fullPath: string, relativePath: string): string {
       details: { maxBytes: CONTENT_LIMITS.maxDocumentBytes },
     });
   }
-  let bytes: Buffer;
+  // Re-open the document with O_NOFOLLOW|O_NONBLOCK and fstat it before
+  // reading: a component swapped for a symbolic link or a FIFO after the
+  // lstat above can neither escape the corpus nor block this call.
+  let bytes: Uint8Array;
   try {
-    bytes = readFileSync(fullPath);
-  } catch {
+    bytes = readFileNoFollow(fullPath, CONTENT_LIMITS.maxDocumentBytes);
+  } catch (error) {
+    if (error instanceof FsSafeError) {
+      if (error.code === "SYMLINK_NOT_ALLOWED") {
+        throw new ContentError("SYMLINK_NOT_ALLOWED", "symbolic links are not allowed in the corpus", {
+          path: relativePath,
+        });
+      }
+      if (error.code === "TOO_LARGE") {
+        throw new ContentError("CONTENT_TOO_LARGE", "document exceeds the supported size limit", {
+          path: relativePath,
+          details: { maxBytes: CONTENT_LIMITS.maxDocumentBytes },
+        });
+      }
+      if (error.code === "NOT_REGULAR_FILE") {
+        throw new ContentError("UNEXPECTED_ENTRY", "expected a regular file", {
+          path: relativePath,
+        });
+      }
+    }
     throw new ContentError("CONTENT_READ_FAILED", "document cannot be read", {
       path: relativePath,
     });
