@@ -12,9 +12,10 @@ references, the source registry that validates provenance declarations,
 lockfiles and locked content, the immutable snapshot store that
 canonicalizes manifests, writes atomically and verifies content-addressed
 snapshots, the configuration resolver and project-local session pinning
-that verify a snapshot before activating it, and the deterministic tokenizer
-and content-addressed inverted index. The runtime CLI and MCP server are not
-implemented yet.
+that verify a snapshot before activating it, the deterministic tokenizer
+and content-addressed inverted index, and the strict query parser with
+versioned BM25 ranking. The runtime CLI and MCP server are not implemented
+yet.
 
 | Capability | State |
 | --- | --- |
@@ -28,8 +29,9 @@ implemented yet.
 | `@nuxt-skills/core` canonical JSON, confined filesystem access and immutable snapshot store | Available (compiled package) |
 | `@nuxt-skills/core` configuration resolution and session pinning | Available (compiled package) |
 | `@nuxt-skills/core` deterministic tokenizer and inverted index | Available (compiled package) |
+| `@nuxt-skills/core` query parser and versioned BM25 ranking | Available (compiled package) |
 | Canonical router and domain skills | Planned (M1; only the test fixture corpus exists) |
-| Deterministic offline retrieval | Planned (M1) |
+| Deterministic offline retrieval | In progress (M1: query and ranking available; packing later) |
 | `nuxt-skills` CLI | Planned (M2) |
 | Read-only MCP server | Planned (M3) |
 | Host adapters | Planned (M3) |
@@ -61,7 +63,7 @@ The full design is in the public documentation:
 ├── tsconfig.base.json   shared strict TypeScript options
 ├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
 ├── packages/
-│   └── core/            @nuxt-skills/core: schema, content model, source registry, snapshot store, config, session, tokenizer, index
+│   └── core/            @nuxt-skills/core: schema, content model, source registry, snapshot store, config, session, tokenizer, index, query, ranking
 │       ├── src/         canonical TypeScript source
 │       ├── test/        node:test suite against the built package
 │       └── dist/        generated build output (never committed)
