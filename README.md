@@ -36,6 +36,7 @@ and MCP server are not implemented yet.
 | `@nuxt-skills/core` query parser and versioned BM25 ranking | Available (compiled package) |
 | `@nuxt-skills/core` deterministic token-budget packing | Available (compiled package) |
 | `@nuxt-skills/core` provenance resolution and stable citations | Available (compiled package) |
+| `@nuxt-skills/core` frozen public API contract (`apiVersion` 1.0.0, 332 exports) | Available (`packages/core/api/public-api.json`) |
 | Determinism suite over the full offline pipeline | Available (`packages/core/test/determinism.test.mjs`) |
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
 | Canonical router and domain skills | Planned (M1; only the test fixture corpus exists) |
@@ -120,6 +121,8 @@ for public work: public tests and builds never require it.
 ## Documentation
 
 - File manifest: [FILE-MANIFEST.md](FILE-MANIFEST.md)
+- Core package: [packages/core/README.md](packages/core/README.md)
+- Core public API changelog and change process: [packages/core/API-CHANGELOG.md](packages/core/API-CHANGELOG.md)
 - Development rules for agents: [AGENTS.md](AGENTS.md)
 - Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security policy and private reporting: [SECURITY.md](SECURITY.md)

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Portable schema and version contract shared by the Nuxt Skills CLI and MCP server",
+  "description": "Portable Nuxt Skills knowledge core: strict content, registry, snapshot, session, retrieval and provenance API",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -14,10 +14,15 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./public-api.json": "./api/public-api.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/*.map",
+    "api",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p .",
