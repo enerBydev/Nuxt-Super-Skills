@@ -51,6 +51,23 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       description: "Overwrite the managed configuration content",
     }),
   ]),
+  list: Object.freeze([
+    Object.freeze({
+      name: "--kind",
+      argument: "<kind>",
+      description: "What to list: skill (default), source, document or snapshot",
+    }),
+  ]),
+  search: Object.freeze([
+    Object.freeze({ name: "--limit", argument: "<n>", description: "Maximum ranked hits, 1-50 (default 10)" }),
+    Object.freeze({
+      name: "--max-tokens",
+      argument: "<n>",
+      description: "Pack the ranked hits into a token budget, 64-32000",
+    }),
+    Object.freeze({ name: "--skill", argument: "<name>", description: "Only documents owned by this skill" }),
+    Object.freeze({ name: "--source", argument: "<id>", description: "Only documents attributed to this source" }),
+  ]),
 });
 
 const COMMAND_OPTION_OWNERS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
@@ -81,8 +98,18 @@ export interface GlobalOptions {
   readonly noColor: boolean;
   readonly help: boolean;
   readonly version: boolean;
-  /** Command-scoped flag declared by `COMMAND_OPTIONS` (currently `init`). */
+  /** `init --force` flag; command-scoped like the value options below. */
   readonly force: boolean;
+  /** `list --kind` value; validated by the command. */
+  readonly kind: string | null;
+  /** `search --limit` value; validated by the command. */
+  readonly limit: string | null;
+  /** `search --max-tokens` value; validated by the command. */
+  readonly maxTokens: string | null;
+  /** `search --skill` value; validated by the command. */
+  readonly skill: string | null;
+  /** `search --source` value; validated by the command. */
+  readonly source: string | null;
 }
 
 export interface ParsedArgs {
@@ -229,7 +256,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     index += 1;
   }
 
-  for (const name of flags) {
+  for (const name of [...flags, ...optionValues.keys()]) {
     const owners = COMMAND_OPTION_OWNERS.get(name);
     if (owners === undefined) continue;
     if (command === null || !owners.has(command)) {
@@ -251,6 +278,11 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     help: flags.has("--help"),
     version: flags.has("--version"),
     force: flags.has("--force"),
+    kind: optionValues.get("--kind") ?? null,
+    limit: optionValues.get("--limit") ?? null,
+    maxTokens: optionValues.get("--max-tokens") ?? null,
+    skill: optionValues.get("--skill") ?? null,
+    source: optionValues.get("--source") ?? null,
   });
 
   return Object.freeze({

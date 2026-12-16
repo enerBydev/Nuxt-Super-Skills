@@ -21,7 +21,7 @@ import { GLOBAL_OPTIONS, hasUnsafeDisplayCharacter, type GlobalOptionSpec } from
 
 export const CLI_NAME = "nuxt-skills";
 /** Commands registered by this build, in help order. */
-export const CLI_COMMANDS: readonly string[] = Object.freeze(["init"]);
+export const CLI_COMMANDS: readonly string[] = Object.freeze(["init", "list", "get", "search"]);
 export const SCHEMA_VERSION = "1";
 export const USAGE_LINE = `${CLI_NAME} [global options] <command> [command options]`;
 
