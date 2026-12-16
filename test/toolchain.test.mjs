@@ -15,6 +15,7 @@ const readJson = (file) => JSON.parse(read(file));
 
 const packageJson = readJson("package.json");
 const corePackageJson = readJson("packages/core/package.json");
+const cliPackageJson = readJson("packages/cli/package.json");
 const lockfile = readJson("package-lock.json");
 const baseTsconfig = readJson("tsconfig.base.json");
 
@@ -84,14 +85,14 @@ function lockfilePolicyViolations(lock) {
   return violations;
 }
 
-function coreTestScriptViolations(script) {
-  if (typeof script !== "string") return ["the core package must declare a test script"];
+function workspaceTestScriptViolations(script, label) {
+  if (typeof script !== "string") return [`the ${label} package must declare a test script`];
   const violations = [];
   if (script !== "npm run build && node --test") {
-    violations.push("the core test script must build, then run bare node --test");
+    violations.push(`the ${label} test script must build, then run bare node --test`);
   }
   if (/node --test\s+test\/?/.test(script)) {
-    violations.push("the core test script must not pass a directory argument to node --test");
+    violations.push(`the ${label} test script must not pass a directory argument to node --test`);
   }
   return violations;
 }
@@ -141,12 +142,27 @@ test("the lockfile contains no production dependency", () => {
 });
 
 test("the core workspace test script builds and runs bare node --test", () => {
-  assert.deepEqual(coreTestScriptViolations(corePackageJson.scripts?.test), []);
+  assert.deepEqual(workspaceTestScriptViolations(corePackageJson.scripts?.test, "core"), []);
 });
 
-test("the core test policy rejects the old directory argument", () => {
-  const violations = coreTestScriptViolations("node --test test/");
+test("the cli workspace test script builds and runs bare node --test", () => {
+  assert.deepEqual(workspaceTestScriptViolations(cliPackageJson.scripts?.test, "cli"), []);
+});
+
+test("the workspace test policy rejects the old directory argument", () => {
+  const violations = workspaceTestScriptViolations("node --test test/", "core");
   assert.ok(violations.some((violation) => /directory argument/.test(violation)), violations.join("; "));
+});
+
+test("the cli package has no runtime dependencies and ships the nuxt-skills bin", () => {
+  assert.deepEqual(productionDependencyViolations(cliPackageJson), []);
+  assert.equal(cliPackageJson.private, true);
+  assert.equal(cliPackageJson.type, "module");
+  assert.equal(cliPackageJson.engines?.node, ">=22");
+  assert.deepEqual(cliPackageJson.bin, { "nuxt-skills": "./dist/main.js" });
+  for (const [name, version] of Object.entries(cliPackageJson.devDependencies ?? {})) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, name);
+  }
 });
 
 test("the shared TypeScript config is strict", () => {
