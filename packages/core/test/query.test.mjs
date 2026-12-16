@@ -204,6 +204,8 @@ test("URL schemes and drive paths remain free text", () => {
   assert.deepEqual(termsOf("https://nuxt.com/docs"), ["https", "nuxt", "com", "docs"]);
   assert.deepEqual(termsOf("C:\\Users\\nuxt"), ["c", "users", "nuxt"]);
   assert.deepEqual(termsOf("C:/Users/nuxt"), ["c", "users", "nuxt"]);
+  // A known field wins over the URL heuristic: this is a filter, not a URL.
+  assert.deepEqual(parseQuery("skill://x").filters, { skill: "//x", source: null });
 });
 
 test("non-string and control-character input is rejected", () => {

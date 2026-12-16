@@ -277,14 +277,14 @@ function requireFilter(value: unknown, field: string): string | null {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) {
     throw new RankingError(
       "RANKING_INPUT_INVALID",
-      `option ${JSON.stringify(field)} must be a non-empty string or null`,
+      `filter ${JSON.stringify(field)} must be a non-empty string or null`,
       { field },
     );
   }
   if (value !== value.trim() || hasControlCharacter(value)) {
     throw new RankingError(
       "RANKING_INPUT_INVALID",
-      `option ${JSON.stringify(field)} must not have surrounding whitespace or control characters`,
+      `filter ${JSON.stringify(field)} must not have surrounding whitespace or control characters`,
       { field },
     );
   }

@@ -268,23 +268,12 @@ export function parseQuery(text: string): ParsedQuery {
     if (match !== null) {
       const name = match[1] ?? "";
       const rest = match[2] ?? "";
+      // A known field always wins: `skill://x` is a filter, not a URL.
       // A URL scheme (https://) and a Windows drive path (C:\) are free
       // text, not field operators.
       const drivePath = name.length === 1 && (rest.startsWith("\\") || rest.startsWith("/"));
       const urlScheme = rest.startsWith("//");
-      if (!drivePath && !urlScheme) {
-        if (isForbiddenKey(name)) {
-          throw new QueryError("QUERY_FORBIDDEN_KEY", `${JSON.stringify(name)} is a reserved key`, {
-            field: name,
-            details: { key: name },
-          });
-        }
-        if (!FIELD_NAMES.has(name)) {
-          throw new QueryError("QUERY_UNKNOWN_FIELD", `unknown field operator ${JSON.stringify(name)}`, {
-            field: name,
-            details: { field: name },
-          });
-        }
+      if (FIELD_NAMES.has(name)) {
         const filterValue = validateFilterValue(name, rest);
         if (name === "skill") {
           if (filters.skill !== null) {
@@ -304,6 +293,12 @@ export function parseQuery(text: string): ParsedQuery {
           filters.source = filterValue;
         }
         continue;
+      }
+      if (!drivePath && !urlScheme) {
+        throw new QueryError("QUERY_UNKNOWN_FIELD", `unknown field operator ${JSON.stringify(name)}`, {
+          field: name,
+          details: { field: name },
+        });
       }
     }
 
