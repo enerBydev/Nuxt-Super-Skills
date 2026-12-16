@@ -397,7 +397,12 @@ function emitCompound(tokens: Token[], text: string, compound: readonly Span[]):
   for (const part of parts) {
     tokens.push(makeToken(part, "part", original, first.start, last.end));
   }
-  const joined = truncateCodePoints(parts.join(""), TOKENIZER_LIMITS.maxTokenLength);
+  // Marks can be split across parts ("a" + "\u0301b"); re-normalize so the
+  // joined term composes exactly like the same text written contiguously.
+  const joined = truncateCodePoints(
+    parts.join("").normalize("NFKC"),
+    TOKENIZER_LIMITS.maxTokenLength,
+  );
   if (joined.length > 0) {
     tokens.push(makeToken(joined, "compound", original, first.start, last.end));
   }

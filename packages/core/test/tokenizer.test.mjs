@@ -900,3 +900,95 @@ test("sparse chunk arrays and unsafe JSON keys are rejected", () => {
   );
   assert.equal({}.polluted, undefined);
 });
+
+test("terms are limited by code points, not UTF-16 code units", () => {
+  // Deseret capital long I: a letter with no NFKC folding. 200 code points
+  // are 400 UTF-16 code units; the term limit is 128 code points.
+  const astral = "𐐀".repeat(200);
+  const index = buildInvertedIndex({
+    chunks: [{ documentId: "astral", chunkId: "astral#0", ordinal: 0, text: astral }],
+  });
+  const term = index.terms[0]?.term ?? "";
+  assert.equal(Array.from(term).length, TOKENIZER_LIMITS.maxTokenLength);
+  assert.equal(term.length, TOKENIZER_LIMITS.maxTokenLength * 2);
+  const serialized = serializeIndex(index);
+  const parsed = parseIndex(serialized);
+  assert.equal(parsed.id, index.id);
+  assert.equal(serializeIndex(parsed), serialized);
+  assert.equal(verifyIndex(index).termCount, 1);
+});
+
+test("the global chunk limit is enforced when parsing", () => {
+  const makeChunks = (documentId, count) =>
+    Array.from({ length: count }, (_, position) => ({
+      chunkId: `${documentId}#${position}`,
+      ordinal: position,
+      tokenCount: 0,
+    }));
+  const payload = {
+    schema: INDEX_SCHEMA,
+    schemaVersion: INDEX_SCHEMA_VERSION,
+    tokenizerVersion: TOKENIZER_VERSION,
+    documents: [
+      { documentId: "d0", chunkCount: 2049, tokenCount: 0, chunks: makeChunks("d0", 2049) },
+      { documentId: "d1", chunkCount: 2048, tokenCount: 0, chunks: makeChunks("d1", 2048) },
+    ],
+    terms: [],
+    stats: { documentCount: 2, chunkCount: 4097, termCount: 0, postingCount: 0, tokenCount: 0 },
+  };
+  // Every per-document count is legal; only the total exceeds the limit.
+  for (const document of payload.documents) {
+    assert.ok(document.chunks.length <= INDEX_LIMITS.maxChunks);
+  }
+  expectError(() => parseIndex(envelope(payload)), IndexError, "INDEX_LIMIT_EXCEEDED");
+});
+
+test("joined compound terms are re-normalized", () => {
+  assert.deepEqual(terms("a-\u0301b"), ["a", "\u0301b", "áb"]);
+  assert.deepEqual(terms("áb"), ["áb"]);
+  assert.deepEqual(terms("a\u0301b"), ["áb"]);
+});
+
+test("malformed index objects fail with the documented IndexError taxonomy", () => {
+  const index = sampleIndex();
+  const malformed = [
+    { ...index, terms: undefined },
+    { ...index, stats: undefined },
+    { ...index, documents: [{ ...index.documents[0], chunks: undefined }] },
+  ];
+  for (const value of malformed) {
+    const error = expectError(() => indexId(value), IndexError, "INDEX_INPUT_INVALID");
+    assert.equal(error.details.jsonCode, "JSON_UNSUPPORTED_VALUE");
+    expectError(() => serializeIndex(value), IndexError, "INDEX_INPUT_INVALID");
+    expectError(() => verifyIndex(value), IndexError, "INDEX_INPUT_INVALID");
+  }
+});
+
+test("compatibility symbols are separators, not letters", () => {
+  // U+338F SQUARE KG is a symbol (So): segmentation runs before NFKC, so it
+  // is a separator and its "kg" decomposition is not recovered. Documented.
+  assert.deepEqual(tokenize("㎏"), []);
+  assert.deepEqual(terms("5 ㎏"), ["5"]);
+  assert.deepEqual(terms("5 kg"), ["5", "kg"]);
+});
+
+test("a position swap that preserves the partition is only caught by reconstruction", () => {
+  const index = sampleIndex();
+  const payload = clonePayload(index);
+  const chunkId = payload.documents[0].chunks[0].chunkId;
+  const entries = payload.terms
+    .filter((entry) => entry.postings.some((posting) => posting.chunkId === chunkId))
+    .slice(0, 2);
+  const first = entries[0].postings.find((posting) => posting.chunkId === chunkId);
+  const second = entries[1].postings.find((posting) => posting.chunkId === chunkId);
+  assert.equal(first.positions.length, 1);
+  assert.equal(second.positions.length, 1);
+  const swapped = first.positions[0];
+  first.positions[0] = second.positions[0];
+  second.positions[0] = swapped;
+  // The multiset of positions is unchanged, so parseIndex accepts the forged index.
+  const forged = parseIndex(envelope(payload));
+  assert.equal(forged.id, payloadId(payload));
+  // Rebuilding from the source chunks recomputes the postings and rejects it.
+  expectError(() => reconstructIndex(forged, SAMPLE_CHUNKS), IndexError, "INDEX_REBUILD_MISMATCH");
+});

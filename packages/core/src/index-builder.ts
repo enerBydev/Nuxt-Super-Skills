@@ -300,6 +300,26 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
+/**
+ * Length in Unicode code points, the same unit the tokenizer truncates in.
+ * UTF-16 length would count an astral character twice and reject a valid
+ * 128-code-point term.
+ */
+function codePointLength(value: string): number {
+  let length = value.length;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        length -= 1;
+        index += 1;
+      }
+    }
+  }
+  return length;
+}
+
 function limitExceeded(limit: keyof typeof INDEX_LIMITS, value: number): never {
   throw new IndexError("INDEX_LIMIT_EXCEEDED", `limit ${limit} exceeded`, {
     details: { limit, value, max: INDEX_LIMITS[limit] },
@@ -595,9 +615,27 @@ export function indexPayload(index: InvertedIndex): IndexPayload {
   };
 }
 
+/**
+ * Canonical JSON text of a payload, mapping malformed in-memory index
+ * objects (for example a field set to `undefined`) to the documented
+ * IndexError taxonomy instead of leaking a JsonError.
+ */
+function canonicalPayloadText(payload: IndexPayload): string {
+  try {
+    return canonicalJson(payload);
+  } catch (error) {
+    if (error instanceof JsonError) {
+      throw new IndexError("INDEX_INPUT_INVALID", "index object is not a valid JSON payload", {
+        details: { jsonCode: error.code },
+      });
+    }
+    throw error;
+  }
+}
+
 /** Recompute the content-derived ID of an index. */
 export function indexId(index: InvertedIndex): string {
-  return `sha256:${sha256(canonicalJson(indexPayload(index)))}`;
+  return `sha256:${sha256(canonicalPayloadText(indexPayload(index)))}`;
 }
 
 /**
@@ -609,7 +647,7 @@ export function indexId(index: InvertedIndex): string {
  */
 export function serializeIndex(index: InvertedIndex): string {
   const payload = indexPayload(index);
-  const payloadText = canonicalJson(payload);
+  const payloadText = canonicalPayloadText(payload);
   const payloadBytes = Buffer.byteLength(payloadText, "utf8");
   if (payloadBytes > INDEX_LIMITS.maxSerializedBytes) {
     limitExceeded("maxSerializedBytes", payloadBytes);
@@ -816,6 +854,11 @@ function parseDocuments(value: unknown): ParsedDocuments {
       }),
     );
   }
+  // The per-document check above cannot see the total: a crafted document can
+  // stay under it in every document and still exceed the index-wide limit.
+  if (chunks.size > INDEX_LIMITS.maxChunks) {
+    limitExceeded("maxChunks", chunks.size);
+  }
   return { documents: Object.freeze(documents), chunks, tokenCount: tokenTotal };
 }
 
@@ -842,7 +885,11 @@ function parseTerms(
     const record = requireRecord(array[position], path);
     assertExactFields(record, TERM_FIELDS, path);
     const termValue = record["term"];
-    if (typeof termValue !== "string" || termValue.length === 0 || termValue.length > INDEX_LIMITS.maxTermLength) {
+    if (
+      typeof termValue !== "string" ||
+      termValue.length === 0 ||
+      codePointLength(termValue) > INDEX_LIMITS.maxTermLength
+    ) {
       throw new IndexError(
         "INDEX_INVALID_FIELD",
         `field "term" must be a non-empty string of at most ${INDEX_LIMITS.maxTermLength} characters`,
