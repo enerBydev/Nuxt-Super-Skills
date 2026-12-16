@@ -340,6 +340,12 @@ function runActivate(parsed: ParsedArgs, options: SnapshotOptions): SnapshotOutc
     throw new UsageError("USAGE_OPTION_NOT_ALLOWED", "--all is only valid for: snapshot verify");
   }
   const id = parseSnapshotIdArgument(idArgument);
+  if (parsed.options.snapshot !== null && parsed.options.snapshot !== id) {
+    throw new UsageError(
+      "USAGE_SNAPSHOT_CONFLICT",
+      "--snapshot disagrees with the ID to activate",
+    );
+  }
   const config = resolveConfig({ overrides: configOverridesFor(parsed), cwd: process.cwd() });
   const result = activateSession({
     config,

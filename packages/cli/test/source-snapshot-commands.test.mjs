@@ -411,6 +411,11 @@ test("snapshot show distinguishes unknown, malformed and broken snapshots", (t) 
   assert.equal(malformed.error.code, "USAGE_SNAPSHOT_ID_INVALID");
   assert.equal(malformed.error.exitCode, 2);
 
+  // The longest argv ID still produces a valid, bounded envelope.
+  const oversized = runJson(box.project, box.home, ["snapshot", "show", "a".repeat(4096)], 2);
+  assert.equal(oversized.error.code, "USAGE_SNAPSHOT_ID_INVALID");
+  assert.ok(oversized.error.message.length <= 512);
+
   // A directory whose manifest claims another identity is refused, not shown.
   const other = buildVariant(box.home, box.root, "show");
   const target = snapshotDirectory(box.home, id);
@@ -656,6 +661,27 @@ test("snapshot activate refuses a corrupt target with exit 4 and keeps the sessi
   assert.equal(envelope.error.code, "SESSION_SNAPSHOT_INVALID");
   assert.equal(envelope.error.exitCode, 4);
   assert.equal(readSession(box.project).snapshotId, first);
+});
+
+test("snapshot activate repairs a corrupt session and rejects a conflicting --snapshot", (t) => {
+  const box = sandbox(t);
+  const id = buildStore(box.home);
+  mkdirSync(path.join(box.project, ".nuxt-skills"), { recursive: true });
+  writeFileSync(sessionPath(box.project), "{not json");
+  const repaired = runJson(box.project, box.home, ["snapshot", "activate", id]);
+  assert.equal(repaired.data.previousSnapshotId, null);
+  assert.equal(readSession(box.project).snapshotId, id);
+
+  const before = fileState(sessionPath(box.project));
+  const conflict = runJson(
+    box.project,
+    box.home,
+    ["--snapshot", `sha256:${"0".repeat(64)}`, "snapshot", "activate", id],
+    2,
+  );
+  assert.equal(conflict.error.code, "USAGE_SNAPSHOT_CONFLICT");
+  assertUnchanged(sessionPath(box.project), before);
+  assert.equal(run(box.project, box.home, ["--snapshot", id, "snapshot", "activate", id]).status, 0);
 });
 
 test("snapshot activate rejects a malformed ID with exit 2 and keeps the session", (t) => {
