@@ -1,0 +1,2270 @@
+{
+  "provenance": {
+    "issue": "ISS-M1-010",
+    "schema": "nuxt-skills-determinism",
+    "schemaVersion": 1,
+    "generatedBy": "packages/core/test/determinism.test.mjs",
+    "corpus": "packages/core/test/fixtures/corpus",
+    "pipeline": [
+      "content load",
+      "registry/lock",
+      "snapshot build",
+      "snapshot verify",
+      "index build",
+      "query/rank",
+      "pack",
+      "provenance citation"
+    ],
+    "processMatrix": {
+      "processes": "each scenario runs in a separate child process",
+      "environments": [
+        "TZ=UTC LANG=C LC_ALL=C",
+        "TZ=America/Los_Angeles LANG=es_ES.UTF-8 LC_ALL=es_ES.UTF-8",
+        "TZ=Asia/Tokyo LANG=ja_JP.UTF-8 LC_ALL=ja_JP.UTF-8",
+        "TZ=Europe/Istanbul LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8",
+        "TZ=Pacific/Kiritimati LANG=tr_TR LC_ALL="
+      ],
+      "fileOrder": "the corpus is copied to a temporary directory in SHA-256 path order"
+    },
+    "queries": [
+      "route middleware",
+      "useFetch",
+      "server route",
+      "skill:nuxt-routing route",
+      "source:nuxt-docs middleware",
+      "the and of"
+    ],
+    "budgets": [
+      128,
+      64,
+      32,
+      1
+    ],
+    "goldenUpdate": "UPDATE_GOLDEN=1 writes reports/golden-review/<label>.diff and .proposed.json and fails; UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1 rewrites after review"
+  },
+  "corpus": {
+    "ownership": [
+      {
+        "skill": "nuxt-routing",
+        "topic": "nuxt-routing/layouts"
+      },
+      {
+        "skill": "nuxt-routing",
+        "topic": "nuxt-routing/middleware"
+      },
+      {
+        "skill": "nuxt-routing",
+        "topic": "nuxt-routing/pages"
+      },
+      {
+        "skill": "nuxt-routing",
+        "topic": "nuxt-routing/route-rules"
+      }
+    ],
+    "references": [
+      {
+        "body": "\n# Pages\n\nProvenance: derived from the Nuxt pages documentation at\nhttps://nuxt.com/docs/guide/directory-structure/pages, retrieved 2026-12-01,\nlicensed CC-BY-4.0. The pinned version and commit live in the source\nregistry; this reference only summarizes the routing behavior.\n\n## File-based mapping\n\n`pages/` is optional: when it exists, every `.vue` file becomes a route and\nits directory path becomes the URL path.\n\n| File | Route |\n| --- | --- |\n| `pages/index.vue` | `/` |\n| `pages/about.vue` | `/about` |\n| `pages/users/index.vue` | `/users` |\n| `pages/users/[id].vue` | `/users/:id` |\n| `pages/docs/[...slug].vue` | `/docs/:slug(.*)*` |\n| `pages/(marketing)/pricing.vue` | `/pricing` (route group) |\n| `pages/_legacy.vue` | nested route without a URL segment |\n\n## Dynamic segments\n\n- `[id]` is a required parameter.\n- `[[id]]` is optional.\n- `[...slug]` is a catch-all; `[[...slug]]` is an optional catch-all.\n- Parameters are read with `const route = useRoute()` and\n  `route.params.id`. Type them with `useRoute<\"users-id\">()` when the\n  generated route types are enabled.\n\n## Navigation and metadata\n\n`<NuxtLink to=\"/users/42\">` renders an accessible link and prefetches the\ntarget route. `navigateTo(\"/login\")` and `await router.push(...)` perform\nprogrammatic navigation.\n\n`definePageMeta` is compiled out of the component: it can set `layout`,\n`middleware`, `name`, `path`, `alias` and `validate`. It cannot hold\nruntime values that are not statically analyzable.\n\n## Layouts and nested routes\n\nA page renders inside `layouts/default.vue` unless it selects another\nlayout. A parent page with `<NuxtPage />` creates nested routes: the parent\n`pages/users.vue` renders for both `/users` and `/users/42`.\n\n## Common mistakes\n\n- A static segment and a dynamic segment at the same level: prefer the\n  static file, because Nuxt sorts routes so literal segments win.\n- Forgetting that a trailing `index.vue` changes `/users/1` into\n  `/users/1/index` when placed incorrectly.\n- Assuming `route.params` is typed without generated route types.\n",
+        "lastVerified": "2026-12-01",
+        "license": "CC-BY-4.0",
+        "path": "references/nuxt-routing/pages.md",
+        "sources": [
+          "nuxt-docs"
+        ],
+        "title": "File-based pages and dynamic routes"
+      }
+    ],
+    "router": "skills/SKILL.md",
+    "skills": [
+      {
+        "body": "\n# Nuxt Super Skills router\n\nDispatch each question to exactly one domain skill. Triggers are hints and\nmay overlap between skills; the ownership table is the authoritative\ndispatch map.\n\n| Topic | Owning skill |\n| --- | --- |\n| File-based pages, dynamic routes, layouts, route middleware, route rules | nuxt-routing |\n| Data fetching, state, caching and invalidation | nuxt-data |\n| SSR, SSG, ISR, hybrid rendering and payload extraction | nuxt-rendering |\n| Nitro server routes, server middleware and server utilities | nuxt-server |\n| Unit, component and end-to-end testing | nuxt-testing |\n| Presets, deployment targets and environment configuration | nuxt-deployment |\n\n## Dispatch rules\n\n1. Identify the topic from the question, not from the word \"Nuxt\".\n2. Look up the topic in the table and load that skill.\n3. If two rows seem to apply, choose the row that owns the artifact being\n   changed: a page file belongs to nuxt-routing, a server handler to\n   nuxt-server.\n4. Never merge two domain skills into one answer when one owner is enough.\n\nThe router owns dispatch only. It does not own a topic itself.\n",
+        "description": "Router skill that dispatches Nuxt fullstack questions to exactly one domain skill.",
+        "license": "MIT",
+        "name": "nuxt-super-skills",
+        "owns": [],
+        "path": "skills/SKILL.md",
+        "role": "router",
+        "sources": [
+          "nuxt-docs"
+        ],
+        "triggers": [
+          "nuxt",
+          "routing",
+          "pages",
+          "middleware",
+          "data fetching",
+          "rendering",
+          "server routes"
+        ]
+      },
+      {
+        "body": "\n# Nuxt routing\n\nThis skill owns how a request becomes a page: the `pages/` directory,\ndynamic and catch-all segments, nested layouts, route middleware and route\nrules.\n\n## Operating guide\n\n- Start from the file path. `pages/users/[id].vue` maps to `/users/:id`;\n  `pages/docs/[...slug].vue` is a catch-all.\n- Use `<NuxtPage>` for the rendered route and `<NuxtLayout>` for layout\n  selection. A layout is chosen by `definePageMeta({ layout: \"admin\" })` or\n  by the layout component itself.\n- Route middleware runs before navigation. Name global middleware with a\n  `.global.ts` suffix and scoped middleware without it.\n- Route rules are hybrid rendering and caching policy, configured under\n  `routeRules` in `nuxt.config.ts`. They belong to this skill, not to the\n  rendering skill, because they are attached to route patterns.\n- Read `references/nuxt-routing/pages.md` before answering a question about\n  pages or dynamic segments.\n\n## Boundaries\n\nDo not answer data-fetching, rendering-mode or server-handler questions here.\nHand them back to the router.\n",
+        "description": "Owns Nuxt routing: file-based pages, dynamic routes, layouts, middleware and route rules.",
+        "license": "MIT",
+        "name": "nuxt-routing",
+        "owns": [
+          "nuxt-routing/layouts",
+          "nuxt-routing/middleware",
+          "nuxt-routing/pages",
+          "nuxt-routing/route-rules"
+        ],
+        "path": "skills/nuxt-routing/SKILL.md",
+        "role": "domain",
+        "sources": [
+          "nuxt-docs",
+          "vue-router-docs"
+        ],
+        "triggers": [
+          "routing",
+          "pages",
+          "dynamic routes",
+          "layouts",
+          "middleware",
+          "route rules",
+          "rutas",
+          "páginas",
+          "diseños",
+          "middleware de ruta"
+        ]
+      }
+    ]
+  },
+  "registry": {
+    "lock": "{\n  \"schema_version\": 1,\n  \"sources\": [\n    {\n      \"id\": \"nuxt-docs\",\n      \"version\": \"4.2.0\",\n      \"commit\": \"4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0\",\n      \"retrieved_at\": \"2026-12-01\",\n      \"content_sha256\": \"842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c\",\n      \"snapshot_path\": \"sources/content/nuxt-docs\",\n      \"files\": [\n        {\n          \"path\": \"docs/getting-started.md\",\n          \"sha256\": \"a68ef115eda836c08faef8f909094662fda12a3b3b17bbeed76c2d770e70a9ba\",\n          \"bytes\": 156,\n          \"text\": true\n        },\n        {\n          \"path\": \"docs/logo.png\",\n          \"sha256\": \"4ffd8bb30991e3a6f28d1d03f1aedcd02ccf8e0cc16bb9e969e7bc2bda1ddf03\",\n          \"bytes\": 33,\n          \"text\": false\n        },\n        {\n          \"path\": \"docs/routing.md\",\n          \"sha256\": \"33ca3976c58b059ba417124f247cd0895f791d721c66057c769fcf23ca11850c\",\n          \"bytes\": 99,\n          \"text\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"nuxt-source\",\n      \"version\": \"4.2.0\",\n      \"commit\": \"0f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d\",\n      \"retrieved_at\": \"2026-12-01\",\n      \"content_sha256\": \"b2614e768b9edcdb52bae6f29d3da6f8e010b59361918ff5d141771c5ac4eebc\",\n      \"snapshot_path\": \"sources/content/nuxt-source\",\n      \"files\": [\n        {\n          \"path\": \"packages/nuxt/src/app/nuxt.ts.txt\",\n          \"sha256\": \"3b4508da157756b5d94096f33b4b740b6e1a6a1708fe70e1e36274906da14875\",\n          \"bytes\": 128,\n          \"text\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"vue-core\",\n      \"version\": \"3.5.22\",\n      \"commit\": \"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\n      \"retrieved_at\": \"2026-12-02\",\n      \"content_sha256\": \"e1395e2a87f418a7257d26a8cf3b146c445613c88a7e70c228af7f6ce0634b9b\",\n      \"snapshot_path\": \"sources/content/vue-core\",\n      \"files\": [\n        {\n          \"path\": \"packages/runtime-core/src/ref.ts.txt\",\n          \"sha256\": \"ea0a2247189c681a6248d12853a493ea59468acb4446af180ebffec99f413b16\",\n          \"bytes\": 114,\n          \"text\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"vue-docs\",\n      \"version\": \"3.5\",\n      \"commit\": \"9e8d7c6b5a4938271605f4e3d2c1b0a99e8d7c6b\",\n      \"retrieved_at\": \"2026-12-02\",\n      \"content_sha256\": \"0b220e2cdc10de0fa09f30ba817be46abaea604e43619e403b02aafc4cde1e72\",\n      \"snapshot_path\": \"sources/content/vue-docs\",\n      \"files\": [\n        {\n          \"path\": \"guide/reactivity.md\",\n          \"sha256\": \"315adfb41e931baf1b75517a8e7d45b003ef72f6a77df033221fe2964bffc109\",\n          \"bytes\": 137,\n          \"text\": true\n        }\n      ]\n    },\n    {\n      \"id\": \"vue-router-docs\",\n      \"version\": \"4.6.0\",\n      \"commit\": \"5c4b3a291087f6e5d4c3b2a1908f7e6d5c4b3a29\",\n      \"retrieved_at\": \"2026-12-02\",\n      \"content_sha256\": \"04e4e03a92b190ff90f0041e8ec3482e0684a87acf2a3d326c88ed4c7e0a54ae\",\n      \"snapshot_path\": \"sources/content/vue-router-docs\",\n      \"files\": [\n        {\n          \"path\": \"guide/essentials.md\",\n          \"sha256\": \"d32e47a09ed113b90784fb31b49e2f8f27e242fa08545448e9c068fb440b48a7\",\n          \"bytes\": 174,\n          \"text\": true\n        }\n      ]\n    }\n  ]\n}\n",
+    "sources": [
+      {
+        "id": "nuxt-docs",
+        "ingest": "reviewed",
+        "kind": "official-docs",
+        "license": "CC-BY-4.0",
+        "package": "nuxt",
+        "paths": [
+          "docs/"
+        ],
+        "refPolicy": "release-tag",
+        "repo": "https://github.com/nuxt/nuxt",
+        "title": "Nuxt documentation",
+        "trust": "official",
+        "url": "https://nuxt.com/docs"
+      },
+      {
+        "id": "nuxt-source",
+        "ingest": "reviewed",
+        "kind": "source-code",
+        "license": "MIT",
+        "package": "nuxt",
+        "paths": [
+          "packages/nuxt/src/"
+        ],
+        "refPolicy": "pinned-commit",
+        "repo": "https://github.com/nuxt/nuxt",
+        "title": "Nuxt framework source",
+        "trust": "official",
+        "url": "https://github.com/nuxt/nuxt"
+      },
+      {
+        "id": "vue-core",
+        "ingest": "reviewed",
+        "kind": "source-code",
+        "license": "MIT",
+        "package": "vue",
+        "paths": [
+          "packages/runtime-core/src/"
+        ],
+        "refPolicy": "pinned-commit",
+        "repo": "https://github.com/vuejs/core",
+        "title": "Vue core source",
+        "trust": "official",
+        "url": "https://github.com/vuejs/core"
+      },
+      {
+        "id": "vue-docs",
+        "ingest": "reviewed",
+        "kind": "official-docs",
+        "license": "CC-BY-4.0",
+        "package": "vue",
+        "paths": [
+          "guide/"
+        ],
+        "refPolicy": "release-tag",
+        "repo": "https://github.com/vuejs/docs",
+        "title": "Vue documentation",
+        "trust": "official",
+        "url": "https://vuejs.org/guide/"
+      },
+      {
+        "id": "vue-router-docs",
+        "ingest": "reviewed",
+        "kind": "official-docs",
+        "license": "CC-BY-4.0",
+        "package": "vue-router",
+        "paths": [
+          "guide/"
+        ],
+        "refPolicy": "release-tag",
+        "repo": "https://github.com/vuejs/router",
+        "title": "Vue Router documentation",
+        "trust": "official",
+        "url": "https://router.vuejs.org/guide/"
+      }
+    ]
+  },
+  "snapshot": {
+    "byteCount": 10680,
+    "directoryName": "sha256-5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578",
+    "id": "sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578",
+    "manifest": "{\"schema\":{\"name\":\"nuxt-skills-snapshot\",\"version\":1},\"sources\":[{\"commit\":\"4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0\",\"contentSha256\":\"842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c\",\"id\":\"nuxt-docs\",\"license\":\"CC-BY-4.0\",\"retrievedAt\":\"2026-12-01\",\"snapshotPath\":\"sources/content/nuxt-docs\",\"url\":\"https://nuxt.com/docs\",\"version\":\"4.2.0\"},{\"commit\":\"0f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d\",\"contentSha256\":\"b2614e768b9edcdb52bae6f29d3da6f8e010b59361918ff5d141771c5ac4eebc\",\"id\":\"nuxt-source\",\"license\":\"MIT\",\"retrievedAt\":\"2026-12-01\",\"snapshotPath\":\"sources/content/nuxt-source\",\"url\":\"https://github.com/nuxt/nuxt\",\"version\":\"4.2.0\"},{\"commit\":\"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\"contentSha256\":\"e1395e2a87f418a7257d26a8cf3b146c445613c88a7e70c228af7f6ce0634b9b\",\"id\":\"vue-core\",\"license\":\"MIT\",\"retrievedAt\":\"2026-12-02\",\"snapshotPath\":\"sources/content/vue-core\",\"url\":\"https://github.com/vuejs/core\",\"version\":\"3.5.22\"},{\"commit\":\"9e8d7c6b5a4938271605f4e3d2c1b0a99e8d7c6b\",\"contentSha256\":\"0b220e2cdc10de0fa09f30ba817be46abaea604e43619e403b02aafc4cde1e72\",\"id\":\"vue-docs\",\"license\":\"CC-BY-4.0\",\"retrievedAt\":\"2026-12-02\",\"snapshotPath\":\"sources/content/vue-docs\",\"url\":\"https://vuejs.org/guide/\",\"version\":\"3.5\"},{\"commit\":\"5c4b3a291087f6e5d4c3b2a1908f7e6d5c4b3a29\",\"contentSha256\":\"04e4e03a92b190ff90f0041e8ec3482e0684a87acf2a3d326c88ed4c7e0a54ae\",\"id\":\"vue-router-docs\",\"license\":\"CC-BY-4.0\",\"retrievedAt\":\"2026-12-02\",\"snapshotPath\":\"sources/content/vue-router-docs\",\"url\":\"https://router.vuejs.org/guide/\",\"version\":\"4.6.0\"}],\"units\":[{\"bytes\":2167,\"kind\":\"reference\",\"license\":\"CC-BY-4.0\",\"path\":\"content/references/nuxt-routing/pages.md\",\"sha256\":\"be33f609451f29faca0b0083d34d776d60ba50d35c84972125fc9f54cdacd677\",\"sourceIds\":[\"nuxt-docs\"],\"text\":true},{\"bytes\":1397,\"kind\":\"skill\",\"license\":\"MIT\",\"path\":\"content/skills/SKILL.md\",\"sha256\":\"b55d542ffc838d6902c43d36a5f41e7e495bc665218ede0d1c58ca5e2408b560\",\"sourceIds\":[\"nuxt-docs\"],\"text\":true},{\"bytes\":1521,\"kind\":\"skill\",\"license\":\"MIT\",\"path\":\"content/skills/nuxt-routing/SKILL.md\",\"sha256\":\"6c639be849c3cf77eee380d48896d69c2b5c78ef8d44dd39e8ca1afd73ff477d\",\"sourceIds\":[\"nuxt-docs\",\"vue-router-docs\"],\"text\":true},{\"bytes\":156,\"kind\":\"source\",\"license\":\"CC-BY-4.0\",\"path\":\"sources/content/nuxt-docs/docs/getting-started.md\",\"sha256\":\"a68ef115eda836c08faef8f909094662fda12a3b3b17bbeed76c2d770e70a9ba\",\"sourceIds\":[\"nuxt-docs\"],\"text\":true},{\"bytes\":33,\"kind\":\"source\",\"license\":\"CC-BY-4.0\",\"path\":\"sources/content/nuxt-docs/docs/logo.png\",\"sha256\":\"4ffd8bb30991e3a6f28d1d03f1aedcd02ccf8e0cc16bb9e969e7bc2bda1ddf03\",\"sourceIds\":[\"nuxt-docs\"],\"text\":false},{\"bytes\":99,\"kind\":\"source\",\"license\":\"CC-BY-4.0\",\"path\":\"sources/content/nuxt-docs/docs/routing.md\",\"sha256\":\"33ca3976c58b059ba417124f247cd0895f791d721c66057c769fcf23ca11850c\",\"sourceIds\":[\"nuxt-docs\"],\"text\":true},{\"bytes\":128,\"kind\":\"source\",\"license\":\"MIT\",\"path\":\"sources/content/nuxt-source/packages/nuxt/src/app/nuxt.ts.txt\",\"sha256\":\"3b4508da157756b5d94096f33b4b740b6e1a6a1708fe70e1e36274906da14875\",\"sourceIds\":[\"nuxt-source\"],\"text\":true},{\"bytes\":114,\"kind\":\"source\",\"license\":\"MIT\",\"path\":\"sources/content/vue-core/packages/runtime-core/src/ref.ts.txt\",\"sha256\":\"ea0a2247189c681a6248d12853a493ea59468acb4446af180ebffec99f413b16\",\"sourceIds\":[\"vue-core\"],\"text\":true},{\"bytes\":137,\"kind\":\"source\",\"license\":\"CC-BY-4.0\",\"path\":\"sources/content/vue-docs/guide/reactivity.md\",\"sha256\":\"315adfb41e931baf1b75517a8e7d45b003ef72f6a77df033221fe2964bffc109\",\"sourceIds\":[\"vue-docs\"],\"text\":true},{\"bytes\":174,\"kind\":\"source\",\"license\":\"CC-BY-4.0\",\"path\":\"sources/content/vue-router-docs/guide/essentials.md\",\"sha256\":\"d32e47a09ed113b90784fb31b49e2f8f27e242fa08545448e9c068fb440b48a7\",\"sourceIds\":[\"vue-router-docs\"],\"text\":true},{\"bytes\":3099,\"kind\":\"lock\",\"license\":null,\"path\":\"sources/registry.lock.json\",\"sha256\":\"f9d9c1e643b5844df92ab33eab84b719ef64423ba9c19b73b3f2740132ca558b\",\"sourceIds\":[],\"text\":true},{\"bytes\":1655,\"kind\":\"registry\",\"license\":null,\"path\":\"sources/registry.toml\",\"sha256\":\"70e97ce00efd3a3793629fce5a3ec977bc668f873c0463b0159c4b4e0701068b\",\"sourceIds\":[],\"text\":true}]}",
+    "sourceCount": 5,
+    "sources": [
+      {
+        "commit": "4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0",
+        "contentSha256": "842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c",
+        "id": "nuxt-docs",
+        "license": "CC-BY-4.0",
+        "retrievedAt": "2026-12-01",
+        "snapshotPath": "sources/content/nuxt-docs",
+        "url": "https://nuxt.com/docs",
+        "version": "4.2.0"
+      },
+      {
+        "commit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d",
+        "contentSha256": "b2614e768b9edcdb52bae6f29d3da6f8e010b59361918ff5d141771c5ac4eebc",
+        "id": "nuxt-source",
+        "license": "MIT",
+        "retrievedAt": "2026-12-01",
+        "snapshotPath": "sources/content/nuxt-source",
+        "url": "https://github.com/nuxt/nuxt",
+        "version": "4.2.0"
+      },
+      {
+        "commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "contentSha256": "e1395e2a87f418a7257d26a8cf3b146c445613c88a7e70c228af7f6ce0634b9b",
+        "id": "vue-core",
+        "license": "MIT",
+        "retrievedAt": "2026-12-02",
+        "snapshotPath": "sources/content/vue-core",
+        "url": "https://github.com/vuejs/core",
+        "version": "3.5.22"
+      },
+      {
+        "commit": "9e8d7c6b5a4938271605f4e3d2c1b0a99e8d7c6b",
+        "contentSha256": "0b220e2cdc10de0fa09f30ba817be46abaea604e43619e403b02aafc4cde1e72",
+        "id": "vue-docs",
+        "license": "CC-BY-4.0",
+        "retrievedAt": "2026-12-02",
+        "snapshotPath": "sources/content/vue-docs",
+        "url": "https://vuejs.org/guide/",
+        "version": "3.5"
+      },
+      {
+        "commit": "5c4b3a291087f6e5d4c3b2a1908f7e6d5c4b3a29",
+        "contentSha256": "04e4e03a92b190ff90f0041e8ec3482e0684a87acf2a3d326c88ed4c7e0a54ae",
+        "id": "vue-router-docs",
+        "license": "CC-BY-4.0",
+        "retrievedAt": "2026-12-02",
+        "snapshotPath": "sources/content/vue-router-docs",
+        "url": "https://router.vuejs.org/guide/",
+        "version": "4.6.0"
+      }
+    ],
+    "unitCount": 12,
+    "units": [
+      {
+        "bytes": 2167,
+        "kind": "reference",
+        "license": "CC-BY-4.0",
+        "path": "content/references/nuxt-routing/pages.md",
+        "sha256": "be33f609451f29faca0b0083d34d776d60ba50d35c84972125fc9f54cdacd677",
+        "sourceIds": [
+          "nuxt-docs"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 1397,
+        "kind": "skill",
+        "license": "MIT",
+        "path": "content/skills/SKILL.md",
+        "sha256": "b55d542ffc838d6902c43d36a5f41e7e495bc665218ede0d1c58ca5e2408b560",
+        "sourceIds": [
+          "nuxt-docs"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 1521,
+        "kind": "skill",
+        "license": "MIT",
+        "path": "content/skills/nuxt-routing/SKILL.md",
+        "sha256": "6c639be849c3cf77eee380d48896d69c2b5c78ef8d44dd39e8ca1afd73ff477d",
+        "sourceIds": [
+          "nuxt-docs",
+          "vue-router-docs"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 156,
+        "kind": "source",
+        "license": "CC-BY-4.0",
+        "path": "sources/content/nuxt-docs/docs/getting-started.md",
+        "sha256": "a68ef115eda836c08faef8f909094662fda12a3b3b17bbeed76c2d770e70a9ba",
+        "sourceIds": [
+          "nuxt-docs"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 33,
+        "kind": "source",
+        "license": "CC-BY-4.0",
+        "path": "sources/content/nuxt-docs/docs/logo.png",
+        "sha256": "4ffd8bb30991e3a6f28d1d03f1aedcd02ccf8e0cc16bb9e969e7bc2bda1ddf03",
+        "sourceIds": [
+          "nuxt-docs"
+        ],
+        "text": false
+      },
+      {
+        "bytes": 99,
+        "kind": "source",
+        "license": "CC-BY-4.0",
+        "path": "sources/content/nuxt-docs/docs/routing.md",
+        "sha256": "33ca3976c58b059ba417124f247cd0895f791d721c66057c769fcf23ca11850c",
+        "sourceIds": [
+          "nuxt-docs"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 128,
+        "kind": "source",
+        "license": "MIT",
+        "path": "sources/content/nuxt-source/packages/nuxt/src/app/nuxt.ts.txt",
+        "sha256": "3b4508da157756b5d94096f33b4b740b6e1a6a1708fe70e1e36274906da14875",
+        "sourceIds": [
+          "nuxt-source"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 114,
+        "kind": "source",
+        "license": "MIT",
+        "path": "sources/content/vue-core/packages/runtime-core/src/ref.ts.txt",
+        "sha256": "ea0a2247189c681a6248d12853a493ea59468acb4446af180ebffec99f413b16",
+        "sourceIds": [
+          "vue-core"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 137,
+        "kind": "source",
+        "license": "CC-BY-4.0",
+        "path": "sources/content/vue-docs/guide/reactivity.md",
+        "sha256": "315adfb41e931baf1b75517a8e7d45b003ef72f6a77df033221fe2964bffc109",
+        "sourceIds": [
+          "vue-docs"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 174,
+        "kind": "source",
+        "license": "CC-BY-4.0",
+        "path": "sources/content/vue-router-docs/guide/essentials.md",
+        "sha256": "d32e47a09ed113b90784fb31b49e2f8f27e242fa08545448e9c068fb440b48a7",
+        "sourceIds": [
+          "vue-router-docs"
+        ],
+        "text": true
+      },
+      {
+        "bytes": 3099,
+        "kind": "lock",
+        "license": null,
+        "path": "sources/registry.lock.json",
+        "sha256": "f9d9c1e643b5844df92ab33eab84b719ef64423ba9c19b73b3f2740132ca558b",
+        "sourceIds": [],
+        "text": true
+      },
+      {
+        "bytes": 1655,
+        "kind": "registry",
+        "license": null,
+        "path": "sources/registry.toml",
+        "sha256": "70e97ce00efd3a3793629fce5a3ec977bc668f873c0463b0159c4b4e0701068b",
+        "sourceIds": [],
+        "text": true
+      }
+    ]
+  },
+  "verification": {
+    "byteCount": 10680,
+    "directoryName": "sha256-5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578",
+    "id": "sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578",
+    "sourceCount": 5,
+    "unitCount": 12
+  },
+  "index": {
+    "documents": [
+      {
+        "chunkCount": 15,
+        "documentId": "content/references/nuxt-routing/pages.md",
+        "tokenCount": 336
+      },
+      {
+        "chunkCount": 7,
+        "documentId": "content/skills/SKILL.md",
+        "tokenCount": 215
+      },
+      {
+        "chunkCount": 7,
+        "documentId": "content/skills/nuxt-routing/SKILL.md",
+        "tokenCount": 238
+      },
+      {
+        "chunkCount": 4,
+        "documentId": "sources/content/nuxt-docs/docs/getting-started.md",
+        "tokenCount": 30
+      },
+      {
+        "chunkCount": 2,
+        "documentId": "sources/content/nuxt-docs/docs/routing.md",
+        "tokenCount": 13
+      },
+      {
+        "chunkCount": 1,
+        "documentId": "sources/content/nuxt-source/packages/nuxt/src/app/nuxt.ts.txt",
+        "tokenCount": 19
+      },
+      {
+        "chunkCount": 2,
+        "documentId": "sources/content/vue-core/packages/runtime-core/src/ref.ts.txt",
+        "tokenCount": 21
+      },
+      {
+        "chunkCount": 4,
+        "documentId": "sources/content/vue-docs/guide/reactivity.md",
+        "tokenCount": 17
+      },
+      {
+        "chunkCount": 3,
+        "documentId": "sources/content/vue-router-docs/guide/essentials.md",
+        "tokenCount": 23
+      }
+    ],
+    "id": "sha256:5dc22b1d7f732e152e441f7de0fc0f67886a88f13e35cb6ffb57d5c7ee4ba69b",
+    "schema": "nuxt-skills-index",
+    "schemaVersion": 1,
+    "stats": {
+      "chunkCount": 45,
+      "documentCount": 9,
+      "postingCount": 706,
+      "termCount": 360,
+      "tokenCount": 912
+    },
+    "tokenizerVersion": "1",
+    "serializedSha256": "75bf55ea646666aabc62593e2fd6ce8313d75a9f5d9cfb03c53ae2016c6a8e97"
+  },
+  "queries": [
+    {
+      "packs": [
+        {
+          "maxTokens": 128,
+          "result": {
+            "maxTokens": 128,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "contentTokens": 65,
+                "documentId": "content/skills/nuxt-routing/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 0,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 1,
+                  "separators": 3,
+                  "sourceIds": 7
+                },
+                "overheadTokens": 19,
+                "score": 3.63478,
+                "skill": "nuxt-routing",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs",
+                  "vue-router-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "---\nname: nuxt-routing\ndescription: Owns Nuxt routing: file-based pages, dynamic routes, layouts, middleware and route rules.\nrole: domain\ntriggers:\n  - routing\n  - pages\n  - dynamic routes\n  - layouts\n  - middleware\n  - route rules\n  - rutas\n  - páginas\n  - diseños\n  - middleware de ruta\nsources:\n  - nuxt-docs\n  - vue-router-docs\nlicense: MIT\nowns:\n  - nuxt-routing/layouts\n  - nuxt-routing/middleware\n  - nuxt-routing/pages\n  - nuxt-routing/route-rules\n---",
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "contentTokens": 25,
+                "documentId": "content/skills/nuxt-routing/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 2,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 1,
+                  "separators": 3,
+                  "sourceIds": 7
+                },
+                "overheadTokens": 19,
+                "score": 3.63478,
+                "skill": "nuxt-routing",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs",
+                  "vue-router-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "This skill owns how a request becomes a page: the `pages/` directory,\ndynamic and catch-all segments, nested layouts, route middleware and route\nrules.",
+                "totalTokens": 44
+              }
+            ],
+            "packedCount": 2,
+            "reason": "PACKED",
+            "remainingTokens": 0,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 0,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 47
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 79
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 48
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 11,
+            "usedTokens": 128
+          }
+        },
+        {
+          "maxTokens": 64,
+          "result": {
+            "maxTokens": 64,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "contentTokens": 25,
+                "documentId": "content/skills/nuxt-routing/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 2,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 1,
+                  "separators": 3,
+                  "sourceIds": 7
+                },
+                "overheadTokens": 19,
+                "score": 3.63478,
+                "skill": "nuxt-routing",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs",
+                  "vue-router-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "This skill owns how a request becomes a page: the `pages/` directory,\ndynamic and catch-all segments, nested layouts, route middleware and route\nrules.",
+                "totalTokens": 44
+              }
+            ],
+            "packedCount": 1,
+            "reason": "PACKED",
+            "remainingTokens": 20,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 64,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 20,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 47
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 20,
+                "totalTokens": 79
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 20,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 48
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 20,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 11,
+            "usedTokens": 44
+          }
+        },
+        {
+          "maxTokens": 32,
+          "result": {
+            "maxTokens": 32,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 32,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 47
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 79
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 48
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 11,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 1,
+          "result": {
+            "maxTokens": 1,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 1,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 47
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 79
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 48
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 11,
+            "usedTokens": 0
+          }
+        }
+      ],
+      "query": "route middleware",
+      "ranking": {
+        "hits": [
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 0,
+            "score": 3.63478,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 2,
+            "score": 3.63478,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 4,
+            "score": 3.63478,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/SKILL.md#0",
+            "documentId": "content/skills/SKILL.md",
+            "ordinal": 0,
+            "score": 2.427348,
+            "skill": "nuxt-super-skills",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/SKILL.md#3",
+            "documentId": "content/skills/SKILL.md",
+            "ordinal": 3,
+            "score": 2.427348,
+            "skill": "nuxt-super-skills",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#4",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 4,
+            "score": 2.352427,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#5",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 5,
+            "score": 2.352427,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#7",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 7,
+            "score": 2.352427,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#9",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 9,
+            "score": 2.352427,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#10",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 10,
+            "score": 2.352427,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#14",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 14,
+            "score": 2.352427,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          }
+        ],
+        "query": "route middleware",
+        "rankingVersion": "bm25-v1",
+        "totalHits": 11
+      }
+    },
+    {
+      "packs": [
+        {
+          "maxTokens": 128,
+          "result": {
+            "maxTokens": 128,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "contentTokens": 50,
+                "documentId": "content/references/nuxt-routing/pages.md",
+                "licence": "CC-BY-4.0",
+                "ordinal": 7,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 5,
+                  "separators": 2,
+                  "sourceIds": 3
+                },
+                "overheadTokens": 18,
+                "score": 1.154325,
+                "skill": "nuxt-routing",
+                "source": "nuxt-docs",
+                "sourceIds": [
+                  "nuxt-docs"
+                ],
+                "sourcePriority": 100,
+                "text": "- `[id]` is a required parameter.\n- `[[id]]` is optional.\n- `[...slug]` is a catch-all; `[[...slug]]` is an optional catch-all.\n- Parameters are read with `const route = useRoute()` and\n  `route.params.id`. Type them with `useRoute<\"users-id\">()` when the\n  generated route types are enabled.",
+                "totalTokens": 68
+              }
+            ],
+            "packedCount": 1,
+            "reason": "PACKED",
+            "remainingTokens": 60,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 60,
+                "totalTokens": 141
+              }
+            ],
+            "totalHits": 2,
+            "usedTokens": 68
+          }
+        },
+        {
+          "maxTokens": 64,
+          "result": {
+            "maxTokens": 64,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 64,
+            "skipped": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 64,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 64,
+                "totalTokens": 141
+              }
+            ],
+            "totalHits": 2,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 32,
+          "result": {
+            "maxTokens": 32,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 32,
+            "skipped": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 141
+              }
+            ],
+            "totalHits": 2,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 1,
+          "result": {
+            "maxTokens": 1,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 1,
+            "skipped": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 141
+              }
+            ],
+            "totalHits": 2,
+            "usedTokens": 0
+          }
+        }
+      ],
+      "query": "useFetch",
+      "ranking": {
+        "hits": [
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#7",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 7,
+            "score": 1.154325,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 4,
+            "score": 0.893384,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          }
+        ],
+        "query": "useFetch",
+        "rankingVersion": "bm25-v1",
+        "totalHits": 2
+      }
+    },
+    {
+      "packs": [
+        {
+          "maxTokens": 128,
+          "result": {
+            "maxTokens": 128,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "contentTokens": 36,
+                "documentId": "content/skills/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 0,
+                "overhead": {
+                  "chunkId": 5,
+                  "licence": 1,
+                  "separators": 2,
+                  "sourceIds": 3
+                },
+                "overheadTokens": 11,
+                "score": 3.415454,
+                "skill": "nuxt-super-skills",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "---\nname: nuxt-super-skills\ndescription: Router skill that dispatches Nuxt fullstack questions to exactly one domain skill.\nrole: router\ntriggers:\n  - nuxt\n  - routing\n  - pages\n  - middleware\n  - data fetching\n  - rendering\n  - server routes\nsources:\n  - nuxt-docs\nlicense: MIT\n---",
+                "totalTokens": 47
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "contentTokens": 68,
+                "documentId": "content/skills/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 3,
+                "overhead": {
+                  "chunkId": 5,
+                  "licence": 1,
+                  "separators": 2,
+                  "sourceIds": 3
+                },
+                "overheadTokens": 11,
+                "score": 3.415454,
+                "skill": "nuxt-super-skills",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "| Topic | Owning skill |\n| --- | --- |\n| File-based pages, dynamic routes, layouts, route middleware, route rules | nuxt-routing |\n| Data fetching, state, caching and invalidation | nuxt-data |\n| SSR, SSG, ISR, hybrid rendering and payload extraction | nuxt-rendering |\n| Nitro server routes, server middleware and server utilities | nuxt-server |\n| Unit, component and end-to-end testing | nuxt-testing |\n| Presets, deployment targets and environment configuration | nuxt-deployment |",
+                "totalTokens": 79
+              }
+            ],
+            "packedCount": 2,
+            "reason": "PACKED",
+            "remainingTokens": 2,
+            "skipped": [
+              {
+                "chunkId": "content/skills/SKILL.md#5",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 80
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 2,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#6",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 40
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 2,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 12,
+            "usedTokens": 126
+          }
+        },
+        {
+          "maxTokens": 64,
+          "result": {
+            "maxTokens": 64,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "contentTokens": 36,
+                "documentId": "content/skills/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 0,
+                "overhead": {
+                  "chunkId": 5,
+                  "licence": 1,
+                  "separators": 2,
+                  "sourceIds": 3
+                },
+                "overheadTokens": 11,
+                "score": 3.415454,
+                "skill": "nuxt-super-skills",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "---\nname: nuxt-super-skills\ndescription: Router skill that dispatches Nuxt fullstack questions to exactly one domain skill.\nrole: router\ntriggers:\n  - nuxt\n  - routing\n  - pages\n  - middleware\n  - data fetching\n  - rendering\n  - server routes\nsources:\n  - nuxt-docs\nlicense: MIT\n---",
+                "totalTokens": 47
+              }
+            ],
+            "packedCount": 1,
+            "reason": "PACKED",
+            "remainingTokens": 17,
+            "skipped": [
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 17,
+                "totalTokens": 79
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 17,
+                "totalTokens": 80
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 17,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 17,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 17,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#6",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 17,
+                "totalTokens": 40
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 17,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 17,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 17,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 17,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 17,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 12,
+            "usedTokens": 47
+          }
+        },
+        {
+          "maxTokens": 32,
+          "result": {
+            "maxTokens": 32,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 32,
+            "skipped": [
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 47
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 79
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 80
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#6",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 40
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 12,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 1,
+          "result": {
+            "maxTokens": 1,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 1,
+            "skipped": [
+              {
+                "chunkId": "content/skills/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 47
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#3",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 79
+              },
+              {
+                "chunkId": "content/skills/SKILL.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 80
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#6",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 40
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 12,
+            "usedTokens": 0
+          }
+        }
+      ],
+      "query": "server route",
+      "ranking": {
+        "hits": [
+          {
+            "chunkId": "content/skills/SKILL.md#0",
+            "documentId": "content/skills/SKILL.md",
+            "ordinal": 0,
+            "score": 3.415454,
+            "skill": "nuxt-super-skills",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/SKILL.md#3",
+            "documentId": "content/skills/SKILL.md",
+            "ordinal": 3,
+            "score": 3.415454,
+            "skill": "nuxt-super-skills",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/SKILL.md#5",
+            "documentId": "content/skills/SKILL.md",
+            "ordinal": 5,
+            "score": 3.415454,
+            "skill": "nuxt-super-skills",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 0,
+            "score": 2.753898,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 2,
+            "score": 2.753898,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 4,
+            "score": 2.753898,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#6",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 6,
+            "score": 2.753898,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#4",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 4,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#5",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 5,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#7",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 7,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#9",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 9,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#14",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 14,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          }
+        ],
+        "query": "server route",
+        "rankingVersion": "bm25-v1",
+        "totalHits": 12
+      }
+    },
+    {
+      "packs": [
+        {
+          "maxTokens": 128,
+          "result": {
+            "maxTokens": 128,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "contentTokens": 65,
+                "documentId": "content/skills/nuxt-routing/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 0,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 1,
+                  "separators": 3,
+                  "sourceIds": 7
+                },
+                "overheadTokens": 19,
+                "score": 1.860515,
+                "skill": "nuxt-routing",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs",
+                  "vue-router-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "---\nname: nuxt-routing\ndescription: Owns Nuxt routing: file-based pages, dynamic routes, layouts, middleware and route rules.\nrole: domain\ntriggers:\n  - routing\n  - pages\n  - dynamic routes\n  - layouts\n  - middleware\n  - route rules\n  - rutas\n  - páginas\n  - diseños\n  - middleware de ruta\nsources:\n  - nuxt-docs\n  - vue-router-docs\nlicense: MIT\nowns:\n  - nuxt-routing/layouts\n  - nuxt-routing/middleware\n  - nuxt-routing/pages\n  - nuxt-routing/route-rules\n---",
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "contentTokens": 25,
+                "documentId": "content/skills/nuxt-routing/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 2,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 1,
+                  "separators": 3,
+                  "sourceIds": 7
+                },
+                "overheadTokens": 19,
+                "score": 1.860515,
+                "skill": "nuxt-routing",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs",
+                  "vue-router-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "This skill owns how a request becomes a page: the `pages/` directory,\ndynamic and catch-all segments, nested layouts, route middleware and route\nrules.",
+                "totalTokens": 44
+              }
+            ],
+            "packedCount": 2,
+            "reason": "PACKED",
+            "remainingTokens": 0,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 0,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 0,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 8,
+            "usedTokens": 128
+          }
+        },
+        {
+          "maxTokens": 64,
+          "result": {
+            "maxTokens": 64,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "contentTokens": 25,
+                "documentId": "content/skills/nuxt-routing/SKILL.md",
+                "licence": "MIT",
+                "ordinal": 2,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 1,
+                  "separators": 3,
+                  "sourceIds": 7
+                },
+                "overheadTokens": 19,
+                "score": 1.860515,
+                "skill": "nuxt-routing",
+                "source": null,
+                "sourceIds": [
+                  "nuxt-docs",
+                  "vue-router-docs"
+                ],
+                "sourcePriority": 200,
+                "text": "This skill owns how a request becomes a page: the `pages/` directory,\ndynamic and catch-all segments, nested layouts, route middleware and route\nrules.",
+                "totalTokens": 44
+              }
+            ],
+            "packedCount": 1,
+            "reason": "PACKED",
+            "remainingTokens": 20,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 64,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 20,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 20,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "BUDGET_EXHAUSTED",
+                "remainingTokens": 20,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 20,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 8,
+            "usedTokens": 44
+          }
+        },
+        {
+          "maxTokens": 32,
+          "result": {
+            "maxTokens": 32,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 32,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 8,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 1,
+          "result": {
+            "maxTokens": 1,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 1,
+            "skipped": [
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 84
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 141
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#4",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 38
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#5",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 60
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#7",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 68
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#9",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 44
+              },
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#14",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 66
+              }
+            ],
+            "totalHits": 8,
+            "usedTokens": 0
+          }
+        }
+      ],
+      "query": "skill:nuxt-routing route",
+      "ranking": {
+        "hits": [
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#0",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 0,
+            "score": 1.860515,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#2",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 2,
+            "score": 1.860515,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/skills/nuxt-routing/SKILL.md#4",
+            "documentId": "content/skills/nuxt-routing/SKILL.md",
+            "ordinal": 4,
+            "score": 1.860515,
+            "skill": "nuxt-routing",
+            "source": null,
+            "sourcePriority": 200
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#4",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 4,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#5",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 5,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#7",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 7,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#9",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 9,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          },
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#14",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 14,
+            "score": 1.813329,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          }
+        ],
+        "query": "skill:nuxt-routing route",
+        "rankingVersion": "bm25-v1",
+        "totalHits": 8
+      }
+    },
+    {
+      "packs": [
+        {
+          "maxTokens": 128,
+          "result": {
+            "maxTokens": 128,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "contentTokens": 30,
+                "documentId": "content/references/nuxt-routing/pages.md",
+                "licence": "CC-BY-4.0",
+                "ordinal": 10,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 5,
+                  "separators": 2,
+                  "sourceIds": 3
+                },
+                "overheadTokens": 18,
+                "score": 0.539098,
+                "skill": "nuxt-routing",
+                "source": "nuxt-docs",
+                "sourceIds": [
+                  "nuxt-docs"
+                ],
+                "sourcePriority": 100,
+                "text": "`definePageMeta` is compiled out of the component: it can set `layout`,\n`middleware`, `name`, `path`, `alias` and `validate`. It cannot hold\nruntime values that are not statically analyzable.",
+                "totalTokens": 48
+              }
+            ],
+            "packedCount": 1,
+            "reason": "PACKED",
+            "remainingTokens": 80,
+            "skipped": [],
+            "totalHits": 1,
+            "usedTokens": 48
+          }
+        },
+        {
+          "maxTokens": 64,
+          "result": {
+            "maxTokens": 64,
+            "packVersion": "pack-v1",
+            "packed": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "contentTokens": 30,
+                "documentId": "content/references/nuxt-routing/pages.md",
+                "licence": "CC-BY-4.0",
+                "ordinal": 10,
+                "overhead": {
+                  "chunkId": 8,
+                  "licence": 5,
+                  "separators": 2,
+                  "sourceIds": 3
+                },
+                "overheadTokens": 18,
+                "score": 0.539098,
+                "skill": "nuxt-routing",
+                "source": "nuxt-docs",
+                "sourceIds": [
+                  "nuxt-docs"
+                ],
+                "sourcePriority": 100,
+                "text": "`definePageMeta` is compiled out of the component: it can set `layout`,\n`middleware`, `name`, `path`, `alias` and `validate`. It cannot hold\nruntime values that are not statically analyzable.",
+                "totalTokens": 48
+              }
+            ],
+            "packedCount": 1,
+            "reason": "PACKED",
+            "remainingTokens": 16,
+            "skipped": [],
+            "totalHits": 1,
+            "usedTokens": 48
+          }
+        },
+        {
+          "maxTokens": 32,
+          "result": {
+            "maxTokens": 32,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 32,
+            "skipped": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 32,
+                "totalTokens": 48
+              }
+            ],
+            "totalHits": 1,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 1,
+          "result": {
+            "maxTokens": 1,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "BUDGET_INSUFFICIENT",
+            "remainingTokens": 1,
+            "skipped": [
+              {
+                "chunkId": "content/references/nuxt-routing/pages.md#10",
+                "reason": "CHUNK_TOO_LARGE",
+                "remainingTokens": 1,
+                "totalTokens": 48
+              }
+            ],
+            "totalHits": 1,
+            "usedTokens": 0
+          }
+        }
+      ],
+      "query": "source:nuxt-docs middleware",
+      "ranking": {
+        "hits": [
+          {
+            "chunkId": "content/references/nuxt-routing/pages.md#10",
+            "documentId": "content/references/nuxt-routing/pages.md",
+            "ordinal": 10,
+            "score": 0.539098,
+            "skill": "nuxt-routing",
+            "source": "nuxt-docs",
+            "sourcePriority": 100
+          }
+        ],
+        "query": "source:nuxt-docs middleware",
+        "rankingVersion": "bm25-v1",
+        "totalHits": 1
+      }
+    },
+    {
+      "packs": [
+        {
+          "maxTokens": 128,
+          "result": {
+            "maxTokens": 128,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "NO_HITS",
+            "remainingTokens": 128,
+            "skipped": [],
+            "totalHits": 0,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 64,
+          "result": {
+            "maxTokens": 64,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "NO_HITS",
+            "remainingTokens": 64,
+            "skipped": [],
+            "totalHits": 0,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 32,
+          "result": {
+            "maxTokens": 32,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "NO_HITS",
+            "remainingTokens": 32,
+            "skipped": [],
+            "totalHits": 0,
+            "usedTokens": 0
+          }
+        },
+        {
+          "maxTokens": 1,
+          "result": {
+            "maxTokens": 1,
+            "packVersion": "pack-v1",
+            "packed": [],
+            "packedCount": 0,
+            "reason": "NO_HITS",
+            "remainingTokens": 1,
+            "skipped": [],
+            "totalHits": 0,
+            "usedTokens": 0
+          }
+        }
+      ],
+      "query": "the and of",
+      "ranking": {
+        "hits": [],
+        "query": "the and of",
+        "rankingVersion": "bm25-v1",
+        "totalHits": 0
+      }
+    }
+  ],
+  "citations": [
+    {
+      "citation": "nuxt-skills-source-v1 | id=nuxt-docs | title=Nuxt documentation | url=https://nuxt.com/docs | version=4.2.0 | commit=4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0 | licence=CC-BY-4.0 | retrieved=2026-12-01 | content=sha256:842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c",
+      "citedText": "nuxt-skills-source-v1 | id=nuxt-docs | title=Nuxt documentation | url=https://nuxt.com/docs | version=4.2.0 | commit=4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0 | licence=CC-BY-4.0 | retrieved=2026-12-01 | content=sha256:842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c\n# Getting started\n\nNuxt is a full-stack framework built on Vue.\n\n```bash\nnpx nuxi init my-app\n```\n\nPages live in `pages/` and are served by the Vue router.\n",
+      "id": "nuxt-docs",
+      "record": "{\"id\":\"nuxt-docs\",\"title\":\"Nuxt documentation\",\"url\":\"https://nuxt.com/docs\",\"version\":\"4.2.0\",\"commit\":\"4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0\",\"licence\":\"CC-BY-4.0\",\"retrievedAt\":\"2026-12-01\",\"contentSha256\":\"842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c\"}"
+    },
+    {
+      "citation": "nuxt-skills-source-v1 | id=nuxt-source | title=Nuxt framework source | url=https://github.com/nuxt/nuxt | version=4.2.0 | commit=0f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d | licence=MIT | retrieved=2026-12-01 | content=sha256:b2614e768b9edcdb52bae6f29d3da6f8e010b59361918ff5d141771c5ac4eebc",
+      "citedText": "nuxt-skills-source-v1 | id=nuxt-source | title=Nuxt framework source | url=https://github.com/nuxt/nuxt | version=4.2.0 | commit=0f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d | licence=MIT | retrieved=2026-12-01 | content=sha256:b2614e768b9edcdb52bae6f29d3da6f8e010b59361918ff5d141771c5ac4eebc\nexport interface NuxtApp {\n  vueApp: import(\"vue\").App\n  hook: (name: string, callback: (...args: unknown[]) => void) => void\n}\n",
+      "id": "nuxt-source",
+      "record": "{\"id\":\"nuxt-source\",\"title\":\"Nuxt framework source\",\"url\":\"https://github.com/nuxt/nuxt\",\"version\":\"4.2.0\",\"commit\":\"0f1e2d3c4b5a69788796a5b4c3d2e1f00a1b2c3d\",\"licence\":\"MIT\",\"retrievedAt\":\"2026-12-01\",\"contentSha256\":\"b2614e768b9edcdb52bae6f29d3da6f8e010b59361918ff5d141771c5ac4eebc\"}"
+    },
+    {
+      "citation": "nuxt-skills-source-v1 | id=vue-core | title=Vue core source | url=https://github.com/vuejs/core | version=3.5.22 | commit=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 | licence=MIT | retrieved=2026-12-02 | content=sha256:e1395e2a87f418a7257d26a8cf3b146c445613c88a7e70c228af7f6ce0634b9b",
+      "citedText": "nuxt-skills-source-v1 | id=vue-core | title=Vue core source | url=https://github.com/vuejs/core | version=3.5.22 | commit=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 | licence=MIT | retrieved=2026-12-02 | content=sha256:e1395e2a87f418a7257d26a8cf3b146c445613c88a7e70c228af7f6ce0634b9b\nexport interface Ref<T> {\n  value: T\n}\n\nexport interface RefImpl<T> extends Ref<T> {\n  readonly __v_isRef: true\n}\n",
+      "id": "vue-core",
+      "record": "{\"id\":\"vue-core\",\"title\":\"Vue core source\",\"url\":\"https://github.com/vuejs/core\",\"version\":\"3.5.22\",\"commit\":\"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\"licence\":\"MIT\",\"retrievedAt\":\"2026-12-02\",\"contentSha256\":\"e1395e2a87f418a7257d26a8cf3b146c445613c88a7e70c228af7f6ce0634b9b\"}"
+    },
+    {
+      "citation": "nuxt-skills-source-v1 | id=vue-docs | title=Vue documentation | url=https://vuejs.org/guide/ | version=3.5 | commit=9e8d7c6b5a4938271605f4e3d2c1b0a99e8d7c6b | licence=CC-BY-4.0 | retrieved=2026-12-02 | content=sha256:0b220e2cdc10de0fa09f30ba817be46abaea604e43619e403b02aafc4cde1e72",
+      "citedText": "nuxt-skills-source-v1 | id=vue-docs | title=Vue documentation | url=https://vuejs.org/guide/ | version=3.5 | commit=9e8d7c6b5a4938271605f4e3d2c1b0a99e8d7c6b | licence=CC-BY-4.0 | retrieved=2026-12-02 | content=sha256:0b220e2cdc10de0fa09f30ba817be46abaea604e43619e403b02aafc4cde1e72\n# Reactivity\n\nVue tracks reactive dependencies automatically.\n\n```js\nconst count = ref(0)\n```\n\nRefs expose their value through `.value`.\n",
+      "id": "vue-docs",
+      "record": "{\"id\":\"vue-docs\",\"title\":\"Vue documentation\",\"url\":\"https://vuejs.org/guide/\",\"version\":\"3.5\",\"commit\":\"9e8d7c6b5a4938271605f4e3d2c1b0a99e8d7c6b\",\"licence\":\"CC-BY-4.0\",\"retrievedAt\":\"2026-12-02\",\"contentSha256\":\"0b220e2cdc10de0fa09f30ba817be46abaea604e43619e403b02aafc4cde1e72\"}"
+    },
+    {
+      "citation": "nuxt-skills-source-v1 | id=vue-router-docs | title=Vue Router documentation | url=https://router.vuejs.org/guide/ | version=4.6.0 | commit=5c4b3a291087f6e5d4c3b2a1908f7e6d5c4b3a29 | licence=CC-BY-4.0 | retrieved=2026-12-02 | content=sha256:04e4e03a92b190ff90f0041e8ec3482e0684a87acf2a3d326c88ed4c7e0a54ae",
+      "citedText": "nuxt-skills-source-v1 | id=vue-router-docs | title=Vue Router documentation | url=https://router.vuejs.org/guide/ | version=4.6.0 | commit=5c4b3a291087f6e5d4c3b2a1908f7e6d5c4b3a29 | licence=CC-BY-4.0 | retrieved=2026-12-02 | content=sha256:04e4e03a92b190ff90f0041e8ec3482e0684a87acf2a3d326c88ed4c7e0a54ae\n# Essentials\n\nVue Router maps URL paths to components.\n\n```js\nconst router = createRouter({\n  history: createWebHistory(),\n  routes: [{ path: \"/\", component: Home }],\n})\n```\n",
+      "id": "vue-router-docs",
+      "record": "{\"id\":\"vue-router-docs\",\"title\":\"Vue Router documentation\",\"url\":\"https://router.vuejs.org/guide/\",\"version\":\"4.6.0\",\"commit\":\"5c4b3a291087f6e5d4c3b2a1908f7e6d5c4b3a29\",\"licence\":\"CC-BY-4.0\",\"retrievedAt\":\"2026-12-02\",\"contentSha256\":\"04e4e03a92b190ff90f0041e8ec3482e0684a87acf2a3d326c88ed4c7e0a54ae\"}"
+    }
+  ]
+}

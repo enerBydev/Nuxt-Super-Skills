@@ -15,9 +15,11 @@ snapshots, the configuration resolver and project-local session pinning
 that verify a snapshot before activating it, the deterministic tokenizer
 and content-addressed inverted index, the strict query parser with
 versioned BM25 ranking, deterministic token-budget packing with
-provenance, and provenance resolution that turns a source ID into a
-canonical record and a stable citation. The runtime CLI and MCP server are
-not implemented yet.
+provenance, provenance resolution that turns a source ID into a
+canonical record and a stable citation, and a determinism suite that runs the
+full offline pipeline in separate processes under different locales, time
+zones and file creation orders and compares raw output bytes. The runtime CLI
+and MCP server are not implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -34,6 +36,7 @@ not implemented yet.
 | `@nuxt-skills/core` query parser and versioned BM25 ranking | Available (compiled package) |
 | `@nuxt-skills/core` deterministic token-budget packing | Available (compiled package) |
 | `@nuxt-skills/core` provenance resolution and stable citations | Available (compiled package) |
+| Determinism suite over the full offline pipeline | Available (`packages/core/test/determinism.test.mjs`) |
 | Canonical router and domain skills | Planned (M1; only the test fixture corpus exists) |
 | Deterministic offline retrieval | In progress (M1: query, ranking, packing and provenance resolution available; CLI later) |
 | `nuxt-skills` CLI | Planned (M2) |
@@ -70,6 +73,7 @@ The full design is in the public documentation:
 │   └── core/            @nuxt-skills/core: schema, content model, source registry, snapshot store, config, session, tokenizer, index, query, ranking, packing, provenance
 │       ├── src/         canonical TypeScript source
 │       ├── test/        node:test suite against the built package
+│       ├── test-support/ shared pipeline and golden-review helpers
 │       └── dist/        generated build output (never committed)
 ├── docs/
 │   ├── README.md        submodule setup, access and ownership
@@ -83,7 +87,7 @@ The full design is in the public documentation:
 └── test/                node:test suites and fixture builder
 ```
 
-The content-model fixture corpus is [the router skill](packages/core/test/fixtures/corpus/skills/SKILL.md), [the routing domain skill](packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md) and [the pages reference](packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md). The provenance fixtures are [the source registry](packages/core/test/fixtures/corpus/sources/registry.toml), [its lockfile](packages/core/test/fixtures/corpus/sources/registry.lock.json) and the locked excerpts: [Nuxt getting started](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/getting-started.md), [Nuxt routing](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/routing.md), [Vue reactivity](packages/core/test/fixtures/corpus/sources/content/vue-docs/guide/reactivity.md) and [Vue Router essentials](packages/core/test/fixtures/corpus/sources/content/vue-router-docs/guide/essentials.md), plus a binary image and Nuxt/Vue core source excerpts. They are test fixtures, not shipped canonical content. The snapshot suite builds an immutable snapshot from the same corpus and registry, verifies every unit and exits 4 when a byte is altered.
+The content-model fixture corpus is [the router skill](packages/core/test/fixtures/corpus/skills/SKILL.md), [the routing domain skill](packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md) and [the pages reference](packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md). The provenance fixtures are [the source registry](packages/core/test/fixtures/corpus/sources/registry.toml), [its lockfile](packages/core/test/fixtures/corpus/sources/registry.lock.json) and the locked excerpts: [Nuxt getting started](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/getting-started.md), [Nuxt routing](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/routing.md), [Vue reactivity](packages/core/test/fixtures/corpus/sources/content/vue-docs/guide/reactivity.md) and [Vue Router essentials](packages/core/test/fixtures/corpus/sources/content/vue-router-docs/guide/essentials.md), plus a binary image and Nuxt/Vue core source excerpts. They are test fixtures, not shipped canonical content. The snapshot suite builds an immutable snapshot from the same corpus and registry, verifies every unit and exits 4 when a byte is altered. The determinism suite reuses that corpus end to end: one canonical artifact covers content loading, registry/lockfile, snapshot build and verification, index, ranking, packing and provenance citations, and its bytes, snapshot ID and index ID must not change across processes, locales, time zones or file creation order. The three goldens (`search-routing.json`, `pack-routing.json` and `determinism-routing.json`) are never rewritten silently: `UPDATE_GOLDEN=1` writes a review diff under `reports/golden-review/` and fails, and `UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1` rewrites only after the diff is accepted.
 
 ## Working with the documentation
 
