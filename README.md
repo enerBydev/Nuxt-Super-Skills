@@ -20,9 +20,9 @@ canonical record and a stable citation, and a determinism suite that runs the
 full offline pipeline in separate processes under different locales, time
 zones and file creation orders and compares raw output bytes. The initial Nuxt skill package (router, six domain skills, six references,
 source registry and lockfile) is canonical content in this repository. The
-runtime CLI has its M2 skeleton (argument parsing, JSON envelope, help,
-version and exit-code mapping); its commands and the MCP server that will
-serve the content are not implemented yet.
+runtime CLI has its M2 skeleton and its first command, `init` (create the
+project configuration and session pin offline); the remaining commands and
+the MCP server that will serve the content are not implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -44,7 +44,7 @@ serve the content are not implemented yet.
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
 | Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
 | Deterministic offline retrieval | In progress (M1: query, ranking, packing and provenance resolution available; CLI later) |
-| `nuxt-skills` CLI | Skeleton available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope); commands planned (M2) |
+| `nuxt-skills` CLI | Skeleton and first command available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`); remaining commands planned (M2) |
 | Read-only MCP server | Planned (M3) |
 | Host adapters | Planned (M3) |
 | Distribution and `v0.1.0` release | Planned (M4) |
@@ -83,7 +83,7 @@ The full design is in the public documentation:
 │   │   ├── test/        node:test suite against the built package
 │   │   ├── test-support/ shared pipeline and golden-review helpers
 │   │   └── dist/        generated build output (never committed)
-│   └── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes
+│   └── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init
 │       ├── src/         canonical TypeScript source
 │       ├── test/        subprocess and contract tests against the built binary
 │       ├── test-support/ shared subprocess helper

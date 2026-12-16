@@ -38,6 +38,7 @@ export {
   type ParsedArgs,
 } from "./args.js";
 export {
+  CLI_COMMANDS,
   CLI_NAME,
   HELP_EXIT_CODES,
   SCHEMA_VERSION,
@@ -61,3 +62,15 @@ export {
   type VersionData,
 } from "./output.js";
 export { CLI_VERSION, runCli, type CliIO } from "./main.js";
+export {
+  INIT_CONFIG_HEADER,
+  freshConfigText,
+  initErrorFor,
+  isManagedSnapshotLine,
+  mergeManagedSnapshot,
+  runInitCommand,
+  type InitAction,
+  type InitData,
+  type InitOptions,
+  type InitOutcome,
+} from "./commands/init.js";

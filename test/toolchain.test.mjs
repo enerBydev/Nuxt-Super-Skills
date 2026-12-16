@@ -30,13 +30,19 @@ const REQUIRED_SCRIPTS = [
 ];
 const STRICT_FLAGS = ["strict", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes"];
 
-function productionDependencyViolations(pkg) {
+// Workspace-internal packages are linked from this repository, not installed
+// from a registry, so they are not production dependencies of the workspace.
+function productionDependencyViolations(pkg, workspacePackages = new Set()) {
   const violations = [];
   for (const field of ["dependencies", "peerDependencies", "optionalDependencies", "bundledDependencies"]) {
     const value = pkg[field];
-    if (value !== undefined && (typeof value !== "object" || value === null || Object.keys(value).length > 0)) {
-      violations.push(`${field} must be absent or empty`);
+    if (value === undefined) continue;
+    if (typeof value !== "object" || value === null) {
+      violations.push(`${field} must be an object`);
+      continue;
     }
+    const external = Object.keys(value).filter((name) => !workspacePackages.has(name));
+    if (external.length > 0) violations.push(`${field} must only contain workspace packages`);
   }
   return violations;
 }
@@ -154,8 +160,9 @@ test("the workspace test policy rejects the old directory argument", () => {
   assert.ok(violations.some((violation) => /directory argument/.test(violation)), violations.join("; "));
 });
 
-test("the cli package has no runtime dependencies and ships the nuxt-skills bin", () => {
-  assert.deepEqual(productionDependencyViolations(cliPackageJson), []);
+test("the cli package depends only on the workspace core and ships the nuxt-skills bin", () => {
+  assert.deepEqual(productionDependencyViolations(cliPackageJson, new Set(["@nuxt-skills/core"])), []);
+  assert.deepEqual(cliPackageJson.dependencies, { "@nuxt-skills/core": corePackageJson.version });
   assert.equal(cliPackageJson.private, true);
   assert.equal(cliPackageJson.type, "module");
   assert.equal(cliPackageJson.engines?.node, ">=22");

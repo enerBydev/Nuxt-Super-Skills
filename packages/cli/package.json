@@ -3,13 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "nuxt-skills command line interface: argument parsing, JSON envelope, human rendering and exit-code mapping",
+  "description": "nuxt-skills command line interface: argument parsing, JSON envelope, human rendering, exit-code mapping and commands over the workspace core",
   "license": "MIT",
   "engines": {
     "node": ">=22"
   },
   "bin": {
     "nuxt-skills": "./dist/main.js"
+  },
+  "dependencies": {
+    "@nuxt-skills/core": "0.0.0"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -29,7 +29,8 @@ test("--help prints the usage on stdout and exits 0", () => {
     "--no-color",
     "--help",
     "--version",
-    "Commands are added by later milestones.",
+    "Commands are added by later milestones; this build provides:",
+    "  init",
   ]) {
     assert.ok(result.stdout.includes(fragment), fragment);
   }
@@ -52,7 +53,7 @@ test("--json --help emits a valid help envelope on stdout", () => {
   assert.equal(envelope.ok, true);
   assert.equal(envelope.data.name, "nuxt-skills");
   assert.equal(envelope.data.version, cliPackage.version);
-  assert.deepEqual(envelope.data.commands, []);
+  assert.deepEqual(envelope.data.commands, ["init"]);
   assert.equal(envelope.data.globalOptions.length, 8);
   assert.equal(envelope.data.exitCodes.length, 7);
 });

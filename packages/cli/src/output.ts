@@ -20,6 +20,8 @@ import {
 import { GLOBAL_OPTIONS, hasUnsafeDisplayCharacter, type GlobalOptionSpec } from "./args.js";
 
 export const CLI_NAME = "nuxt-skills";
+/** Commands registered by this build, in help order. */
+export const CLI_COMMANDS: readonly string[] = Object.freeze(["init"]);
 export const SCHEMA_VERSION = "1";
 export const USAGE_LINE = `${CLI_NAME} [global options] <command> [command options]`;
 
@@ -83,7 +85,7 @@ export function helpData(version: string): HelpData {
     name: CLI_NAME,
     version,
     usage: USAGE_LINE,
-    commands: Object.freeze([]),
+    commands: CLI_COMMANDS,
     globalOptions: GLOBAL_OPTIONS,
     exitCodes: HELP_EXIT_CODES,
   });
@@ -149,8 +151,8 @@ export function renderHelp(version: string): string {
     "",
     `Usage: ${data.usage}`,
     "",
-    "This build provides help, version and argument validation only.",
-    "Commands are added by later milestones.",
+    "Commands are added by later milestones; this build provides:",
+    ...data.commands.map((command) => `  ${command}`),
     "",
     "Global options:",
     ...data.globalOptions.map((option) => {
