@@ -106,11 +106,14 @@ function errorCode(error: unknown): string | null {
   return typeof code === "string" ? code : null;
 }
 
-/** True when the string contains an ASCII control character or DEL. */
+/**
+ * True when the string contains a C0 control character, DEL or a C1 control
+ * (U+0080-U+009F, which includes the terminal CSI introducer U+009B).
+ */
 export function hasControlCharacter(value: string): boolean {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
-    if (code <= 0x1f || code === 0x7f) return true;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
   }
   return false;
 }
@@ -120,7 +123,11 @@ function renderValue(value: unknown): string {
   try {
     return String(value);
   } catch {
-    return Object.prototype.toString.call(value);
+    try {
+      return Object.prototype.toString.call(value);
+    } catch {
+      return `<unprintable ${typeof value}>`;
+    }
   }
 }
 
@@ -213,6 +220,12 @@ export function assertPosixRelativePath(value: unknown, options: RelativePathOpt
   return input;
 }
 
+function isWithin(base: string, candidate: string): boolean {
+  if (candidate === base) return true;
+  const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
+  return candidate.startsWith(prefix);
+}
+
 /** Resolve `relativePath` under `root` and prove it is lexically confined. */
 export function resolveConfined(
   root: string,
@@ -222,7 +235,7 @@ export function resolveConfined(
   const safePath = assertPosixRelativePath(relativePath, options);
   const base = resolve(root);
   const full = resolve(base, safePath);
-  if (!full.startsWith(`${base}${sep}`)) {
+  if (!isWithin(base, full)) {
     throw new FsSafeError("OUTSIDE_ROOT", "path escapes the root", safePath);
   }
   return full;
@@ -275,7 +288,7 @@ export function inspectConfinedPath(
     }
   }
   const real = realpathSync(current);
-  if (real !== realRoot && !real.startsWith(`${realRoot}${sep}`)) {
+  if (!isWithin(realRoot, real)) {
     throw new FsSafeError("OUTSIDE_ROOT", "path escapes the root", safePath);
   }
   return real;
@@ -340,7 +353,7 @@ export function ensureDirectory(
   }
   const real = realpathSync(current);
   const rootReal = realpathRoot(root);
-  if (real !== rootReal && !real.startsWith(`${rootReal}${sep}`)) {
+  if (!isWithin(rootReal, real)) {
     throw new FsSafeError("OUTSIDE_ROOT", "path escapes the root", safePath);
   }
   return real;
@@ -384,6 +397,11 @@ export function readFileNoFollow(path: string, maxBytes = FS_SAFE_LIMITS.maxFile
     }
     if (reason === "ELOOP") {
       throw new FsSafeError("SYMLINK_NOT_ALLOWED", "symbolic links are not allowed", null, { reason });
+    }
+    // A Unix socket cannot be opened as a file (ENXIO) and some devices
+    // report ENODEV/ENOTSUP: they are non-regular entries, not read failures.
+    if (reason === "ENXIO" || reason === "ENODEV" || reason === "ENOTSUP" || reason === "EOPNOTSUPP") {
+      throw new FsSafeError("NOT_REGULAR_FILE", "expected a regular file", null, { reason });
     }
     throw new FsSafeError("READ_FAILED", "file cannot be read", null, { reason });
   } finally {
