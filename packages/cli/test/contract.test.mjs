@@ -34,12 +34,25 @@ function sourceFiles(root) {
   });
 }
 
+// Lexical policy: it sees string-literal specifiers and rejects a module call
+// whose first argument is not a literal, but it cannot evaluate an expression
+// that is assembled before the call (for example `import("./" + name)`).
 const IMPORT_PATTERNS = [
   /\bimport\s+(?:type\s+)?(?:[^"']*?\sfrom\s+)?["']([^"']+)["']/g,
   /\bexport\s+(?:type\s+)?[^"']*?\sfrom\s+["']([^"']+)["']/g,
   /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
   /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
 ];
+const MODULE_CALL = /\b(?:import|require)\s*\(/g;
+
+function computedModuleCalls(source) {
+  const calls = [];
+  for (const match of source.matchAll(MODULE_CALL)) {
+    const rest = source.slice((match.index ?? 0) + match[0].length).trimStart();
+    if (!rest.startsWith('"') && !rest.startsWith("'")) calls.push(match[0]);
+  }
+  return calls;
+}
 
 function importSpecifiers(source) {
   const specifiers = [];
@@ -63,6 +76,9 @@ function importPolicyViolations(files) {
         continue;
       }
       violations.push(`${relative}: external import is not allowed in the CLI skeleton: ${specifier}`);
+    }
+    for (const call of computedModuleCalls(file.source)) {
+      violations.push(`${relative}: computed module specifier is not statically checkable: ${call}...)`);
     }
   }
   return violations;
@@ -94,6 +110,13 @@ test("every error class maps to its contract exit code", () => {
     assert.equal(exitCodeFor(error), expected, error.constructor.name);
     assert.equal(errorEnvelope("probe", error).error.exitCode, expected);
   }
+});
+
+test("an unknown exit-code name from a JS embedder falls back to INTERNAL", () => {
+  const error = new UsageError("USAGE_TEST", "usage");
+  error.exitCodeName = "NOT_A_REAL_CODE";
+  assert.equal(exitCodeFor(error), EXIT_CODES.INTERNAL);
+  assert.equal(errorEnvelope("probe", error).error.exitCode, EXIT_CODES.INTERNAL);
 });
 
 test("the exit mapping is total for any thrown value", () => {
@@ -185,12 +208,14 @@ test("the import policy rejects core retrieval imports and escapes", () => {
         'import { rank } from "@nuxt-skills/core";',
         'import { pack } from "../../core/src/pack.js";',
         'const query = await import("@nuxt-skills/core");',
+        'const name = "./x.js"; await import(name);',
       ].join("\n"),
     },
   ]);
-  assert.equal(violations.length, 3, violations.join("; "));
+  assert.equal(violations.length, 4, violations.join("; "));
   assert.ok(violations.some((violation) => /@nuxt-skills\/core/.test(violation)));
   assert.ok(violations.some((violation) => /escapes/.test(violation)));
+  assert.ok(violations.some((violation) => /computed/.test(violation)));
 });
 
 test("the CLI declares no runtime dependency and only exact dev pins", () => {

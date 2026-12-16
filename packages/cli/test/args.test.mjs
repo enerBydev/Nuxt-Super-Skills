@@ -58,6 +58,15 @@ test("command and positionals are split from options", () => {
   assert.equal(parsed.options.json, true);
 });
 
+test("an empty token never becomes the command", () => {
+  assert.equal(parseArgs([""]).command, null);
+  assert.deepEqual(parseArgs([""]).positionals, [""]);
+  assert.equal(parseArgs(["--", ""]).command, null);
+  assert.equal(parseArgs(["", "--json"]).command, null);
+  assert.equal(parseArgs(["", "search"]).command, "search");
+  assert.deepEqual(parseArgs(["", "search"]).positionals, ["", "search"]);
+});
+
 test("'--' ends option parsing", () => {
   const parsed = parseArgs(["--json", "--", "--help", "-x"]);
   assert.equal(parsed.command, "--help");

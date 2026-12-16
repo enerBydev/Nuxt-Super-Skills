@@ -103,5 +103,8 @@ export class InternalError extends CliError {
 
 /** Total mapping from any thrown value to a code declared in `EXIT_CODES`. */
 export function exitCodeFor(error: unknown): ExitCode {
-  return error instanceof CliError ? EXIT_CODES[error.exitCodeName] : EXIT_CODES.INTERNAL;
+  if (!(error instanceof CliError)) return EXIT_CODES.INTERNAL;
+  // A JS embedder can bypass the type system with an unknown name; the
+  // fallback keeps the function total at runtime, not only for TypeScript.
+  return EXIT_CODES[error.exitCodeName] ?? EXIT_CODES.INTERNAL;
 }

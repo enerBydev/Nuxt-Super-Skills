@@ -191,7 +191,9 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       );
     }
     positionals.push(token);
-    command ??= token;
+    if (command === null && token !== "") {
+      command = token;
+    }
     index += 1;
   }
 

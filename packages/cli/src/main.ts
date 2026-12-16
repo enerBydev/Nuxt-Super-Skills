@@ -34,17 +34,51 @@ export interface CliIO {
   readonly stderr: (text: string) => void;
 }
 
+/** Set when stdout or stderr could not be written; the entry point maps it to INTERNAL. */
+let streamFailure = false;
+
+function reportStreamError(error: unknown): void {
+  streamFailure = true;
+  process.exitCode = EXIT_CODES.INTERNAL;
+  if (process.env["NUXT_SKILLS_DEBUG"] === "1") {
+    const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    try {
+      process.stderr.write(`${detail}\n`);
+    } catch {
+      // stderr itself is broken: there is nowhere left to report.
+    }
+  }
+}
+
+function installStreamGuards(): void {
+  process.stdout.on("error", reportStreamError);
+  process.stderr.on("error", reportStreamError);
+}
+
+function writeToStream(stream: NodeJS.WriteStream, text: string): void {
+  try {
+    stream.write(text);
+  } catch (error) {
+    reportStreamError(error);
+  }
+}
+
 const processIO: CliIO = {
   stdout: (text) => {
-    process.stdout.write(text);
+    writeToStream(process.stdout, text);
   },
   stderr: (text) => {
-    process.stderr.write(text);
+    writeToStream(process.stderr, text);
   },
 };
 
+/** Envelope/human label for a command token: sanitized, bounded and never empty. */
+function commandLabel(command: string | null): string {
+  return command === null || command === "" ? CLI_NAME : quoteForDisplay(command);
+}
+
 function unknownCommand(command: string): never {
-  throw new UsageError("USAGE_UNKNOWN_COMMAND", `unknown command: ${quoteForDisplay(command)}`);
+  throw new UsageError("USAGE_UNKNOWN_COMMAND", `unknown command: ${command}`);
 }
 
 /**
@@ -61,7 +95,7 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
 
   try {
     const parsed = parseArgs(argv);
-    command = parsed.command ?? CLI_NAME;
+    command = commandLabel(parsed.command);
     if (parsed.options.help) {
       outcome = { kind: "help" };
     } else if (parsed.options.version) {
@@ -69,11 +103,11 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
     } else if (parsed.command === null) {
       throw new UsageError("USAGE_COMMAND_REQUIRED", "a command is required");
     } else {
-      unknownCommand(parsed.command);
+      unknownCommand(command);
     }
   } catch (error) {
-    if (error instanceof ArgsError && error.command !== null) {
-      command = error.command;
+    if (error instanceof ArgsError) {
+      command = commandLabel(error.command);
     }
     outcome = { kind: "error", error };
   }
@@ -107,5 +141,7 @@ function isEntryPoint(): boolean {
 }
 
 if (isEntryPoint()) {
-  process.exitCode = runCli(process.argv.slice(2));
+  installStreamGuards();
+  const exitCode = runCli(process.argv.slice(2));
+  process.exitCode = streamFailure ? EXIT_CODES.INTERNAL : exitCode;
 }

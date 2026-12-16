@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runBinary, parseJson } from "../test-support/cli.mjs";
+import { validateEnvelope } from "../dist/index.js";
 
 const USAGE = /Usage: nuxt-skills \[global options\] <command> \[command options\]/;
 
@@ -67,6 +68,35 @@ test("'--' makes a later --help a command token", () => {
   const result = runBinary(["--", "--help"]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /unknown command: --help/);
+});
+
+test("an empty command token is treated as no command and the envelope validates", () => {
+  for (const argv of [["--json", ""], ["--json", "--", ""], ["", "--json"]]) {
+    const result = runBinary(argv);
+    assert.equal(result.status, 2, JSON.stringify(argv));
+    assert.equal(result.stderr, "", JSON.stringify(argv));
+    const envelope = parseJson(result);
+    assert.deepEqual(validateEnvelope(envelope), [], JSON.stringify(argv));
+    assert.equal(envelope.command, "nuxt-skills");
+    assert.equal(envelope.error.code, "USAGE_COMMAND_REQUIRED");
+  }
+});
+
+test("unsafe command tokens are sanitized in both renderers", () => {
+  const hostile = "\u202eevil\u009b\u001b";
+  const human = runBinary([hostile]);
+  assert.equal(human.status, 2);
+  assert.match(human.stderr, /unknown command: \?evil\?\?/);
+  for (const unsafe of ["\u202e", "\u009b", "\u001b"]) {
+    assert.ok(!human.stderr.includes(unsafe), JSON.stringify(unsafe));
+  }
+  const json = runBinary(["--json", hostile]);
+  assert.equal(json.status, 2);
+  const envelope = parseJson(json);
+  assert.deepEqual(validateEnvelope(envelope), []);
+  assert.equal(envelope.command, "?evil??");
+  assert.ok(!json.stdout.includes("\u202e"));
+  assert.ok(!json.stdout.includes("\u009b"));
 });
 
 test("argument errors win over --help but --help wins over dispatch", () => {

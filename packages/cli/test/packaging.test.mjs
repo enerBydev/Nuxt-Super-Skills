@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { binaryPath, cliRoot, indexUrl, parseJson, repoRoot, runBinary } from "../test-support/cli.mjs";
@@ -119,6 +119,70 @@ test("importing the programmatic entry point performs no I/O", () => {
   assert.equal(result.status, 0);
   assert.equal(result.stdout, "");
   assert.equal(result.stderr, "");
+});
+
+function waitForExit(child, timeoutMs = 15_000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("the CLI did not exit within the bounded timeout"));
+    }, timeoutMs);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal });
+    });
+  });
+}
+
+function spawnWithClosedStdout(env = {}) {
+  const child = spawn(process.execPath, [binaryPath, "--help"], {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...env },
+  });
+  child.stdout.destroy();
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  return { child, stderr: () => stderr };
+}
+
+test("a closed stdout pipe exits 1 with no stack", async () => {
+  const { child, stderr } = spawnWithClosedStdout();
+  const { code, signal } = await waitForExit(child);
+  assert.equal(code, 1);
+  assert.equal(signal, null);
+  assert.equal(stderr(), "");
+});
+
+test("a closed stdout pipe shows the stack only with NUXT_SKILLS_DEBUG=1", async () => {
+  const { child, stderr } = spawnWithClosedStdout({ NUXT_SKILLS_DEBUG: "1" });
+  const { code } = await waitForExit(child);
+  assert.equal(code, 1);
+  assert.match(stderr(), /EPIPE/);
+  assert.match(stderr(), /\n\s+at /);
+});
+
+test("a full stdout device exits 1 with no stack", (t) => {
+  if (!existsSync("/dev/full")) return t.skip("/dev/full is not available on this platform");
+  const fd = openSync("/dev/full", "w");
+  try {
+    const result = spawnSync(process.execPath, [binaryPath, "--help"], {
+      stdio: ["ignore", fd, "pipe"],
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.signal, null);
+    assert.equal(result.stderr, "");
+  } finally {
+    closeSync(fd);
+  }
 });
 
 test("the declared bin target is the built entry point", () => {
