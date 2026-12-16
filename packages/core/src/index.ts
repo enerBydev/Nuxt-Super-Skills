@@ -104,3 +104,6 @@ export * from "./index-builder.js";
 // Query parsing and versioned BM25 ranking over the index.
 export * from "./query.js";
 export * from "./ranking.js";
+
+// Deterministic token-budget packing of ranked hits with provenance.
+export * from "./pack.js";
