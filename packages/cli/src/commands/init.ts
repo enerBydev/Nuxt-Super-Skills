@@ -17,8 +17,8 @@
  * Managed content is exactly the `snapshot` key. A line is managed when its
  * code (comment stripped outside double quotes) is a top-level
  * `snapshot = ...` assignment. On `--force` the first managed line is
- * replaced in place by the canonical `snapshot = "<id>"` (same line
- * terminator), extra managed lines are removed and, when none exists, one
+ * replaced in place by `snapshot = "<id>"` (same leading space, line
+ * terminator and trailing comment), extra managed lines are removed and, when none exists, one
  * canonical line is appended. Comments, blank lines, unmanaged keys, key
  * order, BOM and line endings are preserved byte for byte. The document must
  * already be valid under the core config subset: an invalid document is
