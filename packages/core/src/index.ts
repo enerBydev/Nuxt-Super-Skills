@@ -95,3 +95,8 @@ export * from "./snapshot.js";
 // Configuration resolution and project-local session pinning.
 export * from "./config.js";
 export * from "./session.js";
+
+// Deterministic lexical retrieval: code-aware tokenization and the
+// content-addressed inverted index.
+export * from "./tokenizer.js";
+export * from "./index-builder.js";

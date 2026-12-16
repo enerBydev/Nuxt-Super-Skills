@@ -11,9 +11,10 @@ schema/version contract, the content model that parses and loads skills and
 references, the source registry that validates provenance declarations,
 lockfiles and locked content, the immutable snapshot store that
 canonicalizes manifests, writes atomically and verifies content-addressed
-snapshots, and the configuration resolver and project-local session pinning
-that verify a snapshot before activating it. The runtime CLI and MCP server
-are not implemented yet.
+snapshots, the configuration resolver and project-local session pinning
+that verify a snapshot before activating it, and the deterministic tokenizer
+and content-addressed inverted index. The runtime CLI and MCP server are not
+implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -26,6 +27,7 @@ are not implemented yet.
 | `@nuxt-skills/core` source registry, lockfile and integrity verification | Available (compiled package) |
 | `@nuxt-skills/core` canonical JSON, confined filesystem access and immutable snapshot store | Available (compiled package) |
 | `@nuxt-skills/core` configuration resolution and session pinning | Available (compiled package) |
+| `@nuxt-skills/core` deterministic tokenizer and inverted index | Available (compiled package) |
 | Canonical router and domain skills | Planned (M1; only the test fixture corpus exists) |
 | Deterministic offline retrieval | Planned (M1) |
 | `nuxt-skills` CLI | Planned (M2) |
@@ -59,7 +61,7 @@ The full design is in the public documentation:
 ├── tsconfig.base.json   shared strict TypeScript options
 ├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
 ├── packages/
-│   └── core/            @nuxt-skills/core: schema, content model, source registry, snapshot store, config, session
+│   └── core/            @nuxt-skills/core: schema, content model, source registry, snapshot store, config, session, tokenizer, index
 │       ├── src/         canonical TypeScript source
 │       ├── test/        node:test suite against the built package
 │       └── dist/        generated build output (never committed)
