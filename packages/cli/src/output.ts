@@ -34,6 +34,8 @@ export const CLI_COMMANDS: readonly string[] = Object.freeze([
   "source",
   "snapshot",
   "update",
+  "verify",
+  "doctor",
 ]);
 export const SCHEMA_VERSION = "1";
 export const USAGE_LINE = `${CLI_NAME} [global options] <command> [command options]`;

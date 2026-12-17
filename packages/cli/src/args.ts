@@ -62,7 +62,14 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
     Object.freeze({
       name: "--all",
       argument: null,
-      description: "Verify every installed snapshot (only with `snapshot verify`)",
+      description: "Verify every installed snapshot (only with `snapshot verify` or `verify`)",
+    }),
+  ]),
+  verify: Object.freeze([
+    Object.freeze({
+      name: "--all",
+      argument: null,
+      description: "Verify every installed snapshot instead of the pinned one",
     }),
   ]),
   update: Object.freeze([

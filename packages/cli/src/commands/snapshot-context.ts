@@ -208,6 +208,16 @@ export function loadSnapshotRegistry(context: SnapshotContext): SourceRegistryBu
   return Object.freeze({ registry, lock });
 }
 
+/** Verified view of the snapshot pinned by the project session, without the catalogue. */
+export interface PinnedSnapshot {
+  readonly config: ResolvedConfig;
+  readonly session: Session;
+  readonly snapshotId: string;
+  /** Real path of the verified snapshot directory. */
+  readonly directory: string;
+  readonly manifest: SnapshotManifest;
+}
+
 /**
  * Resolve the session pin and open exactly that snapshot.
  *
@@ -215,17 +225,31 @@ export function loadSnapshotRegistry(context: SnapshotContext): SourceRegistryBu
  * exit 4 and a `--snapshot` that disagrees with the pin is refused by
  * `loadSession` (never silently switched).
  */
-export function openSnapshotContext(parsed: ParsedArgs): SnapshotContext {
+export function openPinnedSnapshot(parsed: ParsedArgs): PinnedSnapshot {
   const config = resolveConfig({ overrides: configOverridesFor(parsed), cwd: process.cwd() });
   const session = loadSession(config);
   const directory = resolveSnapshotDirectory(config.snapshotStore, session.snapshotId);
   const verification = verifySnapshot({ directory, expectedId: session.snapshotId });
-  const manifest = verification.manifest;
+  return Object.freeze({
+    config,
+    session,
+    snapshotId: session.snapshotId,
+    directory: verification.directory,
+    manifest: verification.manifest,
+  });
+}
+
+/**
+ * Open the pinned snapshot and build its deterministic document catalogue.
+ * The verification itself lives in `openPinnedSnapshot`, shared with `verify`.
+ */
+export function openSnapshotContext(parsed: ParsedArgs): SnapshotContext {
+  const { config, session, snapshotId, directory, manifest } = openPinnedSnapshot(parsed);
 
   const skillNames = new Map<string, string>();
   for (const unit of manifest.units) {
     if (unit.kind !== "skill" || !unit.text) continue;
-    const text = readUnitText(verification.directory, unit);
+    const text = readUnitText(directory, unit);
     skillNames.set(unit.path, parseSkill(text, documentIdOf(unit.path)).name);
   }
 
@@ -262,8 +286,8 @@ export function openSnapshotContext(parsed: ParsedArgs): SnapshotContext {
   return Object.freeze({
     config,
     session,
-    snapshotId: session.snapshotId,
-    directory: verification.directory,
+    snapshotId,
+    directory,
     manifest,
     documents: Object.freeze(documents),
     byId,

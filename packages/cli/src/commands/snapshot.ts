@@ -174,13 +174,22 @@ function readExplicitManifest(storeDir: string, id: string): SnapshotManifest {
   }
 }
 
-interface VerifyOutcome {
+/** One verification result with the exact core message of a failure. */
+export interface SnapshotVerifyResult {
   readonly entry: SnapshotVerifyEntry;
   /** Exact core message for the failure, or null when verified. */
   readonly message: string | null;
 }
 
-function verifyOne(id: string, directory: string): VerifyOutcome {
+/** Failing snapshots listed in one aggregate verify message. */
+export const MAX_VERIFY_FAILURES_REPORTED = 2;
+
+/**
+ * Fully verify one stored snapshot and never throw a verification failure:
+ * the caller decides whether it is an error (`snapshot verify`, `verify`)
+ * or just a status (`snapshot list`).
+ */
+export function verifyStoredSnapshot(id: string, directory: string): SnapshotVerifyResult {
   try {
     verifySnapshot({ directory, expectedId: id });
     return Object.freeze({
@@ -196,11 +205,29 @@ function verifyOne(id: string, directory: string): VerifyOutcome {
   }
 }
 
-function compareEntries(
+/** Snapshot-ID ascending order (UTF-16 code unit order). */
+export function compareSnapshotEntries(
   left: { readonly id: string },
   right: { readonly id: string },
 ): number {
   return compareStrings(left.id, right.id);
+}
+
+/**
+ * Bounded-by-construction aggregate message: counts, the first
+ * `MAX_VERIFY_FAILURES_REPORTED` failures with their code and offending unit
+ * path, and how many more were omitted. The CLI envelope bound still applies.
+ */
+export function snapshotVerifyFailureMessage(
+  failed: readonly SnapshotVerifyResult[],
+  total: number,
+): string {
+  const shown = failed.slice(0, MAX_VERIFY_FAILURES_REPORTED).map((outcome) => {
+    const path = outcome.entry.unitPath === null ? "" : ` at ${quoteForDisplay(outcome.entry.unitPath)}`;
+    return `${outcome.entry.id}: ${outcome.entry.errorCode ?? "SNAPSHOT_INVALID"}${path}`;
+  });
+  const omitted = failed.length - shown.length;
+  return `${failed.length} of ${total} snapshots failed verification: ${shown.join("; ")}${omitted > 0 ? `; +${omitted} more` : ""}`;
 }
 
 function runList(parsed: ParsedArgs): SnapshotOutcome {
@@ -210,11 +237,11 @@ function runList(parsed: ParsedArgs): SnapshotOutcome {
   const config = resolveConfig({ overrides: configOverridesFor(parsed), cwd: process.cwd() });
   const entries: SnapshotListEntry[] = [];
   for (const stored of listSnapshots(config.snapshotStore)) {
-    const outcome = verifyOne(stored.id, stored.directory);
+    const outcome = verifyStoredSnapshot(stored.id, stored.directory);
     const status: SnapshotListEntry["status"] = outcome.entry.ok ? "verified" : "broken";
     entries.push(Object.freeze({ id: stored.id, status, errorCode: outcome.entry.errorCode }));
   }
-  entries.sort(compareEntries);
+  entries.sort(compareSnapshotEntries);
   const data: SnapshotListData = Object.freeze({
     action: "list",
     snapshots: Object.freeze(entries),
@@ -285,11 +312,13 @@ function runVerify(parsed: ParsedArgs): SnapshotOutcome {
     ];
   }
 
-  const outcomes: VerifyOutcome[] = targets.map((target) => verifyOne(target.id, target.directory));
-  const entries = outcomes.map((outcome) => outcome.entry).sort(compareEntries);
+  const outcomes: SnapshotVerifyResult[] = targets.map((target) =>
+    verifyStoredSnapshot(target.id, target.directory),
+  );
+  const entries = outcomes.map((outcome) => outcome.entry).sort(compareSnapshotEntries);
   const failed = outcomes.filter((outcome) => !outcome.entry.ok);
   if (failed.length > 0) {
-    const first = failed[0] as VerifyOutcome;
+    const first = failed[0] as SnapshotVerifyResult;
     if (outcomes.length === 1 && first.entry.errorCode === "SNAPSHOT_NOT_FOUND") {
       if (explicitId !== null) {
         throw new NotFoundError("NOT_FOUND_SNAPSHOT", `unknown snapshot: ${first.entry.id}`);
@@ -302,15 +331,9 @@ function runVerify(parsed: ParsedArgs): SnapshotOutcome {
     if (outcomes.length === 1) {
       throw new IntegrityError(first.entry.errorCode ?? "SNAPSHOT_INVALID", first.message ?? "snapshot failed verification");
     }
-    const failures = failed
-      .map((outcome) => {
-        const path = outcome.entry.unitPath === null ? "" : ` at ${quoteForDisplay(outcome.entry.unitPath)}`;
-        return `${outcome.entry.id}: ${outcome.entry.errorCode ?? "SNAPSHOT_INVALID"}${path}`;
-      })
-      .join("; ");
     throw new IntegrityError(
       first.entry.errorCode ?? "SNAPSHOT_INVALID",
-      `${failed.length} of ${outcomes.length} snapshots failed verification: ${failures}`,
+      snapshotVerifyFailureMessage(failed, outcomes.length),
     );
   }
 
