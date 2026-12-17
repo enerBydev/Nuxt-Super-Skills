@@ -36,6 +36,17 @@ only against the manifest. An unknown resource is `-32002`
 truncated content. The exact resource contract is in `docs/public/API.md`
 §5.3.
 
+M3-004 proves determinism and isolation. The same request returns
+byte-identical responses within one process and across fresh processes
+(including a different TZ/LANG/LC_ALL); a server instance pins exactly one
+snapshot, two clients on it share that pin, and separate instances or
+processes stay isolated (distinct markers prove no mixing); four concurrent
+requests keep their own results; and responses correlate by JSON-RPC id even
+when handlers finish out of order. The isolation unit is the server instance,
+not a connection. Known limits: one snapshot per server (restart to switch),
+the stdio loop dispatches one frame at a time (four-in-flight concurrency is a
+programmatic-API property), and the search index is built per call.
+
 Supported MCP protocol revisions: `2025-06-18` and `2025-11-25`. An
 `initialize` for any other revision receives a stable JSON-RPC error
 (`-32001`, `PROTOCOL_VERSION_UNSUPPORTED`) instead of an exception.
