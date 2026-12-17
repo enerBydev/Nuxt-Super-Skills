@@ -427,6 +427,21 @@ function assertNoStack(text, label) {
   assert.doesNotMatch(text, /^\s*(?:[A-Za-z_$][\w$]*)?Error:\s/m, `${label}: an Error: prefix leaked`);
 }
 
+/** Metadata policy: per command, and per action for the snapshot command. */
+function declaredSnapshotIdPolicy(command, data) {
+  const meta = CONTRACT_COMMANDS[command];
+  if (meta === undefined) return null;
+  if (
+    meta.snapshotIdByAction !== undefined &&
+    typeof data === "object" &&
+    data !== null &&
+    typeof data.action === "string"
+  ) {
+    return meta.snapshotIdByAction[data.action] ?? meta.snapshotId;
+  }
+  return meta.snapshotId;
+}
+
 function assertSuccessEnvelope(envelope, { command, snapshotId = "absent" }) {
   assert.deepEqual(
     validateSchema(envelope, CONTRACT_SCHEMA.$defs.successEnvelope, CONTRACT_SCHEMA),
@@ -439,11 +454,11 @@ function assertSuccessEnvelope(envelope, { command, snapshotId = "absent" }) {
   const definition = CONTRACT_SCHEMA.$defs[meta.data.slice("#/$defs/".length)];
   assert.ok(definition, `data schema of ${command}`);
   assert.deepEqual(validateSchema(envelope.data, definition, CONTRACT_SCHEMA), [], `${command}: data`);
-  assert.equal(
-    Object.hasOwn(envelope, "snapshotId"),
-    snapshotId === "present",
-    `${command}: snapshotId policy`,
-  );
+  const has = Object.hasOwn(envelope, "snapshotId");
+  const policy = declaredSnapshotIdPolicy(command, envelope.data);
+  if (policy === "required") assert.equal(has, true, `${command}: contract metadata requires snapshotId`);
+  if (policy === "forbidden") assert.equal(has, false, `${command}: contract metadata forbids snapshotId`);
+  assert.equal(has, snapshotId === "present", `${command}: snapshotId policy`);
   return envelope;
 }
 
@@ -594,13 +609,12 @@ test("contract: source success envelope", (t) => {
 test("contract: snapshot success envelopes for every action", (t) => {
   const box = contractSandbox(t);
   const first = buildContractStore(box.home);
-  const second = contractVariant(box.home, box.root, "snapshot");
   initContractProject(box, first);
 
-  const list = contractJson(box, ["snapshot", "list"]);
-  assertSuccessEnvelope(list, { command: "snapshot" });
-  assert.equal(list.data.action, "list");
-  assert.equal(list.data.snapshots.length, 2);
+  const listOne = contractJson(box, ["snapshot", "list"]);
+  assertSuccessEnvelope(listOne, { command: "snapshot" });
+  assert.equal(listOne.data.action, "list");
+  assert.equal(listOne.data.snapshots.length, 1);
 
   const show = contractJson(box, ["snapshot", "show", first]);
   assertSuccessEnvelope(show, { command: "snapshot", snapshotId: "present" });
@@ -611,10 +625,22 @@ test("contract: snapshot success envelopes for every action", (t) => {
   assert.equal(verifyOne.data.action, "verify");
   assert.equal(verifyOne.data.verified, 1);
 
-  // API §4.6: --all belongs to no single snapshot, even when the store holds one.
-  const verifyAll = contractJson(box, ["snapshot", "verify", "--all"]);
-  assertSuccessEnvelope(verifyAll, { command: "snapshot" });
-  assert.equal(verifyAll.data.verified, 2);
+  // Regression: API §4.6 says --all belongs to no single snapshot. With exactly
+  // one stored snapshot the old code emitted one, so this case must assert the
+  // absence explicitly; a two-snapshot store would not catch the revert.
+  const verifyAllOne = contractJson(box, ["snapshot", "verify", "--all"]);
+  assertSuccessEnvelope(verifyAllOne, { command: "snapshot" });
+  assert.equal(verifyAllOne.data.verified, 1);
+  assert.equal("snapshotId" in verifyAllOne, false);
+
+  const second = contractVariant(box.home, box.root, "snapshot");
+  const listTwo = contractJson(box, ["snapshot", "list"]);
+  assert.equal(listTwo.data.snapshots.length, 2);
+
+  const verifyAllTwo = contractJson(box, ["snapshot", "verify", "--all"]);
+  assertSuccessEnvelope(verifyAllTwo, { command: "snapshot" });
+  assert.equal(verifyAllTwo.data.verified, 2);
+  assert.equal("snapshotId" in verifyAllTwo, false);
 
   const activate = contractJson(box, ["snapshot", "activate", second]);
   assertSuccessEnvelope(activate, { command: "snapshot", snapshotId: "present" });
@@ -1381,11 +1407,15 @@ test("contract: two executions of each representative invocation are byte-identi
     ["snapshot", "list", "--json"],
     ["snapshot", "show", first],
     ["snapshot", "show", first, "--json"],
+    ["snapshot", "verify", first],
     ["snapshot", "verify", first, "--json"],
+    ["snapshot", "verify", "--all"],
     ["snapshot", "verify", "--all", "--json"],
+    ["snapshot", "activate", first],
     ["snapshot", "activate", first, "--json"],
     ["verify"],
     ["verify", "--json"],
+    ["verify", "--all"],
     ["verify", "--all", "--json"],
     ["update", "--bundle", bundle],
     ["update", "--bundle", bundle, "--json"],
@@ -1470,6 +1500,8 @@ test("contract: the schema rejects field removal, rename, addition, reorder and 
     ["success exit code", (value) => { value.error.exitCode = 0; }],
     ["undeclared exit code", (value) => { value.error.exitCode = 7; }],
     ["extra error field", (value) => { value.error.extra = true; }],
+    ["line break in message", (value) => { value.error.message = "line\nbreak"; }],
+    ["bidirectional override in message", (value) => { value.error.message = "x\u202ey"; }],
   ]) {
     const copy = structuredClone(error);
     mutate(copy);
@@ -1479,6 +1511,12 @@ test("contract: the schema rejects field removal, rename, addition, reorder and 
       label,
     );
   }
+
+  assert.deepEqual(
+    unknownKeywords({ ...CONTRACT_SCHEMA, "x-typo": [] }),
+    ["x-typo"],
+    "an unknown x- extension is a typo, not a free annotation",
+  );
 
   // The error table, not the schema pattern, freezes the exact code per case.
   assert.throws(() =>

@@ -41,12 +41,29 @@ only on a breaking envelope shape change.
 7. The code change, the schema change, this entry and the regenerated
    inventory ship in the same pull request.
 
+The hash is recomputed from the edited documents, so it cannot by itself
+detect a **loosened** schema (for example dropping `additionalProperties:
+false` or an enum value) once the new inventory is accepted. After
+`UPDATE_CLI_CONTRACT=1 ACCEPT_CLI_CONTRACT=1`, the reviewed
+`reports/contract-review/cli-contract-v1.diff` and the schema diff in the
+pull request are the only control. The versioning rules above say what a
+reviewer must expect: a minor change may only add, a major change is the only
+one allowed to remove or relax.
+
 The contract test also proves the guard works: an in-suite mutation removes a
 field, renames one, adds an undocumented one and changes a code; each must be
 rejected. The error table requires every exit class 2-6 of every command to be
 either executed or documented as unreachable.
 
 ## History
+
+### 1.1.0 - 2026-12-17
+
+- `error.message` encodes the documented printable single-line rule directly
+  in the schema: no C0/C1 controls, line/paragraph separators or bidi
+  overrides (API §4.0 already required this of every message).
+- No field, type, order, exit code or error code changed; every real CLI
+  output already satisfied the stricter pattern.
 
 ### 1.0.0 - 2026-12-16
 
