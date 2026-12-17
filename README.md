@@ -35,8 +35,10 @@ the read-only MCP server (`@nuxt-skills/mcp`, started by
 bounded parsing, MCP version negotiation and tools/resources capabilities.
 M3-002 pins the session snapshot at startup and registers six read-only
 tools (`search_docs`, `get_doc`, `list_skills`, `list_sources`,
-`get_source`, `snapshot_info`). MCP resources arrive in M3-003; the
-remaining CLI commands are not implemented yet.
+`get_source`, `snapshot_info`). M3-003 serves the pinned snapshot as
+`nuxt-skills://` MCP resources (skill and reference documents, source
+provenance records and the snapshot manifest). The remaining CLI commands are
+not implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -60,7 +62,7 @@ remaining CLI commands are not implemented yet.
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
 | `nuxt-skills` CLI | Skeleton and nine commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`); remaining commands planned (M2) |
 | `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
-| Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup); resources planned (M3-003) |
+| Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`) |
 | Host adapters | Planned (M3) |
 | Distribution and `v0.1.0` release | Planned (M4) |
 

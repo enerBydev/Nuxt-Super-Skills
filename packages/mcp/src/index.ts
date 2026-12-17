@@ -55,6 +55,8 @@ export {
   MAX_METHOD_LENGTH,
   MAX_NESTING_DEPTH,
   MAX_PROTOCOL_VERSION_LENGTH,
+  MAX_RESOURCE_BYTES,
+  MAX_RESOURCE_URI_LENGTH,
   REQUEST_TIMEOUT_MS,
   SHUTDOWN_GRACE_MS,
   type Limits,
@@ -115,6 +117,31 @@ export { listSkillsTool } from "./tools/list-skills.js";
 export { listSourcesTool } from "./tools/list-sources.js";
 export { getSourceTool, GET_SOURCE_FIELDS, SOURCE_ID_PATTERN } from "./tools/get-source.js";
 export { snapshotInfoTool } from "./tools/snapshot-info.js";
+
+export {
+  MAX_ECHOED_URI_LENGTH,
+  RESOURCE_AUTHORITIES,
+  RESOURCE_ERROR_CODES,
+  RESOURCE_MIME_TYPES,
+  RESOURCE_URI_PREFIX,
+  RESOURCE_URI_SCHEME,
+  ResourceError,
+  isResourceError,
+  parseResourceUri,
+  type ParsedResourceUri,
+  type ResourceAuthority,
+  type ResourceContent,
+  type ResourceDescriptor,
+  type ResourceErrorCode,
+  type ResourceKind,
+  type ResourceLimits,
+  type ResourceProvenance,
+  type ResourceReadResult,
+} from "./resources/context.js";
+export { listResources, readResource } from "./resources/index.js";
+export { resolveReferenceResource } from "./resources/references.js";
+export { resolveSkillResource } from "./resources/skills.js";
+export { resolveSnapshotResource, resolveSourceResource } from "./resources/sources.js";
 
 function isEntryPoint(): boolean {
   const invoked = process.argv[1];
