@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -18,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildSnapshot } from "@nuxt-skills/core";
-import { runBinary, parseJson, repoRoot } from "../test-support/cli.mjs";
+import { binaryPath, runBinary, parseJson, repoRoot } from "../test-support/cli.mjs";
 import { validateEnvelope } from "../dist/index.js";
 
 const CORPUS_ROOT = path.join(repoRoot, "packages/core/test/fixtures/corpus");
@@ -160,6 +161,24 @@ function assertRepeatable(project, home, argv) {
 
 function problemIds(envelope) {
   return envelope.data.problems.map((problem) => problem.id);
+}
+
+/**
+ * Run a remediation string exactly as doctor printed it, with a `nuxt-skills`
+ * shim on PATH that execs the built binary, so the suggestion itself is tested.
+ */
+function runRemediation(box, remediation) {
+  const bin = path.join(box.root, "bin");
+  mkdirSync(bin, { recursive: true });
+  const shim = path.join(bin, "nuxt-skills");
+  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${binaryPath}" "$@"\n`);
+  chmodSync(shim, 0o755);
+  return spawnSync("sh", ["-c", remediation], {
+    cwd: box.project,
+    encoding: "utf8",
+    env: { ...process.env, ...envFor(box.home), PATH: `${bin}:${process.env.PATH ?? ""}` },
+    timeout: 30_000,
+  });
 }
 
 function problem(envelope, id) {
@@ -579,6 +598,106 @@ test("doctor reports an invalid configuration cleanly", (t) => {
   assert.equal(envelope.data.config.resolved, false);
   assert.equal(envelope.data.config.errorCode, "CONFIG_INVALID_VALUE");
   assert.ok(problem(envelope, "CONFIG_INVALID"));
+});
+
+test("doctor's missing-snapshot remediation aligns the config pin and heals the environment", (t) => {
+  const box = sandbox(t);
+  const first = initProject(box.project, box.home, buildStore(box.home));
+  const second = buildVariant(box.home, box.root, "remediation-missing");
+  rmSync(snapshotDirectory(box.home, first), { recursive: true, force: true });
+
+  const envelope = runJson(box.project, box.home, ["doctor"], 5);
+  const missing = problem(envelope, "SNAPSHOT_MISSING");
+  assert.ok(missing, JSON.stringify(envelope.data.problems));
+  // snapshot activate would leave the config pin on the broken ID.
+  assert.equal(missing.remediation, `nuxt-skills init --force --snapshot ${second}`);
+
+  const ran = runRemediation(box, missing.remediation);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+  assert.equal(run(box.project, box.home, ["verify"]).status, 0);
+});
+
+test("doctor's corrupted-snapshot remediation aligns the config pin and heals the environment", (t) => {
+  const box = sandbox(t);
+  const first = initProject(box.project, box.home, buildStore(box.home));
+  corruptUnit(box.home, first);
+  const second = buildVariant(box.home, box.root, "remediation-corrupt");
+
+  const envelope = runJson(box.project, box.home, ["doctor"], 4);
+  const invalid = problem(envelope, "SNAPSHOT_INVALID");
+  assert.ok(invalid, JSON.stringify(envelope.data.problems));
+  assert.equal(invalid.remediation, `nuxt-skills init --force --snapshot ${second}`);
+
+  const ran = runRemediation(box, invalid.remediation);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+  assert.equal(run(box.project, box.home, ["verify"]).status, 0);
+});
+
+test("doctor's remediation uses activate only when no config pin exists", (t) => {
+  const box = sandbox(t);
+  const first = initProject(box.project, box.home, buildStore(box.home));
+  const second = buildVariant(box.home, box.root, "remediation-no-config-pin");
+  // Keep a configuration file but drop its snapshot assignment.
+  writeFileSync(configPath(box.project), "# no pin here\n");
+  rmSync(snapshotDirectory(box.home, first), { recursive: true, force: true });
+
+  const envelope = runJson(box.project, box.home, ["doctor"], 5);
+  const missing = problem(envelope, "SNAPSHOT_MISSING");
+  assert.ok(missing, JSON.stringify(envelope.data.problems));
+  assert.equal(missing.remediation, `nuxt-skills snapshot activate ${second}`);
+
+  const ran = runRemediation(box, missing.remediation);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+  assert.equal(run(box.project, box.home, ["verify"]).status, 0);
+});
+
+test("doctor's invalid-config remediation repairs the document and heals the environment", (t) => {
+  const box = sandbox(t);
+  const id = buildStore(box.home);
+  const config = configPath(box.project);
+  writeFileSync(config, 'snapshot = "not-a-snapshot"\n');
+
+  const envelope = runJson(box.project, box.home, ["doctor"], 5);
+  const invalid = problem(envelope, "CONFIG_INVALID");
+  assert.ok(invalid, JSON.stringify(envelope.data.problems));
+  assert.equal(
+    invalid.remediation,
+    `mv ${config} ${config}.invalid && nuxt-skills init --force --snapshot ${id}`,
+  );
+
+  const ran = runRemediation(box, invalid.remediation);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+  assert.equal(run(box.project, box.home, ["verify"]).status, 0);
+});
+
+test("doctor names a verified snapshot when nothing is pinned", (t) => {
+  const box = sandbox(t);
+  const id = buildStore(box.home);
+  const envelope = runJson(box.project, box.home, ["doctor"], 5);
+  assert.equal(problem(envelope, "CONFIG_MISSING").remediation, `nuxt-skills init --snapshot ${id}`);
+  assert.equal(problem(envelope, "SNAPSHOT_UNPINNED").remediation, `nuxt-skills init --snapshot ${id}`);
+
+  const ran = runRemediation(box, problem(envelope, "CONFIG_MISSING").remediation);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+});
+
+test("doctor names the probed entry kind in the symlink remediation", (t) => {
+  const box = sandbox(t);
+  initProject(box.project, box.home, buildStore(box.home));
+  const sessionDir = path.join(box.project, ".nuxt-skills");
+  const real = path.join(box.project, ".nuxt-skills-real");
+  renameSync(sessionDir, real);
+  symlinkSync(real, sessionDir);
+
+  const envelope = runJson(box.project, box.home, ["doctor"], 4);
+  const link = problem(envelope, "SESSION_SYMLINK");
+  assert.ok(link, JSON.stringify(envelope.data.problems));
+  assert.equal(link.remediation, `replace the symlink at ${sessionDir} with a real directory`);
 });
 
 test("doctor rejects positional arguments and --all", (t) => {

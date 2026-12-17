@@ -26,6 +26,7 @@
  * carries the diagnosis.
  */
 import { accessSync, constants as fsConstants, lstatSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import {
@@ -317,6 +318,55 @@ function docsState(root: string, relative: string): DoctorDocsData["state"] {
   }
 }
 
+/**
+ * Command that makes `target` the effective pin. `snapshot activate` only
+ * rewrites the session, so when a configuration pin exists the command must
+ * rewrite both documents (`init --force`) or the next run fails with a
+ * stale-pin mismatch.
+ */
+function pinRemediation(configPin: string | null, target: string): string {
+  return configPin === null
+    ? `nuxt-skills snapshot activate ${target}`
+    : `nuxt-skills init --force --snapshot ${target}`;
+}
+
+/** Install a bundle and align the pin; `--activate` is enough without a config pin. */
+function installRemediation(configPin: string | null, prefix = ""): string {
+  const install = `${prefix}nuxt-skills update --bundle <bundle-directory>`;
+  return configPin === null
+    ? `${install} --activate`
+    : `${install} && nuxt-skills init --force --snapshot <snapshot-id>`;
+}
+
+/** Store location derivable without reading a configuration document that may be invalid. */
+function fallbackStorePath(parsed: ParsedArgs, cwd: string): string {
+  const envHome = process.env["NUXT_SKILLS_HOME"];
+  const home =
+    parsed.options.home !== null
+      ? resolve(cwd, parsed.options.home)
+      : envHome !== undefined && envHome !== ""
+        ? resolve(cwd, envHome)
+        : join(homedir(), ".nuxt-skills");
+  return join(home, "snapshots");
+}
+
+/** First snapshot in a store that fully verifies, or null; never throws. */
+function firstVerifiedInStore(storeDir: string): string | null {
+  try {
+    for (const entry of listSnapshots(storeDir)) {
+      try {
+        verifySnapshot({ directory: entry.directory, expectedId: entry.id });
+        return entry.id;
+      } catch {
+        // Keep looking for a verified alternative.
+      }
+    }
+  } catch {
+    // An unavailable store yields no hint.
+  }
+  return null;
+}
+
 /** First snapshot other than `excluded` that fully verifies, in ID order. */
 function firstVerifiedOther(
   stored: readonly StoredSnapshot[],
@@ -390,6 +440,9 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
       : join(cwd, PROJECT_CONFIG_FILE);
   const configProbe = probePath(config?.configPath ?? config?.projectConfigPath ?? configHint, "config");
   const configPin = config?.snapshotId ?? null;
+  // Pushed after the store is known so the remediation can name a real snapshot.
+  const configMissing =
+    config !== null && configError === null && config.configPath === null && configPin === null;
 
   if (configError !== null) {
     const code = errorCodeOf(configError) ?? "INTERNAL_ERROR";
@@ -418,22 +471,22 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
         `replace ${shellQuote(configProbe.path ?? configHint)} with a regular file`,
       );
     } else {
+      const target = configProbe.path ?? configHint;
+      const hint = firstVerifiedInStore(fallbackStorePath(parsed, cwd)) ?? "<snapshot-id>";
+      const explicit =
+        parsed.options.config === null ? null : resolve(cwd, parsed.options.config);
+      const init =
+        explicit === null
+          ? "nuxt-skills init --force"
+          : `touch ${shellQuote(explicit)} && nuxt-skills init --config ${shellQuote(explicit)} --force`;
       push(
         "CONFIG_INVALID",
         "error",
         EXIT_CODES.UNAVAILABLE,
         safeMessage(configError, "the configuration could not be resolved"),
-        "nuxt-skills init --force --snapshot <snapshot-id>",
+        `mv ${shellQuote(target)} ${shellQuote(`${target}.invalid`)} && ${init} --snapshot ${hint}`,
       );
     }
-  } else if (config !== null && config.configPath === null && configPin === null) {
-    push(
-      "CONFIG_MISSING",
-      "error",
-      EXIT_CODES.UNAVAILABLE,
-      "no configuration file pins a snapshot",
-      "nuxt-skills init --snapshot <snapshot-id>",
-    );
   } else if (config !== null && config.configPath === null) {
     push(
       "CONFIG_FILE_ABSENT",
@@ -579,17 +632,20 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
         // Reported by the snapshot section below.
       } else if (code === "SESSION_SYMLINK_NOT_ALLOWED") {
         const storeSymlink = isSymlink(storePath);
+        const sessionSymlink = isSymlink(sessionPath);
+        const directorySymlink = isSymlink(sessionDirProbe.path);
         const target = storeSymlink
           ? (storePath as string)
-          : isSymlink(sessionPath)
+          : sessionSymlink
             ? (sessionPath as string)
             : (sessionDirProbe.path ?? sessionPath ?? "<path>");
+        const noun = storeSymlink || directorySymlink ? "directory" : "file";
         push(
           "SESSION_SYMLINK",
           "error",
           EXIT_CODES.INTEGRITY,
           safeMessage(sessionError, "a session path is a symbolic link"),
-          `replace the symlink at ${shellQuote(target)} with a real ${storeSymlink ? "directory" : "file"}`,
+          `replace the symlink at ${shellQuote(target)} with a real ${noun}`,
         );
       } else if (code === "SESSION_SNAPSHOT_MISMATCH" || code === "SESSION_CONFIG_MISMATCH") {
         push(
@@ -663,27 +719,35 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
     unitPath,
   });
 
+  // At most one alternative is verified, and only when the pin is not healthy.
+  const other = verified ? null : firstVerifiedOther(stored, pinned);
+  const verifiedHint = verified ? pinned : other;
+  if (configMissing) {
+    push(
+      "CONFIG_MISSING",
+      "error",
+      EXIT_CODES.UNAVAILABLE,
+      "no configuration file pins a snapshot",
+      `nuxt-skills init --snapshot ${verifiedHint ?? "<snapshot-id>"}`,
+    );
+  }
   if (config !== null && pinned === null) {
     push(
       "SNAPSHOT_UNPINNED",
       "error",
       EXIT_CODES.UNAVAILABLE,
       "no snapshot is pinned by the session or the configuration",
-      "nuxt-skills init --snapshot <snapshot-id>",
+      `nuxt-skills init --snapshot ${verifiedHint ?? "<snapshot-id>"}`,
     );
   } else if (config !== null && pinned !== null && storeError === null && !installed) {
-    const other = firstVerifiedOther(stored, pinned);
     push(
       "SNAPSHOT_MISSING",
       "error",
       EXIT_CODES.UNAVAILABLE,
       `the pinned snapshot is not installed: ${pinned}`,
-      other === null
-        ? "nuxt-skills update --bundle <bundle-directory> --activate"
-        : `nuxt-skills snapshot activate ${other}`,
+      other === null ? installRemediation(configPin) : pinRemediation(configPin, other),
     );
   } else if (config !== null && pinned !== null && storeError === null && !verified) {
-    const other = firstVerifiedOther(stored, pinned);
     const code = snapshotErrorCode ?? "SNAPSHOT_INVALID";
     const where = unitPath === null ? "" : ` at ${unitPath}`;
     push(
@@ -692,10 +756,11 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
       EXIT_CODES.INTEGRITY,
       `the pinned snapshot failed verification: ${code}${where}`,
       other !== null
-        ? `nuxt-skills snapshot activate ${other}`
-        : snapshotDirectory === null
-          ? "nuxt-skills update --bundle <bundle-directory> --activate"
-          : `rm -rf ${shellQuote(snapshotDirectory)} && nuxt-skills update --bundle <bundle-directory> --activate`,
+        ? pinRemediation(configPin, other)
+        : installRemediation(
+            configPin,
+            snapshotDirectory === null ? "" : `rm -rf ${shellQuote(snapshotDirectory)} && `,
+          ),
     );
   }
 
