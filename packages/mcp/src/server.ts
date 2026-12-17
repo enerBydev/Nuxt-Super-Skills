@@ -3,19 +3,21 @@
  *
  * Contract (docs/public/API.md §5): JSON-RPC 2.0 over stdio, newline-delimited
  * framing, `initialize` version negotiation, tools and resources capabilities
- * only, empty `tools/list` and `resources/list` before M3-002/003, `ping`,
- * and a clean shutdown on EOF or SIGTERM/SIGINT.
+ * only, the six read-only tools of M3-002, an empty `resources/list` until
+ * M3-003, `ping`, and a clean shutdown on EOF or SIGTERM/SIGINT.
  *
- * The server is read-only and offline in this milestone: it declares no
- * prompt, sampling, elicitation, logging or experimental capability, opens no
- * file, opens no socket and writes nothing but protocol messages to stdout and
- * bounded diagnostics to stderr.
+ * The server is read-only and offline: it declares no prompt, sampling,
+ * elicitation, logging or experimental capability, opens no socket, writes
+ * nothing but protocol messages to stdout and bounded diagnostics to stderr,
+ * and only reads the configuration, session and pinned snapshot the tools
+ * serve. The snapshot is pinned once when the server is created.
  */
 import type { Readable, Writable } from "node:stream";
 import {
   MAX_DIAGNOSTIC_LENGTH,
   MAX_IN_FLIGHT_REQUESTS,
   MAX_MESSAGE_BYTES,
+  MAX_METHOD_LENGTH,
   MAX_PROTOCOL_VERSION_LENGTH,
   REQUEST_TIMEOUT_MS,
   SHUTDOWN_GRACE_MS,
@@ -24,6 +26,7 @@ import {
   JSON_RPC_ERROR_CODES,
   PROTOCOL_ERROR_DATA,
   classifyMessage,
+  errorResponse,
   internalError,
   invalidParams,
   invalidRequest,
@@ -41,6 +44,14 @@ import {
   type JsonValue,
   type LineFrame,
 } from "./protocol.js";
+import type { OpenSnapshotOptions } from "@nuxt-skills/core";
+import {
+  TOOL_PARAMS_ERROR_CODES,
+  ToolInputError,
+  createToolRuntime,
+  openToolSession,
+} from "./tools/context.js";
+import { MCP_TOOLS, findTool } from "./tools/index.js";
 
 /** Name reported in `initialize.serverInfo` and used as the MCP server name. */
 export const MCP_SERVER_NAME = "nuxt-skills";
@@ -74,6 +85,25 @@ export const MCP_CAPABILITIES = Object.freeze({
   resources: Object.freeze({ subscribe: false, listChanged: false }),
 } as const);
 
+/** `tools/list` payload: metadata and input schema of every registered tool. */
+const TOOL_LISTING: readonly JsonValue[] = Object.freeze(
+  MCP_TOOLS.map((tool) =>
+    Object.freeze({
+      name: tool.name,
+      title: tool.title,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      annotations: tool.annotations,
+    }),
+  ),
+);
+
+function compareStrings(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
 export interface InitializeResult {
   readonly protocolVersion: string;
   readonly capabilities: typeof MCP_CAPABILITIES;
@@ -101,6 +131,13 @@ export interface McpServerOptions {
   readonly requestTimeoutMs?: number;
   /** Overrides `MAX_IN_FLIGHT_REQUESTS` (tests and embedders only). */
   readonly maxInFlightRequests?: number;
+  /**
+   * Where the tools pin their snapshot. Resolved once when the server is
+   * created; a failure is captured and reported by every tool call instead of
+   * being retried. Tests and embedders pass `cwd`/`overrides`; the CLI passes
+   * the parsed global flags.
+   */
+  readonly snapshot?: OpenSnapshotOptions;
   /** Additional handlers, used by embedders and tests; built-ins stay available. */
   readonly handlers?: Readonly<Record<string, McpHandler>>;
   /** Receives bounded diagnostics (never protocol output). */
@@ -144,6 +181,19 @@ class ProtocolVersionFailure extends Error {
     super("unsupported protocol version");
     this.name = "ProtocolVersionFailure";
     this.requested = requested;
+  }
+}
+
+class ToolParamsFailure extends Error {
+  readonly code: string;
+  readonly field: string | null;
+  readonly tool: string | null;
+  constructor(code: string, detail: string, field: string | null, tool: string | null) {
+    super(detail);
+    this.name = "ToolParamsFailure";
+    this.code = code;
+    this.field = field;
+    this.tool = tool;
   }
 }
 
@@ -253,6 +303,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
   const requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const maxInFlight = options.maxInFlightRequests ?? MAX_IN_FLIGHT_REQUESTS;
   const diagnostic = options.onDiagnostic ?? (() => {});
+  const toolRuntime = createToolRuntime(openToolSession(options.snapshot ?? {}));
   const handlers = new Map<string, McpHandler>([
     ["initialize", (params) => initializeResult(params, serverVersion)],
     ["ping", (params) => {
@@ -261,7 +312,70 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     }],
     ["tools/list", (params) => {
       objectParamsOnly(params);
-      return { tools: [] };
+      return { tools: TOOL_LISTING };
+    }],
+    ["tools/call", (params) => {
+      if (!isJsonObject(params)) {
+        throw new ToolParamsFailure(
+          TOOL_PARAMS_ERROR_CODES.TOOL_ARGUMENT_INVALID,
+          "params must be an object",
+          "params",
+          null,
+        );
+      }
+      for (const key of Object.keys(params).sort(compareStrings)) {
+        if (key !== "name" && key !== "arguments" && key !== "_meta") {
+          throw new ToolParamsFailure(
+            TOOL_PARAMS_ERROR_CODES.TOOL_ARGUMENT_INVALID,
+            `unknown field ${JSON.stringify(key)}`,
+            key,
+            null,
+          );
+        }
+      }
+      if (params["_meta"] !== undefined && !isJsonObject(params["_meta"])) {
+        throw new ToolParamsFailure(
+          TOOL_PARAMS_ERROR_CODES.TOOL_ARGUMENT_INVALID,
+          "_meta must be an object",
+          "_meta",
+          null,
+        );
+      }
+      const name = params["name"];
+      if (typeof name !== "string" || name.length === 0 || name.length > MAX_METHOD_LENGTH) {
+        throw new ToolParamsFailure(
+          TOOL_PARAMS_ERROR_CODES.TOOL_ARGUMENT_INVALID,
+          `name must be a string of 1-${MAX_METHOD_LENGTH} characters`,
+          "name",
+          null,
+        );
+      }
+      const tool = findTool(name);
+      if (tool === undefined) {
+        throw new ToolParamsFailure(
+          TOOL_PARAMS_ERROR_CODES.TOOL_NOT_FOUND,
+          `unknown tool: ${JSON.stringify(name)}`,
+          "name",
+          name,
+        );
+      }
+      const rawArguments = params["arguments"];
+      if (rawArguments !== undefined && !isJsonObject(rawArguments)) {
+        throw new ToolParamsFailure(
+          TOOL_PARAMS_ERROR_CODES.TOOL_ARGUMENT_INVALID,
+          "arguments must be an object",
+          "arguments",
+          name,
+        );
+      }
+      try {
+        return tool.call(rawArguments ?? {}, toolRuntime) as unknown as JsonValue;
+      } catch (error) {
+        if (error instanceof ToolInputError) {
+          throw new ToolParamsFailure(error.code, error.detail, error.field, name);
+        }
+        throw error;
+      }
     }],
     ["resources/list", (params) => {
       objectParamsOnly(params);
@@ -323,6 +437,20 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
             requested: error.requested,
             supported: [...SUPPORTED_PROTOCOL_VERSIONS],
           },
+        );
+      }
+      if (error instanceof ToolParamsFailure) {
+        const data: Record<string, JsonValue> = {
+          code: error.code,
+          detail: error.message,
+        };
+        if (error.tool !== null) data["tool"] = error.tool;
+        if (error.field !== null) data["field"] = error.field;
+        return errorResponse(
+          request.id,
+          JSON_RPC_ERROR_CODES.INVALID_PARAMS,
+          "Invalid params",
+          data,
         );
       }
       if (error instanceof InvalidParamsFailure) {

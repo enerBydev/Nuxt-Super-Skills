@@ -78,6 +78,44 @@ export {
   type McpServerOptions,
 } from "./server.js";
 
+export {
+  MCP_TOOL_NAMES,
+  MCP_TOOLS,
+  findTool,
+} from "./tools/index.js";
+
+export {
+  READ_ONLY_ANNOTATIONS,
+  SEARCH_MIN_TOKENS,
+  TOOL_ERROR_CODES,
+  TOOL_LIMITS,
+  TOOL_PARAMS_ERROR_CODES,
+  ToolInputError,
+  createToolRuntime,
+  guardTool,
+  openToolSession,
+  toolFailure,
+  toolSuccess,
+  type McpToolDefinition,
+  type ToolArguments,
+  type ToolCallResult,
+  type ToolFailure,
+  type ToolParamsErrorCode,
+  type ToolRuntime,
+  type ToolSession,
+  type ToolSessionFailure,
+  type ToolSessionSuccess,
+  type ToolTextContent,
+} from "./tools/context.js";
+
+export { searchDocsTool, SEARCH_DOCS_FIELDS, SEARCH_SOURCE_PRIORITY } from "./tools/search-docs.js";
+export type { PackedSearchChunk, SearchPack } from "./tools/search-docs.js";
+export { getDocTool, GET_DOC_FIELDS } from "./tools/get-doc.js";
+export { listSkillsTool } from "./tools/list-skills.js";
+export { listSourcesTool } from "./tools/list-sources.js";
+export { getSourceTool, GET_SOURCE_FIELDS, SOURCE_ID_PATTERN } from "./tools/get-source.js";
+export { snapshotInfoTool } from "./tools/snapshot-info.js";
+
 function isEntryPoint(): boolean {
   const invoked = process.argv[1];
   if (invoked === undefined) return false;

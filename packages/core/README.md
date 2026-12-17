@@ -16,7 +16,10 @@ The package owns the strict, deterministic mechanisms behind the product:
 - the tokenizer, inverted index, query parser, BM25 ranking and token-budget
   packing;
 - provenance resolution, stable source citations and licence-fail-closed
-  content formatting.
+  content formatting;
+- the session-pinned snapshot context shared by the CLI and the MCP server
+  (`openSnapshotContext`, `readDocumentText`, `loadSnapshotRegistry`,
+  `parseSnapshotDocumentId`).
 
 ## Install and use
 

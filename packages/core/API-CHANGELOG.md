@@ -14,6 +14,12 @@ Every version in this file must also exist in the `history` array of
 in that version's section. The contract test (`test/public-api.test.mjs`)
 enforces both rules.
 
+## 1.1.0
+
+- Added the `snapshot-context` group: the session-pinned snapshot plumbing
+  shared by the CLI and the MCP server, plus document/chunk ID parsing. New
+  exports: `OpenSnapshotOptions`, `ParsedSnapshotDocumentId`, `PinnedSnapshot`, `SNAPSHOT_CONTEXT_ERROR_CODES`, `SNAPSHOT_DOCUMENT_ID_MAX_LENGTH`, `SnapshotContext`, `SnapshotContextError`, `SnapshotContextErrorCode`, `SnapshotContextErrorContext`, `SnapshotContextErrorDetailValue`, `SnapshotContextErrorDetails`, `SnapshotDocument`, `SnapshotDocumentKind`, `documentIdOf`, `isSnapshotContextError`, `loadSnapshotRegistry`, `openPinnedSnapshot`, `openSnapshotContext`, `parseSnapshotDocumentId`, `readDocumentText`, `readUnitText`.
+
 ## 1.0.0
 
 - Initial frozen surface: 332 exports across the schema, content, registry,

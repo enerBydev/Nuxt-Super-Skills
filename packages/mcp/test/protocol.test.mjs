@@ -222,7 +222,14 @@ test("initialize negotiates each supported version and declares only tools and r
         client.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
         const tools = await client.nextJson();
         assertJsonRpc(tools);
-        assert.deepEqual(tools.result, { tools: [] });
+        assert.deepEqual(
+          tools.result.tools.map((tool) => tool.name),
+          ["search_docs", "get_doc", "list_skills", "list_sources", "get_source", "snapshot_info"],
+        );
+        for (const tool of tools.result.tools) {
+          assert.equal(typeof tool.description, "string");
+          assert.equal(tool.inputSchema.type, "object");
+        }
 
         client.send({ jsonrpc: "2.0", id: 3, method: "resources/list" });
         const resources = await client.nextJson();
@@ -411,7 +418,7 @@ test("a message deeper than the nesting limit is rejected with REQUEST_TOO_DEEP"
 
 test("an unknown method is METHOD_NOT_FOUND with the id echoed", async () => {
   await withServer(async (client) => {
-    const methods = ["tools/call", "resources/read", "prompts/list", "sampling/createMessage", "elicitation/create", "constructor"];
+    const methods = ["resources/read", "prompts/list", "sampling/createMessage", "elicitation/create", "constructor"];
     for (const method of methods) {
       client.send({ jsonrpc: "2.0", id: method, method });
       const response = await client.nextJson();

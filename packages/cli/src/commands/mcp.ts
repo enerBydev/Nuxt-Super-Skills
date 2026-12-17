@@ -11,6 +11,7 @@ import type { Readable, Writable } from "node:stream";
 import { runMcpServer } from "@nuxt-skills/mcp";
 import type { ParsedArgs } from "../args.js";
 import { UsageError } from "../exit-codes.js";
+import { configOverridesFor } from "./snapshot-context.js";
 
 export interface McpCommandIo {
   readonly stdin: Readable;
@@ -42,5 +43,9 @@ export async function runMcpCommand(
   }
   // --read-only is the only mode and the default; the flag is accepted so a
   // future mode cannot silently change behavior, and has no effect today.
-  return runMcpServer(io);
+  // The server pins the session snapshot once at startup; --snapshot is an
+  // override that must agree with the pin (loadSession refuses a mismatch).
+  return runMcpServer(io, {
+    snapshot: { overrides: configOverridesFor(parsed), cwd: process.cwd() },
+  });
 }

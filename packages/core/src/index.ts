@@ -548,3 +548,33 @@ export type {
   ProvenancePin,
   SourceProvenance,
 } from "./provenance.js";
+
+// ---------------------------------------------------------------------------
+// Session-pinned snapshot context shared by the CLI and the MCP server.
+// ---------------------------------------------------------------------------
+// @public-api-group snapshot-context
+export {
+  SNAPSHOT_CONTEXT_ERROR_CODES,
+  SNAPSHOT_DOCUMENT_ID_MAX_LENGTH,
+  SnapshotContextError,
+  documentIdOf,
+  isSnapshotContextError,
+  loadSnapshotRegistry,
+  openPinnedSnapshot,
+  openSnapshotContext,
+  parseSnapshotDocumentId,
+  readDocumentText,
+  readUnitText,
+} from "./snapshot-context.js";
+export type {
+  OpenSnapshotOptions,
+  ParsedSnapshotDocumentId,
+  PinnedSnapshot,
+  SnapshotContext,
+  SnapshotContextErrorCode,
+  SnapshotContextErrorContext,
+  SnapshotContextErrorDetailValue,
+  SnapshotContextErrorDetails,
+  SnapshotDocument,
+  SnapshotDocumentKind,
+} from "./snapshot-context.js";
