@@ -12,9 +12,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "npm run build -w @nuxt-skills/core && npm run build -w @nuxt-skills/cli",
+    "build": "npm run build -w @nuxt-skills/core && npm run build -w @nuxt-skills/mcp && npm run build -w @nuxt-skills/cli",
     "test": "npm run build && node --test",
-    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/cli --noEmit",
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/mcp --noEmit && tsc -p packages/cli --noEmit",
     "lint": "eslint .",
     "docs:audit": "node scripts/audit-docs.mjs",
     "docs:audit:public": "node scripts/audit-docs.mjs --scope public",

@@ -22,6 +22,25 @@ import { validateEnvelope } from "../dist/index.js";
 
 const USAGE = /Usage: nuxt-skills \[global options\] <command> \[command options\]/;
 
+test("mcp validates its invocation before starting the server and never writes an envelope to stdout", () => {
+  const json = runBinary(["mcp", "--json"]);
+  assert.equal(json.status, 2);
+  assert.equal(json.stdout, "");
+  assert.match(json.stderr, /USAGE_OPTION_NOT_ALLOWED/);
+
+  const extra = runBinary(["mcp", "extra"]);
+  assert.equal(extra.status, 2);
+  assert.equal(extra.stdout, "");
+  assert.match(extra.stderr, /USAGE_UNEXPECTED_ARGUMENT/);
+});
+
+test("mcp keeps stdout protocol-clean when a later argument fails to parse", () => {
+  const result = runBinary(["--json", "mcp", "--bogus"]);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /USAGE_UNKNOWN_OPTION/);
+});
+
 test("an unknown command exits 2 and prints usage to stderr", () => {
   const result = runBinary(["frobnicate"]);
   assert.equal(result.status, 2);

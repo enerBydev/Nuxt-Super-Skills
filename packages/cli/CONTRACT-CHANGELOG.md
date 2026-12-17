@@ -57,6 +57,15 @@ either executed or documented as unreachable.
 
 ## History
 
+### 1.2.0 - 2026-12-17
+
+- `help.data.commands` gains the `mcp` value: `nuxt-skills mcp` is now a
+  registered command (API §4.11). It is a new enum value a consumer can
+  ignore, so this is a minor change.
+- No other field, type, order, exit code or error code changed. `mcp` has no
+  success envelope: while the server runs, stdout carries JSON-RPC messages
+  (§5), and `--json` is rejected with exit 2.
+
 ### 1.1.0 - 2026-12-17
 
 - `error.message` encodes the documented printable single-line rule directly

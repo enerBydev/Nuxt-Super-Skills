@@ -29,9 +29,12 @@ optionally activating it), `verify` (check the pinned snapshot or every
 installed one) and `doctor` (read-only environment diagnosis with exact
 remediation commands), all with human and `--json` output. The CLI output
 contract (envelope, per-command data shapes, field order and error classes)
-is frozen and tested against checked-in JSON Schema documents. The remaining
-commands and the MCP server that will serve the content are not implemented
-yet.
+is frozen and tested against checked-in JSON Schema documents. M3-001 adds
+the read-only MCP server skeleton (`@nuxt-skills/mcp`, started by
+`nuxt-skills mcp`): JSON-RPC 2.0 over stdio with newline-delimited framing,
+bounded parsing, MCP version negotiation and tools/resources capabilities
+with empty lists until M3-002/003. The remaining CLI commands and the MCP
+tools and resources are not implemented yet.
 
 | Capability | State |
 | --- | --- |
@@ -55,7 +58,7 @@ yet.
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
 | `nuxt-skills` CLI | Skeleton and nine commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`); remaining commands planned (M2) |
 | `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
-| Read-only MCP server | Planned (M3) |
+| Read-only MCP server | Skeleton available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list`/`resources/list` over stdio); tools and resources planned (M3-002/003) |
 | Host adapters | Planned (M3) |
 | Distribution and `v0.1.0` release | Planned (M4) |
 
@@ -93,11 +96,15 @@ The full design is in the public documentation:
 │   │   ├── test/        node:test suite against the built package
 │   │   ├── test-support/ shared pipeline and golden-review helpers
 │   │   └── dist/        generated build output (never committed)
-│   └── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init/list/get/search/source/snapshot/update/verify/doctor
+│   ├── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init/list/get/search/source/snapshot/update/verify/doctor/mcp
+│   │   ├── src/         canonical TypeScript source
+│   │   ├── contracts/   frozen output contract: v1 JSON Schema, error table and inventory
+│   │   ├── test/        subprocess and contract tests against the built binary
+│   │   ├── test-support/ shared subprocess and contract-schema helpers
+│   │   └── dist/        generated build output (never committed)
+│   └── mcp/             @nuxt-skills/mcp: read-only MCP stdio server, JSON-RPC framing, limits and version negotiation
 │       ├── src/         canonical TypeScript source
-│       ├── contracts/   frozen output contract: v1 JSON Schema, error table and inventory
-│       ├── test/        subprocess and contract tests against the built binary
-│       ├── test-support/ shared subprocess and contract-schema helpers
+│       ├── test/        real subprocess protocol tests
 │       └── dist/        generated build output (never committed)
 ├── docs/
 │   ├── README.md        submodule setup, access and ownership
@@ -170,6 +177,7 @@ every locked hash.
 - File manifest: [FILE-MANIFEST.md](FILE-MANIFEST.md)
 - Core package: [packages/core/README.md](packages/core/README.md)
 - CLI package: [packages/cli/README.md](packages/cli/README.md)
+- MCP package: [packages/mcp/README.md](packages/mcp/README.md)
 - Core public API changelog and change process: [packages/core/API-CHANGELOG.md](packages/core/API-CHANGELOG.md)
 - CLI contract changelog and change process: [packages/cli/CONTRACT-CHANGELOG.md](packages/cli/CONTRACT-CHANGELOG.md)
 - Development rules for agents: [AGENTS.md](AGENTS.md)

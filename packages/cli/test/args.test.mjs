@@ -29,6 +29,7 @@ test("an empty argv yields defaults", () => {
     version: false,
     force: false,
     all: false,
+    readOnly: false,
     bundle: null,
     activate: false,
     kind: null,
@@ -77,6 +78,15 @@ test("the init --force flag is command-scoped", () => {
       usageCode("USAGE_OPTION_NOT_ALLOWED"),
       argv.join(" "),
     );
+  }
+});
+
+test("the mcp --read-only flag is command-scoped", () => {
+  assert.equal(parseArgs(["mcp", "--read-only"]).options.readOnly, true);
+  assert.equal(parseArgs(["--read-only", "mcp"]).options.readOnly, true);
+  assert.equal(parseArgs(["mcp"]).options.readOnly, false);
+  for (const argv of [["--read-only"], ["search", "--read-only"], ["--read-only", "--help"]]) {
+    assert.throws(() => parseArgs(argv), usageCode("USAGE_OPTION_NOT_ALLOWED"), argv.join(" "));
   }
 });
 

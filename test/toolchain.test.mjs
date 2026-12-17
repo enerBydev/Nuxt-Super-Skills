@@ -16,6 +16,7 @@ const readJson = (file) => JSON.parse(read(file));
 const packageJson = readJson("package.json");
 const corePackageJson = readJson("packages/core/package.json");
 const cliPackageJson = readJson("packages/cli/package.json");
+const mcpPackageJson = readJson("packages/mcp/package.json");
 const lockfile = readJson("package-lock.json");
 const baseTsconfig = readJson("tsconfig.base.json");
 
@@ -155,14 +156,24 @@ test("the cli workspace test script builds and runs bare node --test", () => {
   assert.deepEqual(workspaceTestScriptViolations(cliPackageJson.scripts?.test, "cli"), []);
 });
 
+test("the mcp workspace test script builds and runs bare node --test", () => {
+  assert.deepEqual(workspaceTestScriptViolations(mcpPackageJson.scripts?.test, "mcp"), []);
+});
+
 test("the workspace test policy rejects the old directory argument", () => {
   const violations = workspaceTestScriptViolations("node --test test/", "core");
   assert.ok(violations.some((violation) => /directory argument/.test(violation)), violations.join("; "));
 });
 
-test("the cli package depends only on the workspace core and ships the nuxt-skills bin", () => {
-  assert.deepEqual(productionDependencyViolations(cliPackageJson, new Set(["@nuxt-skills/core"])), []);
-  assert.deepEqual(cliPackageJson.dependencies, { "@nuxt-skills/core": corePackageJson.version });
+test("the cli package depends only on the workspace core and MCP packages and ships the nuxt-skills bin", () => {
+  assert.deepEqual(
+    productionDependencyViolations(cliPackageJson, new Set(["@nuxt-skills/core", "@nuxt-skills/mcp"])),
+    [],
+  );
+  assert.deepEqual(cliPackageJson.dependencies, {
+    "@nuxt-skills/core": corePackageJson.version,
+    "@nuxt-skills/mcp": mcpPackageJson.version,
+  });
   assert.notEqual(cliPackageJson.private, true, "the CLI package must be publishable");
   assert.equal(cliPackageJson.type, "module");
   assert.equal(cliPackageJson.engines?.node, ">=22");
@@ -170,6 +181,14 @@ test("the cli package depends only on the workspace core and ships the nuxt-skil
   for (const [name, version] of Object.entries(cliPackageJson.devDependencies ?? {})) {
     assert.match(version, /^\d+\.\d+\.\d+$/, name);
   }
+});
+
+test("the mcp package has no external runtime dependency and ships built output", () => {
+  assert.deepEqual(productionDependencyViolations(mcpPackageJson, new Set(["@nuxt-skills/core"])), []);
+  assert.equal(mcpPackageJson.engines?.node, ">=22");
+  assert.equal(mcpPackageJson.type, "module");
+  assert.match(mcpPackageJson.exports?.["."]?.import ?? "", /^\.\/dist\//);
+  assert.ok(mcpPackageJson.files?.includes("dist"));
 });
 
 test("the shared TypeScript config is strict", () => {

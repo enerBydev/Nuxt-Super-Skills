@@ -4,8 +4,9 @@ The `nuxt-skills` command line interface for Nuxt Super Skills. It parses
 arguments, renders the versioned JSON envelope or human output, maps errors to
 the frozen exit codes and runs the commands over `@nuxt-skills/core`.
 
-Node.js 22 or newer, ESM only. The only runtime dependency is the matching
-`@nuxt-skills/core` version; there are no external production dependencies.
+Node.js 22 or newer, ESM only. The runtime dependencies are the matching
+`@nuxt-skills/core` and `@nuxt-skills/mcp` versions; there are no external
+production dependencies.
 
 ## Status
 
@@ -17,23 +18,25 @@ release; until then the tarball is built from the repository.
 ## Install
 
 ```bash
-# From the repository: build both workspace packages and pack their tarballs
+# From the repository: build the workspace and pack the three tarballs
 npm ci
 npm run build
 mkdir -p dist-pack
 npm pack -w @nuxt-skills/core --pack-destination ./dist-pack
+npm pack -w @nuxt-skills/mcp --pack-destination ./dist-pack
 npm pack -w @nuxt-skills/cli --pack-destination ./dist-pack
 
-# Install the two tarballs together into a prefix (a registry release
-# resolves @nuxt-skills/core automatically)
+# Install the tarballs together into a prefix (a registry release
+# resolves the workspace dependencies automatically)
 npm install --prefix /tmp/nuxt-skills ./dist-pack/*.tgz
 /tmp/nuxt-skills/node_modules/.bin/nuxt-skills --version
 ```
 
-The CLI declares `@nuxt-skills/core` as its only runtime dependency. The
-tarball is not bundled with core: core is a separately versioned release
-artifact, so a registry install resolves the matching version and the local
-smoke test installs both tarballs in one `npm install`.
+The CLI declares `@nuxt-skills/core` and `@nuxt-skills/mcp` as its runtime
+dependencies. The tarball is not bundled with them: both are separately
+versioned release artifacts, so a registry install resolves the matching
+versions and the local smoke test installs the three tarballs in one
+`npm install`.
 
 ## Use
 
@@ -44,6 +47,7 @@ nuxt-skills init
 nuxt-skills list --kind skill
 nuxt-skills search "routing"
 nuxt-skills --json doctor
+nuxt-skills mcp            # read-only MCP server over stdio
 ```
 
 Every command accepts `--json` and emits the frozen envelope schema

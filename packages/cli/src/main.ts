@@ -20,6 +20,7 @@ import { runInitCommand } from "./commands/init.js";
 import { runListCommand } from "./commands/list.js";
 import { runSearchCommand } from "./commands/search.js";
 import { runDoctorCommand } from "./commands/doctor.js";
+import { runMcpCommand } from "./commands/mcp.js";
 import { runSnapshotCommand } from "./commands/snapshot.js";
 import { runSourceCommand } from "./commands/source.js";
 import { runUpdateCommand } from "./commands/update.js";
@@ -118,10 +119,11 @@ type Outcome =
  * Run one invocation and return its exit code without terminating the
  * process, so the CLI is usable programmatically and from tests.
  */
-export function runCli(argv: readonly string[], io: CliIO = processIO): number {
+export async function runCli(argv: readonly string[], io: CliIO = processIO): Promise<number> {
   const wantsJson = detectJsonIntent(argv);
   let command = CLI_NAME;
   let quiet = false;
+  let mcpMode = false;
   let outcome: Outcome;
 
   try {
@@ -206,6 +208,9 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
         human: result.human,
         exitCode: result.exitCode,
       };
+    } else if (parsed.command === "mcp") {
+      mcpMode = true;
+      return await runMcpCommand(parsed);
     } else if (parsed.command === "snapshot") {
       const result = runSnapshotCommand(parsed, { toolVersion: CLI_VERSION });
       outcome = {
@@ -221,6 +226,9 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
   } catch (error) {
     if (error instanceof ArgsError) {
       command = commandLabel(error.command);
+      // The command token was already seen: keep stdout protocol-clean even
+      // when a later argument fails to parse.
+      if (error.command === "mcp") mcpMode = true;
     }
     outcome = { kind: "error", error };
   }
@@ -245,6 +253,12 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
   }
 
   const exitCode = exitCodeFor(outcome.error);
+  // mcp owns stdout for the protocol: even a usage error is rendered to
+  // stderr so a host never receives a CLI envelope instead of JSON-RPC.
+  if (mcpMode) {
+    io.stderr(renderHumanError(outcome.error));
+    return exitCode;
+  }
   if (wantsJson) {
     io.stdout(renderJson(errorEnvelope(command, outcome.error)));
   } else {
@@ -265,6 +279,6 @@ function isEntryPoint(): boolean {
 
 if (isEntryPoint()) {
   installStreamGuards();
-  const exitCode = runCli(process.argv.slice(2));
+  const exitCode = await runCli(process.argv.slice(2));
   process.exitCode = streamFailure ? EXIT_CODES.INTERNAL : exitCode;
 }
