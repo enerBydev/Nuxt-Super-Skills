@@ -39,7 +39,7 @@ import {
 } from "@nuxt-skills/core";
 import type { SnapshotContext, SnapshotDocument } from "@nuxt-skills/core";
 import { MAX_RESOURCE_URI_LENGTH } from "../limits.js";
-import type { JsonValue } from "../protocol.js";
+import { truncateText, type JsonValue } from "../protocol.js";
 import type { ToolRuntime } from "../tools/context.js";
 import { SOURCE_ID_PATTERN } from "../tools/get-source.js";
 
@@ -100,9 +100,10 @@ export interface ParsedResourceUri {
 export const MAX_ECHOED_URI_LENGTH = 256;
 
 function boundUri(uri: string): string {
-  return uri.length <= MAX_ECHOED_URI_LENGTH
-    ? uri
-    : `${uri.slice(0, MAX_ECHOED_URI_LENGTH - 1)}…`;
+  if (uri.length <= MAX_ECHOED_URI_LENGTH) return uri;
+  // Same code-point-safe truncation as every other bounded echo: the URI is a
+  // request-controlled string and may hold a surrogate pair at the cut.
+  return `${truncateText(uri, MAX_ECHOED_URI_LENGTH - 1)}…`;
 }
 
 /* ------------------------------------------------------------------ */

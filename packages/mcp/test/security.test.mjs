@@ -1104,6 +1104,106 @@ test("a truncated diagnostic never ends in a lone surrogate", () => {
   assert.equal(hasUnsafeControl(controls), false);
 });
 
+/** Length of the longest string anywhere in a JSON value. */
+function longestString(value) {
+  if (typeof value === "string") return value.length;
+  if (Array.isArray(value)) {
+    return value.reduce((longest, item) => Math.max(longest, longestString(item)), 0);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.values(value).reduce(
+      (longest, item) => Math.max(longest, longestString(item)),
+      0,
+    );
+  }
+  return 0;
+}
+
+test("an unknown member inside tool arguments is echoed bounded, never verbatim", async () => {
+  const sandboxed = box();
+  pin(sandboxed);
+  await withServer(sandboxed, async (client) => {
+    const key = "k".repeat(1_000_000);
+    const cases = [
+      { id: "arguments-echo-info", name: "snapshot_info", args: { [key]: 1 } },
+      { id: "arguments-echo-doc", name: "get_doc", args: { id: "skills/SKILL.md", [key]: 1 } },
+    ];
+    for (const entry of cases) {
+      client.send(toolCall(entry.id, entry.name, entry.args));
+      const response = await client.nextJson(20_000);
+      assert.equal(response.id, entry.id);
+      assert.equal(response.error.code, JSON_RPC_ERROR_CODES.INVALID_PARAMS);
+      assert.equal(response.error.data.code, TOOL_PARAMS_ERROR_CODES.TOOL_ARGUMENT_INVALID);
+      assert.equal(response.error.data.tool, entry.name);
+      assert.equal(response.error.data.field.length, MAX_ECHOED_NAME_LENGTH);
+      assert.ok(response.error.data.field.endsWith("\u2026"));
+      assert.ok(JSON.stringify(response).length < 4096);
+      assert.equal(JSON.stringify(response).includes(key), false);
+      assertHygienic(response, sandboxed, entry.id);
+    }
+  });
+});
+
+test("a bounded resource URI never ends in a lone surrogate", async () => {
+  const sandboxed = box();
+  pin(sandboxed);
+  await withServer(sandboxed, async (client) => {
+    const prefix = SCHEME + "skills/";
+    // The high surrogate sits exactly on the last kept UTF-16 unit.
+    const uri =
+      prefix +
+      "a".repeat(MAX_ECHOED_URI_LENGTH - 2 - prefix.length) +
+      "\u{1F600}" +
+      "b".repeat(64);
+    const response = await client.request(resourceRead("uri-surrogate", uri));
+    assert.equal(response.error.data.code, RESOURCE_ERROR_CODES.RESOURCE_URI_INVALID);
+    assert.ok(response.error.data.uri.length <= MAX_ECHOED_URI_LENGTH);
+    assert.ok(response.error.data.uri.endsWith("\u2026"));
+    assert.equal(loneSurrogate(response.error.data.uri), false);
+    assert.equal(loneSurrogate(response.error.message), false);
+    assert.equal(JSON.stringify(response).includes(uri), false);
+  });
+});
+
+test("every request-controlled string echoed in an error is bounded", async () => {
+  const sandboxed = box();
+  pin(sandboxed);
+  await withServer(sandboxed, async (client) => {
+    const cases = [
+      // Unknown member of a tool's arguments (the field echo).
+      '{"jsonrpc":"2.0","id":"echo-a1","method":"tools/call","params":{"name":"snapshot_info","arguments":{"' +
+        "k".repeat(1_000_000) +
+        '":1}}}',
+      // Document id at its 529-character grammar bound, inside a detail.
+      JSON.stringify(toolCall("echo-a2", "get_doc", { id: "a".repeat(529) })),
+      // Resource URI over the 256-unit echo bound.
+      JSON.stringify(resourceRead("echo-a3", SCHEME + "skills/" + "\u{1F600}".repeat(200))),
+      // Method name at its 128-character bound.
+      JSON.stringify({ jsonrpc: "2.0", id: "echo-a4", method: "m".repeat(128) }),
+      // Tool name at its 128-character bound.
+      JSON.stringify(toolCall("echo-a5", "t".repeat(128))),
+      // Protocol version at its 32-character bound.
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: "echo-a6",
+        method: "initialize",
+        params: { protocolVersion: "v".repeat(32) },
+      }),
+      // Request id at its 128-unit bound.
+      JSON.stringify({ jsonrpc: "2.0", id: "i".repeat(128), method: "unknown/method" }),
+    ];
+    for (const line of cases) {
+      client.sendRaw(line);
+      const response = await client.nextJson(20_000);
+      assert.ok(response.error, "expected an error for " + line.slice(0, 60));
+      const serialized = JSON.stringify(response);
+      // The longest documented echo is the 529-unit document id in a detail.
+      assert.ok(longestString(response) <= 1100, "longest string " + longestString(response));
+      assert.ok(serialized.length < 8192, "response is " + serialized.length + " bytes");
+      assertHygienic(response, sandboxed, String(response.id));
+    }
+  });
+});
 /* ------------------------------------------------------------------ */
 /* 8. Static audit                                                    */
 /* ------------------------------------------------------------------ */

@@ -51,9 +51,10 @@ M3-005 hardens the protocol against adversarial input and bounds its
 echoes. The byte bound is checked first, then the nesting depth is scanned on
 the raw line so an over-deep line is rejected before `JSON.parse` allocates
 anything (the parsed value is measured again as defense in depth). A
-request-controlled unknown member name is echoed back in an error at most
-128 code units (`…` marks truncation) instead of verbatim, and a truncated
-stderr diagnostic never splits a surrogate pair. `test/security.test.mjs` is
+request-controlled unknown member name - of the request or of a tool's
+`arguments` - is echoed back in an error at most 128 code units (`…` marks
+truncation) instead of verbatim, and a bounded resource URI or stderr
+diagnostic never splits a surrogate pair. `test/security.test.mjs` is
 the adversarial suite: oversized request lines, nesting depth, query, resource
 URI, tool output and resource bytes each return their documented error and the
 stream resynchronizes; a timed-out handler is aborted with no late response

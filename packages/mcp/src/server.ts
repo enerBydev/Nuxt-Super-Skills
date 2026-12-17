@@ -478,7 +478,9 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
           detail: error.message,
         };
         if (error.tool !== null) data["tool"] = error.tool;
-        if (error.field !== null) data["field"] = error.field;
+        // The field can be a request-controlled member name (of params or of a
+        // tool's arguments): echo it bounded, never verbatim.
+        if (error.field !== null) data["field"] = boundEchoName(error.field);
         return errorResponse(
           request.id,
           JSON_RPC_ERROR_CODES.INVALID_PARAMS,
