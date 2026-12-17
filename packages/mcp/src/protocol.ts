@@ -194,6 +194,38 @@ export function serializeMessage(message: JsonRpcResponse): string {
 }
 
 /* ------------------------------------------------------------------ */
+/* Bounded echoes                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Longest prefix of `text` with at most `max` UTF-16 code units that never
+ * ends in the middle of a surrogate pair: a truncated echo must stay valid
+ * text. Returns `text` unchanged when it already fits.
+ */
+export function truncateText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  if (max <= 0) return "";
+  const last = text.charCodeAt(max - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? max - 1 : max;
+  return text.slice(0, end);
+}
+
+/**
+ * Maximum length of a request-derived name echoed back in an error response.
+ * Ids and method names already have grammar bounds; an unknown object member
+ * has none (its key may be as long as the whole request line), so it is
+ * bounded here instead of being echoed verbatim. This is an echo bound, not a
+ * protocol limit: it changes no accepted input.
+ */
+export const MAX_ECHOED_NAME_LENGTH = 128;
+
+/** Bound one request-derived name for an error, marking truncation with "…". */
+export function boundEchoName(text: string): string {
+  if (text.length <= MAX_ECHOED_NAME_LENGTH) return text;
+  return `${truncateText(text, MAX_ECHOED_NAME_LENGTH - 1)}…`;
+}
+
+/* ------------------------------------------------------------------ */
 /* Depth measurement                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -219,6 +251,56 @@ export function jsonDepth(value: unknown): number {
   return maximum;
 }
 
+function isJsonWhitespace(character: string | undefined): boolean {
+  return character === " " || character === "\t" || character === "\n" || character === "\r";
+}
+
+/**
+ * True when a JSON text can only be deeper than `maxDepth`, decided without
+ * parsing: string contents and escapes are skipped, so a bracket inside a
+ * string never counts. For valid JSON it agrees exactly with
+ * `jsonDepth(JSON.parse(text)) > maxDepth`: a container entered at `maxDepth`
+ * is accepted only when it is empty, because any child is one level deeper.
+ * Malformed text is left to `JSON.parse`; this scan never throws.
+ */
+function exceedsJsonDepth(text: string, maxDepth: number): boolean {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === '"') inString = false;
+      continue;
+    }
+    if (character === '"') {
+      inString = true;
+      continue;
+    }
+    if (character === "[" || character === "{") {
+      depth += 1;
+      if (depth > maxDepth) return true;
+      if (depth === maxDepth) {
+        let next = index + 1;
+        while (isJsonWhitespace(text[next])) next += 1;
+        if (text[next] !== (character === "[" ? "]" : "}")) return true;
+      }
+      continue;
+    }
+    if ((character === "]" || character === "}") && depth > 0) depth -= 1;
+  }
+  return false;
+}
+
+function tooDeep(): JsonRpcErrorResponse {
+  return invalidRequest(null, {
+    code: PROTOCOL_ERROR_DATA.REQUEST_TOO_DEEP,
+    limit: MAX_NESTING_DEPTH,
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Line parsing                                                        */
 /* ------------------------------------------------------------------ */
@@ -229,8 +311,10 @@ export type ParsedLine =
 
 /**
  * Parse one line into a JSON value under the documented size and depth
- * limits. A failure always produces the stable error response, never an
- * exception.
+ * limits. The byte bound is checked first, then the depth bound is scanned on
+ * the text so an over-deep line is rejected before `JSON.parse` allocates
+ * anything; the parsed value is measured again as defense in depth. A failure
+ * always produces the stable error response, never an exception.
  */
 export function parseMessageLine(line: string): ParsedLine {
   if (Buffer.byteLength(line, "utf8") > MAX_MESSAGE_BYTES) {
@@ -242,6 +326,9 @@ export function parseMessageLine(line: string): ParsedLine {
       }),
     };
   }
+  if (exceedsJsonDepth(line, MAX_NESTING_DEPTH)) {
+    return { ok: false, response: tooDeep() };
+  }
   let value: unknown;
   try {
     value = JSON.parse(line);
@@ -249,13 +336,7 @@ export function parseMessageLine(line: string): ParsedLine {
     return { ok: false, response: parseError() };
   }
   if (jsonDepth(value) > MAX_NESTING_DEPTH) {
-    return {
-      ok: false,
-      response: invalidRequest(null, {
-        code: PROTOCOL_ERROR_DATA.REQUEST_TOO_DEEP,
-        limit: MAX_NESTING_DEPTH,
-      }),
-    };
+    return { ok: false, response: tooDeep() };
   }
   return { ok: true, value };
 }
