@@ -604,6 +604,46 @@ test("SIGTERM with no request in flight exits 0", async () => {
   assert.deepEqual(exit, { code: 0, signal: null });
 });
 
+test("a stdout write failure exits 1 promptly while stdin stays open", async () => {
+  // The test never closes stdin: the server must exit on the output failure
+  // alone. Enough responses are requested to overflow the pipe buffer and
+  // surface EPIPE deterministically.
+  const client = new StdioClient();
+  try {
+    client.send({ jsonrpc: "2.0", id: 1, method: "ping" });
+    await client.nextJson();
+    client.child.stdout.destroy();
+    for (let index = 2; index < 2002; index += 1) {
+      client.send({ jsonrpc: "2.0", id: index, method: "ping" });
+    }
+    const exit = await client.waitExit(3000);
+    assert.deepEqual(exit, { code: 1, signal: null });
+  } finally {
+    client.child.stdin.destroy();
+    if (client.child.exitCode === null && client.child.signalCode === null) {
+      client.child.kill("SIGKILL");
+    }
+    await client.exit;
+  }
+});
+
+test("EOF drains a cooperative in-flight request instead of aborting it", async () => {
+  await withServer(
+    async (client) => {
+      client.send({ jsonrpc: "2.0", id: "coop", method: "test/cooperative" });
+      await client.waitForStderr("handler-started");
+      client.close();
+      const response = await client.nextJson(3000);
+      assert.equal(response.id, "coop");
+      assert.equal(Object.hasOwn(response, "error"), false);
+      assert.deepEqual(response.result, {});
+      const exit = await client.waitExit(8000);
+      assert.deepEqual(exit, { code: 0, signal: null });
+    },
+    shutdownHelperPath,
+  );
+});
+
 test("stdout carries only JSON-RPC messages, never diagnostics", async () => {
   await withServer(async (client) => {
     const lines = [];

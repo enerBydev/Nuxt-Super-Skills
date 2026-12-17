@@ -14,6 +14,8 @@
  * really in flight, never during process startup.
  * - `delayed`: announces itself on stderr and resolves after 1 s without
  *   watching the signal;
+ * - `cooperative`: resolves after 500 ms and rejects if its abort signal
+ *   fires;
  * - `fast`: resolves immediately.
  *
  * The process exit code is the server's return value, so the test can assert
@@ -33,6 +35,19 @@ const handlers = {
       timer.unref();
     });
   },
+  "test/cooperative": (_params, context) =>
+    new Promise((resolve, reject) => {
+      process.stderr.write("handler-started\n");
+      const timer = setTimeout(() => resolve({}), 500);
+      context.signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          reject(new Error("aborted"));
+        },
+        { once: true },
+      );
+    }),
   "test/delayed": () =>
     new Promise((resolve) => {
       // The marker lets the test send the signal only after the server has

@@ -282,7 +282,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     idleWaiters.clear();
   }
 
-  async function dispatch(request: IncomingRequest): Promise<JsonRpcResponse> {
+  async function dispatch(request: IncomingRequest): Promise<JsonRpcResponse | null> {
     if (inFlight >= maxInFlight) {
       return serverError(request.id, JSON_RPC_ERROR_CODES.BUSY, "Server busy", {
         code: PROTOCOL_ERROR_DATA.BUSY,
@@ -302,6 +302,11 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
       );
       return successResponse(request.id, result);
     } catch (error) {
+      // A shutdown aborted this request: stay silent instead of reporting a
+      // failure the client did not cause. A request timeout is still reported.
+      if (controller.signal.aborted && !(error instanceof RequestTimeoutFailure)) {
+        return null;
+      }
       if (error instanceof RequestTimeoutFailure) {
         return serverError(request.id, JSON_RPC_ERROR_CODES.TIMEOUT, "Request timeout", {
           code: PROTOCOL_ERROR_DATA.TIMEOUT,
@@ -440,10 +445,18 @@ export interface McpServerIo {
   readonly stderr: Writable;
 }
 
+/**
+ * Kept on the output streams after the runner returns: a write already handed
+ * to the kernel can still fail later (EPIPE), and an unhandled 'error' event
+ * would crash the process with a stack instead of the mapped exit code.
+ */
+const ignoreStreamError = (): void => {};
+
 async function writeLine(stream: Writable, line: string): Promise<boolean> {
   try {
+    if (stream.destroyed || stream.errored !== null) return false;
     if (stream.write(line)) return true;
-    if (stream.destroyed || stream.writableEnded) return false;
+    if (stream.destroyed || stream.writableEnded || stream.errored !== null) return false;
     return await new Promise<boolean>((resolve) => {
       const cleanup = (): void => {
         stream.off("drain", onDrain);
@@ -472,6 +485,7 @@ async function writeLine(stream: Writable, line: string): Promise<boolean> {
 }
 
 const EXPIRED = Symbol("shutdown-deadline-expired");
+const FAILED = Symbol("transport-failed");
 
 type ShutdownReason = "signal" | "eof";
 
@@ -507,34 +521,64 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
   const expired = new Promise<typeof EXPIRED>((resolve) => {
     resolveExpired = () => resolve(EXPIRED);
   });
+  let resolveFailure: () => void = () => {};
+  const failed = new Promise<typeof FAILED>((resolve) => {
+    resolveFailure = () => resolve(FAILED);
+  });
 
   const beginShutdown = (reason: ShutdownReason): void => {
     if (shutdownReason !== null) {
       // A signal during an EOF drain upgrades to an immediate stop.
-      if (reason === "signal") shutdownReason = "signal";
+      if (reason === "signal" && shutdownReason === "eof") {
+        shutdownReason = "signal";
+        server.abortInFlight();
+        io.stdin.destroy();
+      }
       return;
     }
     shutdownReason = reason;
-    server.abortInFlight();
     graceTimer = setTimeout(() => {
+      // The deadline owns the final abort: it clears the request timer of a
+      // handler that ignored the earlier signal or the EOF drain.
+      server.abortInFlight();
       resolveExpired();
     }, SHUTDOWN_GRACE_MS);
-    if (reason === "signal") io.stdin.destroy();
+    if (reason === "signal") {
+      server.abortInFlight();
+      io.stdin.destroy();
+    }
+    // EOF does not abort: API §5.1 drains accepted requests. The deadline
+    // still bounds the drain and aborts whatever is left when it expires.
   };
 
   const onSignal = (): void => {
     beginShutdown("signal");
   };
   const onStreamError = (): void => {
+    if (streamFailed) return;
     streamFailed = true;
+    try {
+      io.stderr.write("nuxt-skills mcp: output stream failed\n");
+    } catch {
+      // stderr is gone too.
+    }
+    // A dead stdout/stderr is fatal: stop reading, wake every pending race
+    // and clear the request timer so the process can exit promptly.
+    server.abortInFlight();
+    resolveFailure();
+    io.stdin.destroy();
   };
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
   io.stdout.on("error", onStreamError);
   io.stderr.on("error", onStreamError);
 
-  const raceExpiry = async <T>(operation: Promise<T>): Promise<T | typeof EXPIRED> =>
-    Promise.race([operation, expired]);
+  const raceStop = async <T>(
+    operation: Promise<T>,
+  ): Promise<T | typeof EXPIRED | typeof FAILED> => Promise.race([operation, expired, failed]);
+
+  const isStop = (value: unknown): value is typeof EXPIRED | typeof FAILED =>
+    value === EXPIRED || value === FAILED;
 
   const iterator = readLineFrames(io.stdin)[Symbol.asyncIterator]();
   const queuedFrames: LineFrame[] = [];
@@ -567,10 +611,11 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
     startLookahead();
     while (true) {
       if (shutdownReason === "signal") break;
+      if (streamFailed) return 1;
       const frame = queuedFrames.shift();
       if (frame === undefined) {
         if (readerDone) break;
-        if (lookahead !== null && (await raceExpiry(lookahead)) === EXPIRED) return 1;
+        if (lookahead !== null && isStop(await raceStop(lookahead))) return 1;
         continue;
       }
       startLookahead();
@@ -579,18 +624,21 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
           code: PROTOCOL_ERROR_DATA.REQUEST_TOO_LARGE,
           limit: MAX_MESSAGE_BYTES,
         });
-        if ((await raceExpiry(writeLine(io.stdout, serializeMessage(response)))) === EXPIRED) return 1;
+        const oversized = await raceStop(writeLine(io.stdout, serializeMessage(response)));
+        if (isStop(oversized) || oversized === false) return 1;
         continue;
       }
       if (frame.kind === "invalid-utf8") {
-        if ((await raceExpiry(writeLine(io.stdout, serializeMessage(parseError())))) === EXPIRED) return 1;
+        const decoded = await raceStop(writeLine(io.stdout, serializeMessage(parseError())));
+        if (isStop(decoded) || decoded === false) return 1;
         continue;
       }
       if (frame.text.trim() === "") continue;
-      const response = await raceExpiry(server.handleLine(frame.text));
-      if (response === EXPIRED) return 1;
+      const response = await raceStop(server.handleLine(frame.text));
+      if (isStop(response)) return 1;
       if (response !== null) {
-        if ((await raceExpiry(writeLine(io.stdout, response))) === EXPIRED) return 1;
+        const written = await raceStop(writeLine(io.stdout, response));
+        if (isStop(written) || written === false) return 1;
       }
     }
     // A destroyed stdin rejects after a signal; that is the requested stop,
@@ -607,5 +655,7 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
     process.removeListener("SIGINT", onSignal);
     io.stdout.removeListener("error", onStreamError);
     io.stderr.removeListener("error", onStreamError);
+    if (io.stdout.listenerCount("error") === 0) io.stdout.on("error", ignoreStreamError);
+    if (io.stderr.listenerCount("error") === 0) io.stderr.on("error", ignoreStreamError);
   }
 }
