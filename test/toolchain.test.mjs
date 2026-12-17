@@ -163,7 +163,7 @@ test("the workspace test policy rejects the old directory argument", () => {
 test("the cli package depends only on the workspace core and ships the nuxt-skills bin", () => {
   assert.deepEqual(productionDependencyViolations(cliPackageJson, new Set(["@nuxt-skills/core"])), []);
   assert.deepEqual(cliPackageJson.dependencies, { "@nuxt-skills/core": corePackageJson.version });
-  assert.equal(cliPackageJson.private, true);
+  assert.notEqual(cliPackageJson.private, true, "the CLI package must be publishable");
   assert.equal(cliPackageJson.type, "module");
   assert.equal(cliPackageJson.engines?.node, ">=22");
   assert.deepEqual(cliPackageJson.bin, { "nuxt-skills": "./dist/main.js" });

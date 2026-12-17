@@ -169,6 +169,7 @@ every locked hash.
 
 - File manifest: [FILE-MANIFEST.md](FILE-MANIFEST.md)
 - Core package: [packages/core/README.md](packages/core/README.md)
+- CLI package: [packages/cli/README.md](packages/cli/README.md)
 - Core public API changelog and change process: [packages/core/API-CHANGELOG.md](packages/core/API-CHANGELOG.md)
 - CLI contract changelog and change process: [packages/cli/CONTRACT-CHANGELOG.md](packages/cli/CONTRACT-CHANGELOG.md)
 - Development rules for agents: [AGENTS.md](AGENTS.md)
