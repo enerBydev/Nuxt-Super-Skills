@@ -84,6 +84,13 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       description: "Pin the installed snapshot in the project session",
     }),
   ]),
+  mcp: Object.freeze([
+    Object.freeze({
+      name: "--read-only",
+      argument: null,
+      description: "Serve read-only (the only mode in the MVP and the default)",
+    }),
+  ]),
   search: Object.freeze([
     Object.freeze({ name: "--limit", argument: "<n>", description: "Maximum ranked hits, 1-50 (default 10)" }),
     Object.freeze({
@@ -128,6 +135,8 @@ export interface GlobalOptions {
   readonly force: boolean;
   /** `snapshot verify --all` flag; command-scoped. */
   readonly all: boolean;
+  /** `mcp --read-only` flag; the only MCP mode and the default. */
+  readonly readOnly: boolean;
   /** `update --bundle` value; validated by the command. */
   readonly bundle: string | null;
   /** `update --activate` flag; command-scoped. */
@@ -311,6 +320,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     version: flags.has("--version"),
     force: flags.has("--force"),
     all: flags.has("--all"),
+    readOnly: flags.has("--read-only"),
     bundle: optionValues.get("--bundle") ?? null,
     activate: flags.has("--activate"),
     kind: optionValues.get("--kind") ?? null,

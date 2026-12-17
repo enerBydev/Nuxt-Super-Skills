@@ -78,7 +78,7 @@ function importSpecifiers(source) {
 
 // The CLI may consume the public core entry point; it may not reach into core
 // internals, and it never implements retrieval itself.
-const ALLOWED_EXTERNAL = new Set(["@nuxt-skills/core"]);
+const ALLOWED_EXTERNAL = new Set(["@nuxt-skills/core", "@nuxt-skills/mcp"]);
 
 function importPolicyViolations(files) {
   const violations = [];
@@ -308,8 +308,11 @@ test("init imports only configuration and session symbols from the core", () => 
   }
 });
 
-test("the CLI depends only on the workspace core and has exact dev pins", () => {
-  assert.deepEqual(cliPackage.dependencies, { "@nuxt-skills/core": "0.0.0" });
+test("the CLI depends only on the workspace core and MCP packages and has exact dev pins", () => {
+  assert.deepEqual(cliPackage.dependencies, {
+    "@nuxt-skills/core": "0.0.0",
+    "@nuxt-skills/mcp": "0.0.0",
+  });
   for (const field of ["peerDependencies", "optionalDependencies", "bundledDependencies"]) {
     const value = cliPackage[field];
     assert.ok(value === undefined || Object.keys(value).length === 0, field);
@@ -491,6 +494,7 @@ test("contract: help and version success envelopes", (t) => {
     "update",
     "verify",
     "doctor",
+    "mcp",
   ]);
   assert.deepEqual(help.data.exitCodes.map((entry) => entry.code), [0, 1, 2, 3, 4, 5, 6]);
 

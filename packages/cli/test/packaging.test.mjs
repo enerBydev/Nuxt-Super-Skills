@@ -21,6 +21,7 @@ import { validateEnvelope } from "../dist/index.js";
 
 const cliPackage = JSON.parse(readFileSync(path.join(cliRoot, "package.json"), "utf8"));
 const corePackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "core", "package.json"), "utf8"));
+const mcpPackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "mcp", "package.json"), "utf8"));
 const FIXTURE_CORPUS = path.join(repoRoot, "packages", "core", "test", "fixtures", "corpus");
 
 const compareStrings = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
@@ -84,6 +85,7 @@ test("--json --help emits a valid help envelope on stdout", () => {
     "update",
     "verify",
     "doctor",
+    "mcp",
   ]);
   assert.equal(envelope.data.globalOptions.length, 8);
   assert.equal(envelope.data.exitCodes.length, 7);
@@ -262,6 +264,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
   assert.ok(existsSync(binaryPath), "npm test must build packages/cli before packing");
   const cliTarball = packWorkspace(cliRoot, packDir);
   const coreTarball = packWorkspace(path.join(repoRoot, "packages", "core"), packDir);
+  const mcpTarball = packWorkspace(path.join(repoRoot, "packages", "mcp"), packDir);
 
   await t.test("contains exactly the intended files", () => {
     const entries = tarballEntries(cliTarball);
@@ -301,7 +304,10 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     assert.equal(packed.publishConfig?.access, "public");
     assert.equal(packed.license, "MIT");
     assert.equal(packed.repository?.directory, "packages/cli");
-    assert.deepEqual(packed.dependencies, { "@nuxt-skills/core": corePackage.version });
+    assert.deepEqual(packed.dependencies, {
+      "@nuxt-skills/core": corePackage.version,
+      "@nuxt-skills/mcp": mcpPackage.version,
+    });
     assert.equal(packed.devDependencies, undefined);
   });
 
@@ -322,6 +328,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
         "--no-package-lock",
         "--offline",
         coreTarball,
+        mcpTarball,
         cliTarball,
       ],
       { cwd: root, env: { ...process.env, HOME: home } },
@@ -335,6 +342,8 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     assert.ok(!realBin.startsWith(realpathSync(repoRoot) + path.sep), `the bin resolves the workspace: ${realBin}`);
     const realCore = realpathSync(path.join(prefix, "node_modules", "@nuxt-skills", "core"));
     assert.ok(realCore.startsWith(realPrefix + path.sep), `the core escapes the prefix: ${realCore}`);
+    const realMcp = realpathSync(path.join(prefix, "node_modules", "@nuxt-skills", "mcp"));
+    assert.ok(realMcp.startsWith(realPrefix + path.sep), `the mcp escapes the prefix: ${realMcp}`);
 
     const env = {
       ...process.env,
@@ -386,6 +395,22 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     assert.equal(listEnvelope.snapshotId, snapshotId);
     assert.ok(listEnvelope.data.items.length > 0, "the installed CLI listed no skill");
     assertPosixPaths(listEnvelope);
+
+    // The installed CLI starts the installed MCP server over stdio: the
+    // workspace dependency resolves inside the prefix, not from the repo.
+    const mcpInput =
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" } }) +
+      "\n" +
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }) +
+      "\n";
+    const mcp = runInstalled(bin, ["mcp"], { cwd: project, env, input: mcpInput });
+    assert.equal(mcp.status, 0, mcp.stderr);
+    assert.equal(mcp.stderr, "");
+    const mcpLines = mcp.stdout.trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(mcpLines.length, 2);
+    assert.equal(mcpLines[0].result.serverInfo.name, "nuxt-skills");
+    assert.equal(mcpLines[0].result.protocolVersion, "2025-11-25");
+    assert.deepEqual(mcpLines[1].result, {});
 
     if (process.platform === "win32") {
       t.diagnostic("the backslash-in-home case is skipped because a backslash is a separator on Windows");

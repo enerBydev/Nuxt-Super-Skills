@@ -50,7 +50,7 @@ npm ci
 # Build, test, type-check and lint
 npm run build                         # build @nuxt-skills/core into dist/
 npm test                              # build, then node --test
-npm run typecheck                     # tsc -p packages/core --noEmit
+npm run typecheck                     # tsc --noEmit for core, MCP and CLI
 npm run lint                          # eslint .
 
 # Documentation and tests

@@ -144,9 +144,9 @@ Run from the worktree root:
 
 ```bash
 npm ci                         # install the locked development toolchain
-npm run build                  # build @nuxt-skills/core into packages/core/dist
+npm run build                  # build core, MCP and CLI into packages/*/dist
 npm test                       # build, then node --test
-npm run typecheck              # tsc -p packages/core --noEmit
+npm run typecheck              # tsc --noEmit for core, MCP and CLI
 npm run lint                   # eslint .
 npm run docs:audit             # main + public + internal when present
 npm run docs:audit:public      # public-only; never reads docs/internal
