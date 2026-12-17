@@ -8,9 +8,9 @@
  * help wins over version; help/version win over command dispatch.
  *
  * M2-002 registers `init`, M2-003 registers `list`, `get` and `search`,
- * M2-004 registers `source` and `snapshot` and M2-005 registers `update`;
- * the remaining commands are added by later M2 issues and still report an
- * unknown command.
+ * M2-004 registers `source` and `snapshot`, M2-005 registers `update` and
+ * M2-006 registers `verify` and `doctor`; the remaining commands are added
+ * by later M2 issues and still report an unknown command.
  */
 import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,10 +19,12 @@ import { runGetCommand } from "./commands/get.js";
 import { runInitCommand } from "./commands/init.js";
 import { runListCommand } from "./commands/list.js";
 import { runSearchCommand } from "./commands/search.js";
+import { runDoctorCommand } from "./commands/doctor.js";
 import { runSnapshotCommand } from "./commands/snapshot.js";
 import { runSourceCommand } from "./commands/source.js";
 import { runUpdateCommand } from "./commands/update.js";
-import { EXIT_CODES, UsageError, exitCodeFor } from "./exit-codes.js";
+import { runVerifyCommand } from "./commands/verify.js";
+import { EXIT_CODES, UsageError, exitCodeFor, type ExitCode } from "./exit-codes.js";
 import {
   CLI_NAME,
   errorEnvelope,
@@ -102,6 +104,8 @@ interface CommandOutcome {
   readonly data: unknown;
   readonly snapshotId?: string;
   readonly human: string;
+  /** Diagnosis exit code for a command that renders a report (doctor); absent means 0. */
+  readonly exitCode?: ExitCode;
 }
 
 type Outcome =
@@ -184,6 +188,24 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
         snapshotId: result.snapshotId,
         human: result.human,
       };
+    } else if (parsed.command === "verify") {
+      const result = runVerifyCommand(parsed);
+      outcome = {
+        kind: "command",
+        command: "verify",
+        data: result.data,
+        ...(result.snapshotId === undefined ? {} : { snapshotId: result.snapshotId }),
+        human: result.human,
+      };
+    } else if (parsed.command === "doctor") {
+      const result = runDoctorCommand(parsed);
+      outcome = {
+        kind: "command",
+        command: "doctor",
+        data: result.data,
+        human: result.human,
+        exitCode: result.exitCode,
+      };
     } else if (parsed.command === "snapshot") {
       const result = runSnapshotCommand(parsed, { toolVersion: CLI_VERSION });
       outcome = {
@@ -219,7 +241,7 @@ export function runCli(argv: readonly string[], io: CliIO = processIO): number {
     } else if (!quiet) {
       io.stdout(outcome.human);
     }
-    return EXIT_CODES.OK;
+    return outcome.exitCode ?? EXIT_CODES.OK;
   }
 
   const exitCode = exitCodeFor(outcome.error);
