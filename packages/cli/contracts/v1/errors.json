@@ -1,0 +1,339 @@
+{
+  "contractVersion": 1,
+  "schemaVersion": "1",
+  "description": "Frozen error-class table of the CLI contract. Each entry is one executed invocation with its exact exit code and machine code (or, for doctor, the problem ID that forces the diagnosis exit code). Every exit class 2-6 of every command must appear either here or in unreachable with a reason; the contract test enforces that closure.",
+  "global": [
+    {
+      "exit": 2,
+      "code": "USAGE_UNKNOWN_COMMAND"
+    },
+    {
+      "exit": 2,
+      "code": "USAGE_UNKNOWN_OPTION"
+    },
+    {
+      "exit": 2,
+      "code": "USAGE_MISSING_VALUE"
+    },
+    {
+      "exit": 2,
+      "code": "USAGE_DUPLICATE_OPTION"
+    },
+    {
+      "exit": 2,
+      "code": "USAGE_COMMAND_REQUIRED"
+    },
+    {
+      "exit": 2,
+      "code": "USAGE_INPUT_TOO_LONG"
+    },
+    {
+      "exit": 2,
+      "code": "USAGE_OPTION_NOT_ALLOWED"
+    }
+  ],
+  "commands": {
+    "help": [],
+    "version": [],
+    "init": [
+      {
+        "exit": 2,
+        "code": "USAGE_SNAPSHOT_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_INIT_ALREADY_CONFIGURED"
+      },
+      {
+        "exit": 2,
+        "code": "CONFIG_INVALID_VALUE"
+      },
+      {
+        "exit": 2,
+        "code": "CONFIG_NOT_FOUND"
+      },
+      {
+        "exit": 4,
+        "code": "SESSION_SNAPSHOT_INVALID"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_SNAPSHOT_UNAVAILABLE"
+      }
+    ],
+    "list": [
+      {
+        "exit": 2,
+        "code": "USAGE_INVALID_KIND"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_UNEXPECTED_ARGUMENT"
+      },
+      {
+        "exit": 4,
+        "code": "SESSION_SNAPSHOT_MISMATCH"
+      },
+      {
+        "exit": 4,
+        "code": "SESSION_MALFORMED"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_NOT_FOUND"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_SNAPSHOT_UNAVAILABLE"
+      }
+    ],
+    "get": [
+      {
+        "exit": 2,
+        "code": "USAGE_GET_ID_INVALID"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_GET_ID_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_UNEXPECTED_ARGUMENT"
+      },
+      {
+        "exit": 3,
+        "code": "NOT_FOUND_DOCUMENT"
+      },
+      {
+        "exit": 3,
+        "code": "NOT_FOUND_CHUNK"
+      },
+      {
+        "exit": 4,
+        "code": "SESSION_SNAPSHOT_MISMATCH"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_NOT_FOUND"
+      }
+    ],
+    "search": [
+      {
+        "exit": 2,
+        "code": "USAGE_QUERY_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_INVALID_LIMIT"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_INVALID_MAX_TOKENS"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_INVALID_FILTER"
+      },
+      {
+        "exit": 2,
+        "code": "QUERY_UNKNOWN_FIELD"
+      },
+      {
+        "exit": 2,
+        "code": "QUERY_UNSUPPORTED_OPERATOR"
+      },
+      {
+        "exit": 2,
+        "code": "QUERY_TOO_LONG"
+      },
+      {
+        "exit": 4,
+        "code": "SESSION_SNAPSHOT_MISMATCH"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_NOT_FOUND"
+      }
+    ],
+    "source": [
+      {
+        "exit": 2,
+        "code": "USAGE_SOURCE_ID_INVALID"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_SOURCE_ID_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_UNEXPECTED_ARGUMENT"
+      },
+      {
+        "exit": 3,
+        "code": "NOT_FOUND_SOURCE"
+      },
+      {
+        "exit": 4,
+        "code": "SNAPSHOT_UNIT_HASH_MISMATCH"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_NOT_FOUND"
+      }
+    ],
+    "snapshot": [
+      {
+        "exit": 2,
+        "code": "USAGE_SNAPSHOT_SUBCOMMAND_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_UNKNOWN_SUBCOMMAND"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_SNAPSHOT_ID_INVALID"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_SNAPSHOT_ID_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_UNEXPECTED_ARGUMENT"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_OPTION_NOT_ALLOWED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_SNAPSHOT_CONFLICT"
+      },
+      {
+        "exit": 3,
+        "code": "NOT_FOUND_SNAPSHOT"
+      },
+      {
+        "exit": 4,
+        "code": "SNAPSHOT_ID_MISMATCH"
+      },
+      {
+        "exit": 4,
+        "code": "SNAPSHOT_UNIT_HASH_MISMATCH"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_NOT_FOUND"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_SNAPSHOT_UNAVAILABLE"
+      }
+    ],
+    "update": [
+      {
+        "exit": 2,
+        "code": "USAGE_BUNDLE_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_BUNDLE_INVALID"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_SNAPSHOT_CONFLICT"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_UNEXPECTED_ARGUMENT"
+      },
+      {
+        "exit": 3,
+        "code": "NOT_FOUND_BUNDLE"
+      },
+      {
+        "exit": 4,
+        "code": "SNAPSHOT_UNIT_HASH_MISMATCH"
+      },
+      {
+        "exit": 5,
+        "code": "SNAPSHOT_STORE_INVALID"
+      }
+    ],
+    "verify": [
+      {
+        "exit": 2,
+        "code": "USAGE_UNEXPECTED_ARGUMENT"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_OPTION_NOT_ALLOWED"
+      },
+      {
+        "exit": 4,
+        "code": "SNAPSHOT_UNIT_HASH_MISMATCH"
+      },
+      {
+        "exit": 4,
+        "code": "SESSION_SNAPSHOT_MISMATCH"
+      },
+      {
+        "exit": 5,
+        "code": "SESSION_NOT_FOUND"
+      },
+      {
+        "exit": 5,
+        "code": "VERIFY_NO_SNAPSHOTS"
+      },
+      {
+        "exit": 5,
+        "code": "SNAPSHOT_STORE_INVALID"
+      }
+    ],
+    "doctor": [
+      {
+        "exit": 2,
+        "code": "USAGE_UNEXPECTED_ARGUMENT"
+      },
+      {
+        "exit": 4,
+        "problemId": "SNAPSHOT_INVALID"
+      },
+      {
+        "exit": 5,
+        "problemId": "CONFIG_MISSING"
+      }
+    ]
+  },
+  "unreachable": {
+    "global:3": "Exit 3 is thrown by commands after routing (unknown document, chunk, source or snapshot); an argv-level failure never reaches it.",
+    "global:4": "Exit 4 is thrown by commands after routing (integrity failures); an argv-level failure never reaches it.",
+    "global:5": "Exit 5 is thrown by commands after routing (unavailable resources); an argv-level failure never reaches it.",
+    "global:6": "PROTOCOL belongs to the MCP/JSON-RPC server (API §2, §5). No M2 CLI command throws ProtocolError; the 0-6 table and the total mapping are unit-tested and the M3 MCP command adds the reachable case.",
+    "help:2": "Argument errors win over --help and are the global exit-2 cases; the routed help outcome returns 0.",
+    "help:3": "The help path renders and returns 0; argument errors are the global exit 2.",
+    "help:4": "The help path renders and returns 0.",
+    "help:5": "The help path renders and returns 0.",
+    "help:6": "No CLI path throws ProtocolError in M2.",
+    "version:2": "Argument errors win over --version and are the global exit-2 cases; the routed version outcome returns 0.",
+    "version:3": "The version path renders and returns 0; argument errors are the global exit 2.",
+    "version:4": "The version path renders and returns 0.",
+    "version:5": "The version path renders and returns 0.",
+    "version:6": "No CLI path throws ProtocolError in M2.",
+    "init:3": "init never performs a lookup that misses: a missing snapshot or store is the documented exit 5.",
+    "init:6": "No CLI path throws ProtocolError in M2.",
+    "list:3": "list opens exactly the session pin; a missing snapshot is exit 5, never a plain not-found.",
+    "list:6": "No CLI path throws ProtocolError in M2.",
+    "get:6": "No CLI path throws ProtocolError in M2.",
+    "search:3": "search never looks up one ID; empty results are success.",
+    "search:6": "No CLI path throws ProtocolError in M2.",
+    "source:6": "No CLI path throws ProtocolError in M2.",
+    "snapshot:6": "No CLI path throws ProtocolError in M2.",
+    "update:6": "No CLI path throws ProtocolError in M2.",
+    "verify:3": "verify --all has no explicit ID and a missing pinned snapshot is exit 5.",
+    "verify:6": "No CLI path throws ProtocolError in M2.",
+    "doctor:3": "doctor has no lookup that returns a plain not-found; a missing resource is a 5 diagnosis.",
+    "doctor:6": "No CLI path throws ProtocolError in M2."
+  }
+}

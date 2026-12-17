@@ -347,7 +347,10 @@ function runVerify(parsed: ParsedArgs): SnapshotOutcome {
     entries.length === 0
       ? "no snapshots installed\n"
       : `${entries.map((entry) => `${entry.id}  verified`).join("\n")}\n`;
-  const snapshotId = entries.length === 1 ? entries[0]?.id : undefined;
+  // API §4.6: `--all` belongs to no single snapshot, even when the store
+  // holds exactly one. Only an explicit ID or the session pin names one.
+  const snapshotId =
+    entries.length === 1 && !parsed.options.all ? entries[0]?.id : undefined;
   return Object.freeze(snapshotId === undefined ? { data, human } : { data, snapshotId, human });
 }
 

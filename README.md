@@ -27,7 +27,9 @@ record and its derived units), `snapshot` (`list`, `show`, `verify` and
 `activate`), `update` (install a verified snapshot from a local bundle,
 optionally activating it), `verify` (check the pinned snapshot or every
 installed one) and `doctor` (read-only environment diagnosis with exact
-remediation commands), all with human and `--json` output; the remaining
+remediation commands), all with human and `--json` output. The CLI output
+contract (envelope, per-command data shapes, field order and error classes)
+is frozen and tested against checked-in JSON Schema documents. The remaining
 commands and the MCP server that will serve the content are not implemented
 yet.
 
@@ -52,6 +54,7 @@ yet.
 | Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
 | `nuxt-skills` CLI | Skeleton and nine commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`); remaining commands planned (M2) |
+| `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
 | Read-only MCP server | Planned (M3) |
 | Host adapters | Planned (M3) |
 | Distribution and `v0.1.0` release | Planned (M4) |
@@ -92,8 +95,9 @@ The full design is in the public documentation:
 │   │   └── dist/        generated build output (never committed)
 │   └── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init/list/get/search/source/snapshot/update/verify/doctor
 │       ├── src/         canonical TypeScript source
+│       ├── contracts/   frozen output contract: v1 JSON Schema, error table and inventory
 │       ├── test/        subprocess and contract tests against the built binary
-│       ├── test-support/ shared subprocess helper
+│       ├── test-support/ shared subprocess and contract-schema helpers
 │       └── dist/        generated build output (never committed)
 ├── docs/
 │   ├── README.md        submodule setup, access and ownership
@@ -166,6 +170,7 @@ every locked hash.
 - File manifest: [FILE-MANIFEST.md](FILE-MANIFEST.md)
 - Core package: [packages/core/README.md](packages/core/README.md)
 - Core public API changelog and change process: [packages/core/API-CHANGELOG.md](packages/core/API-CHANGELOG.md)
+- CLI contract changelog and change process: [packages/cli/CONTRACT-CHANGELOG.md](packages/cli/CONTRACT-CHANGELOG.md)
 - Development rules for agents: [AGENTS.md](AGENTS.md)
 - Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security policy and private reporting: [SECURITY.md](SECURITY.md)
