@@ -139,7 +139,7 @@ export {
   type UpdateOptions,
   type UpdateOutcome,
 } from "./commands/update.js";
-export { runDoctorCommand, renderDoctorHuman, shellQuote, DOCTOR_DOCS_PATHS, DOCTOR_PATH_ROLES, DOCTOR_REQUIRED_NODE, type DoctorConfigData, type DoctorData, type DoctorDocsData, type DoctorIndexData, type DoctorNodeData, type DoctorOriginsData, type DoctorOutcome, type DoctorPathData, type DoctorPathKind, type DoctorPathRole, type DoctorProblem, type DoctorSessionData, type DoctorSnapshotData, type DoctorStoreData } from "./commands/doctor.js";
+export { runDoctorCommand, renderDoctorHuman, shellQuote, DOCTOR_DOCS_PATHS, DOCTOR_PATH_ROLES, DOCTOR_PROBLEM_IDS, DOCTOR_REQUIRED_NODE, type DoctorConfigData, type DoctorData, type DoctorDocsData, type DoctorIndexData, type DoctorNodeData, type DoctorOriginsData, type DoctorOutcome, type DoctorPathData, type DoctorPathKind, type DoctorPathRole, type DoctorProblem, type DoctorProblemId, type DoctorSessionData, type DoctorSnapshotData, type DoctorStoreData } from "./commands/doctor.js";
 export { runVerifyCommand, type VerifyOutcome } from "./commands/verify.js";
 export {
   MAX_VERIFY_FAILURES_REPORTED,

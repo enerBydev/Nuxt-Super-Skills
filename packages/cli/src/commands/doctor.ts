@@ -25,7 +25,7 @@
  * it exits 4 or 5: the envelope says the report was produced, the exit code
  * carries the diagnosis.
  */
-import { accessSync, constants as fsConstants, lstatSync, readdirSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
@@ -162,7 +162,48 @@ export interface DoctorProblem {
   readonly message: string;
   /** Exact command or action to run by hand; doctor never runs it. */
   readonly remediation: string;
+  /**
+   * True when `remediation` is a complete shell command that heals the
+   * reported state without unknown inputs. False only when the command needs
+   * a path doctor cannot know (a bundle) or is an action, not a command.
+   */
+  readonly remediationExecutable: boolean;
 }
+
+/**
+ * Every problem ID `doctor` can emit, in probe order. The table-driven test
+ * constructs each environment and executes its remediation, so a new ID
+ * without a case fails the suite.
+ */
+export const DOCTOR_PROBLEM_IDS = Object.freeze([
+  "NODE_UNSUPPORTED",
+  "CONFIG_UNREADABLE",
+  "CONFIG_SYMLINK",
+  "CONFIG_NOT_REGULAR",
+  "CONFIG_NOT_FOUND",
+  "CONFIG_INVALID",
+  "CONFIG_MISSING",
+  "CONFIG_FILE_ABSENT",
+  "CONFIG_READ_ONLY",
+  "STORE_MISSING",
+  "STORE_INVALID",
+  "STORE_UNREADABLE",
+  "STORE_READ_ONLY",
+  "SESSION_MISSING",
+  "SESSION_UNREADABLE",
+  "SESSION_SYMLINK",
+  "SESSION_STALE_PIN",
+  "SESSION_INVALID",
+  "SESSION_DIR_READ_ONLY",
+  "SNAPSHOT_UNPINNED",
+  "SNAPSHOT_MISSING",
+  "SNAPSHOT_INVALID",
+  "DOCS_PUBLIC_ABSENT",
+  "DOCS_PUBLIC_INVALID",
+  "DOCS_INTERNAL_ABSENT",
+  "DOCS_INTERNAL_INVALID",
+] as const);
+export type DoctorProblemId = (typeof DOCTOR_PROBLEM_IDS)[number];
 
 /** Deterministic doctor report. */
 export interface DoctorData {
@@ -189,6 +230,13 @@ export interface DoctorOutcome {
 interface ClassifiedProblem {
   readonly problem: DoctorProblem;
   readonly exit: ExitCode;
+}
+
+/** Memoized result of verifying one snapshot. */
+interface SnapshotProbe {
+  readonly ok: boolean;
+  readonly code: string | null;
+  readonly path: string | null;
 }
 
 function errorCodeOf(error: unknown): string | null {
@@ -318,27 +366,47 @@ function docsState(root: string, relative: string): DoctorDocsData["state"] {
   }
 }
 
+/** Prefix that makes a project command resolve this project from any cwd. */
+function cdPrefix(cwd: string): string {
+  return `cd ${shellQuote(cwd)} && `;
+}
+
 /**
  * Command that makes `target` the effective pin. `snapshot activate` only
  * rewrites the session, so when a configuration pin exists the command must
  * rewrite both documents (`init --force`) or the next run fails with a
- * stale-pin mismatch.
+ * stale-pin mismatch; with no config pin the session alone is the pin.
  */
-function pinRemediation(configPin: string | null, target: string): string {
+function pinRemediation(cwd: string, configPin: string | null, target: string): string {
   return configPin === null
-    ? `nuxt-skills snapshot activate ${target}`
-    : `nuxt-skills init --force --snapshot ${target}`;
+    ? `${cdPrefix(cwd)}nuxt-skills snapshot activate ${target}`
+    : initRemediation(cwd, target);
+}
+
+/** Initialize or realign the project pin; `--force` is a no-op when nothing exists. */
+function initRemediation(cwd: string, target: string): string {
+  return `${cdPrefix(cwd)}nuxt-skills init --force --snapshot ${target}`;
+}
+
+/** Init against an explicit configuration file, creating it first when it is gone. */
+function initAtConfig(cwd: string, explicit: string | null, target: string): string {
+  return explicit === null
+    ? initRemediation(cwd, target)
+    : `touch ${shellQuote(explicit)} && ${cdPrefix(cwd)}nuxt-skills init --config ${shellQuote(explicit)} --force --snapshot ${target}`;
 }
 
 /** Install a bundle and align the pin; `--activate` is enough without a config pin. */
-function installRemediation(configPin: string | null, prefix = ""): string {
-  const install = `${prefix}nuxt-skills update --bundle <bundle-directory>`;
+function installRemediation(cwd: string, configPin: string | null, prefix = ""): string {
+  const install = `${prefix}${cdPrefix(cwd)}nuxt-skills update --bundle <bundle-directory>`;
   return configPin === null
     ? `${install} --activate`
-    : `${install} && nuxt-skills init --force --snapshot <snapshot-id>`;
+    : `${install} && ${initRemediation(cwd, "<snapshot-id>")}`;
 }
 
-/** Store location derivable without reading a configuration document that may be invalid. */
+/**
+ * Store location derivable without reading a configuration document that may
+ * be invalid: the resolved home plus the user config's `store` when present.
+ */
 function fallbackStorePath(parsed: ParsedArgs, cwd: string): string {
   const envHome = process.env["NUXT_SKILLS_HOME"];
   const home =
@@ -347,6 +415,23 @@ function fallbackStorePath(parsed: ParsedArgs, cwd: string): string {
       : envHome !== undefined && envHome !== ""
         ? resolve(cwd, envHome)
         : join(homedir(), ".nuxt-skills");
+  const userConfig = join(home, "config.toml");
+  if (existsSync(userConfig)) {
+    try {
+      // Reading the user config alone bypasses the invalid project document.
+      const resolved = resolveConfig({
+        overrides: {
+          ...(parsed.options.home === null ? {} : { home: parsed.options.home }),
+          config: userConfig,
+        },
+        cwd,
+        env: process.env,
+      });
+      return resolved.snapshotStore;
+    } catch {
+      // An invalid user config is not a better hint than the default.
+    }
+  }
   return join(home, "snapshots");
 }
 
@@ -367,23 +452,6 @@ function firstVerifiedInStore(storeDir: string): string | null {
   return null;
 }
 
-/** First snapshot other than `excluded` that fully verifies, in ID order. */
-function firstVerifiedOther(
-  stored: readonly StoredSnapshot[],
-  excluded: string | null,
-): string | null {
-  for (const entry of stored) {
-    if (entry.id === excluded) continue;
-    try {
-      verifySnapshot({ directory: entry.directory, expectedId: entry.id });
-      return entry.id;
-    } catch {
-      // A broken alternative is not a remediation target.
-    }
-  }
-  return null;
-}
-
 function permissionLetters(entry: DoctorPathData): string {
   if (entry.kind === "absent" || entry.readable === null) return "---";
   return `${entry.readable ? "r" : "-"}${entry.writable ? "w" : "-"}${entry.executable ? "x" : "-"}`;
@@ -396,14 +464,15 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
   const cwd = process.cwd();
   const problems: ClassifiedProblem[] = [];
   const push = (
-    id: string,
+    id: DoctorProblemId,
     severity: DoctorProblem["severity"],
     exit: ExitCode,
     message: string,
     remediation: string,
+    executable = true,
   ): void => {
     problems.push({
-      problem: Object.freeze({ id, severity, message, remediation }),
+      problem: Object.freeze({ id, severity, message, remediation, remediationExecutable: executable }),
       exit,
     });
   };
@@ -446,21 +515,18 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
 
   if (configError !== null) {
     const code = errorCodeOf(configError) ?? "INTERNAL_ERROR";
-    if (configProbe.kind !== "absent" && configProbe.readable === false && configProbe.path !== null) {
-      push(
-        "CONFIG_UNREADABLE",
-        "error",
-        EXIT_CODES.UNAVAILABLE,
-        "the configuration file is not readable",
-        `chmod 644 ${shellQuote(configProbe.path)}`,
-      );
-    } else if (code === "CONFIG_SYMLINK_NOT_ALLOWED") {
+    const target = configProbe.path ?? configHint;
+    const explicit = parsed.options.config === null ? null : resolve(cwd, parsed.options.config);
+    const hint = firstVerifiedInStore(fallbackStorePath(parsed, cwd));
+    const named = hint ?? "<snapshot-id>";
+    if (code === "CONFIG_SYMLINK_NOT_ALLOWED") {
       push(
         "CONFIG_SYMLINK",
         "error",
         EXIT_CODES.UNAVAILABLE,
         safeMessage(configError, "the configuration is a symbolic link"),
-        `replace the symlink at ${shellQuote(configProbe.path ?? configHint)} with a regular file`,
+        `rm ${shellQuote(target)} && ${initAtConfig(cwd, explicit, named)}`,
+        hint !== null,
       );
     } else if (code === "CONFIG_NOT_REGULAR_FILE") {
       push(
@@ -468,32 +534,43 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
         "error",
         EXIT_CODES.UNAVAILABLE,
         safeMessage(configError, "the configuration is not a regular file"),
-        `replace ${shellQuote(configProbe.path ?? configHint)} with a regular file`,
+        `mv ${shellQuote(target)} ${shellQuote(`${target}.invalid`)} && ${initAtConfig(cwd, explicit, named)}`,
+        hint !== null,
+      );
+    } else if (code === "CONFIG_NOT_FOUND") {
+      push(
+        "CONFIG_NOT_FOUND",
+        "error",
+        EXIT_CODES.UNAVAILABLE,
+        safeMessage(configError, "the configuration file does not exist"),
+        initAtConfig(cwd, explicit, named),
+        hint !== null,
+      );
+    } else if (configProbe.kind !== "absent" && configProbe.readable === false && configProbe.path !== null) {
+      push(
+        "CONFIG_UNREADABLE",
+        "error",
+        EXIT_CODES.UNAVAILABLE,
+        "the configuration file is not readable",
+        `chmod 644 ${shellQuote(configProbe.path)}`,
       );
     } else {
-      const target = configProbe.path ?? configHint;
-      const hint = firstVerifiedInStore(fallbackStorePath(parsed, cwd)) ?? "<snapshot-id>";
-      const explicit =
-        parsed.options.config === null ? null : resolve(cwd, parsed.options.config);
-      const init =
-        explicit === null
-          ? "nuxt-skills init --force"
-          : `touch ${shellQuote(explicit)} && nuxt-skills init --config ${shellQuote(explicit)} --force`;
       push(
         "CONFIG_INVALID",
         "error",
         EXIT_CODES.UNAVAILABLE,
         safeMessage(configError, "the configuration could not be resolved"),
-        `mv ${shellQuote(target)} ${shellQuote(`${target}.invalid`)} && ${init} --snapshot ${hint}`,
+        `mv ${shellQuote(target)} ${shellQuote(`${target}.invalid`)} && ${initAtConfig(cwd, explicit, named)}`,
+        hint !== null,
       );
     }
-  } else if (config !== null && config.configPath === null) {
+  } else if (config !== null && config.configPath === null && configPin !== null) {
     push(
       "CONFIG_FILE_ABSENT",
       "warning",
       EXIT_CODES.OK,
-      "the snapshot pin comes from the environment or arguments; no configuration file exists",
-      "nuxt-skills init --force",
+      "no project configuration file exists; the pin was supplied by an environment variable or an argument",
+      initRemediation(cwd, configPin),
     );
   }
   if (config !== null && configProbe.kind === "file" && configProbe.readable === true && configProbe.writable === false && configProbe.path !== null) {
@@ -537,7 +614,8 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
         "error",
         EXIT_CODES.UNAVAILABLE,
         "the snapshot store does not exist",
-        "nuxt-skills update --bundle <bundle-directory>",
+        installRemediation(cwd, configPin),
+        false,
       );
     } else if (storeError !== null && storeProbe.kind !== "directory" && storeProbe.path !== null) {
       push(
@@ -545,7 +623,8 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
         "error",
         EXIT_CODES.UNAVAILABLE,
         "the snapshot store path is not a directory",
-        `mv ${shellQuote(storeProbe.path)} ${shellQuote(`${storeProbe.path}.invalid`)} && nuxt-skills update --bundle <bundle-directory>`,
+        `mv ${shellQuote(storeProbe.path)} ${shellQuote(`${storeProbe.path}.invalid`)} && ${installRemediation(cwd, configPin)}`,
+        false,
       );
     } else if (storeError !== null && !storeAccessible && storeProbe.path !== null) {
       push(
@@ -563,7 +642,8 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
         "error",
         integrity ? EXIT_CODES.INTEGRITY : EXIT_CODES.UNAVAILABLE,
         safeMessage(storeError, "the snapshot store is invalid"),
-        `mv ${shellQuote(storeProbe.path)} ${shellQuote(`${storeProbe.path}.invalid`)} && nuxt-skills update --bundle <bundle-directory>`,
+        `mv ${shellQuote(storeProbe.path)} ${shellQuote(`${storeProbe.path}.invalid`)} && ${installRemediation(cwd, configPin)}`,
+        false,
       );
     } else if (storeProbe.kind === "directory" && storeProbe.writable === false && storeProbe.path !== null) {
       push(
@@ -599,21 +679,72 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
     snapshotId: sessionPin,
     errorCode: sessionError === null ? null : errorCodeOf(sessionError),
   });
+  // Memoized probes shared by the hint below and the snapshot section, so a
+  // candidate is verified at most once and its exact error is preserved.
+  const probes = new Map<string, SnapshotProbe>();
+  const probeSnapshot = (id: string, directory: string): SnapshotProbe => {
+    const cached = probes.get(id);
+    if (cached !== undefined) return cached;
+    let probe: SnapshotProbe;
+    try {
+      verifySnapshot({ directory, expectedId: id });
+      probe = { ok: true, code: null, path: null };
+    } catch (error) {
+      probe = isSnapshotError(error)
+        ? { ok: false, code: error.code, path: error.path }
+        : { ok: false, code: errorCodeOf(error) ?? "INTERNAL_ERROR", path: null };
+    }
+    probes.set(id, probe);
+    return probe;
+  };
+  /** First installed snapshot that verifies: session pin, config pin, then store order. */
+  const verifiedHint = (): string | null => {
+    for (const candidate of [sessionPin, configPin, ...stored.map((entry) => entry.id)]) {
+      if (candidate === null) continue;
+      const entry = stored.find((item) => item.id === candidate);
+      if (entry !== undefined && probeSnapshot(candidate, entry.directory).ok) return candidate;
+    }
+    return null;
+  };
+
+  // Symlinks are classified by lstat before readability: a dangling link is
+  // an integrity problem (4), exactly as verify reports it, not "unreadable".
+  const sessionLink = isSymlink(sessionPath);
+  const directoryLink = isSymlink(sessionDir);
   const sessionUnreadable =
-    (sessionProbe.kind !== "absent" && sessionProbe.readable === false) ||
-    (sessionDirProbe.kind !== "absent" &&
-      (sessionDirProbe.readable === false || sessionDirProbe.executable === false));
+    !sessionLink &&
+    !directoryLink &&
+    ((sessionProbe.kind !== "absent" && sessionProbe.readable === false) ||
+      (sessionDirProbe.kind !== "absent" &&
+        (sessionDirProbe.readable === false || sessionDirProbe.executable === false)));
 
   if (config !== null) {
-    if (sessionProbe.kind === "absent") {
+    if (sessionLink || directoryLink) {
+      const target = sessionLink ? (sessionPath as string) : (sessionDir as string);
+      const noun = sessionLink ? "file" : "directory";
+      const hint = verifiedHint();
+      push(
+        "SESSION_SYMLINK",
+        "error",
+        EXIT_CODES.INTEGRITY,
+        `the session ${noun} is a symbolic link`,
+        `rm ${shellQuote(target)} && ${initRemediation(cwd, hint ?? "<snapshot-id>")}`,
+        hint !== null,
+      );
+    } else if (sessionProbe.kind === "absent") {
+      const hint = verifiedHint();
+      const activate = configPin !== null && hint === configPin;
       push(
         "SESSION_MISSING",
         "error",
         EXIT_CODES.UNAVAILABLE,
         "no project session is pinned",
-        configPin === null
-          ? "nuxt-skills init --snapshot <snapshot-id>"
-          : `nuxt-skills snapshot activate ${configPin}`,
+        hint === null
+          ? initRemediation(cwd, "<snapshot-id>")
+          : activate
+            ? `${cdPrefix(cwd)}nuxt-skills snapshot activate ${configPin}`
+            : initRemediation(cwd, hint),
+        hint !== null,
       );
     } else if (sessionUnreadable) {
       const target = sessionDirProbe.path ?? sessionProbe.path ?? "<session-directory>";
@@ -631,37 +762,46 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
       if (code === "SESSION_SNAPSHOT_UNAVAILABLE") {
         // Reported by the snapshot section below.
       } else if (code === "SESSION_SYMLINK_NOT_ALLOWED") {
-        const storeSymlink = isSymlink(storePath);
-        const sessionSymlink = isSymlink(sessionPath);
-        const directorySymlink = isSymlink(sessionDirProbe.path);
-        const target = storeSymlink
+        // A symlink in a parent the two probes above did not classify. The
+        // store is checked first: the session error always names the session
+        // path, even when the store is the offending entry (API §11.8).
+        const target = isSymlink(storePath)
           ? (storePath as string)
-          : sessionSymlink
-            ? (sessionPath as string)
-            : (sessionDirProbe.path ?? sessionPath ?? "<path>");
-        const noun = storeSymlink || directorySymlink ? "directory" : "file";
+          : (sessionDirProbe.path ?? sessionPath ?? "<path>");
+        const hint = verifiedHint();
         push(
           "SESSION_SYMLINK",
           "error",
           EXIT_CODES.INTEGRITY,
           safeMessage(sessionError, "a session path is a symbolic link"),
-          `replace the symlink at ${shellQuote(target)} with a real ${noun}`,
+          `rm ${shellQuote(target)} && ${initRemediation(cwd, hint ?? "<snapshot-id>")}`,
+          hint !== null,
         );
       } else if (code === "SESSION_SNAPSHOT_MISMATCH" || code === "SESSION_CONFIG_MISMATCH") {
+        // Prefer a pin that is actually installed and verified (LOW-1).
+        const hint = verifiedHint();
         push(
           "SESSION_STALE_PIN",
           "error",
           EXIT_CODES.INTEGRITY,
           safeMessage(sessionError, "the session pin is inconsistent"),
-          `nuxt-skills init --force --snapshot ${sessionPin ?? configPin ?? "<snapshot-id>"}`,
+          initRemediation(cwd, hint ?? "<snapshot-id>"),
+          hint !== null,
         );
       } else {
+        const hint = verifiedHint();
+        const activate = configPin !== null && hint === configPin;
         push(
           "SESSION_INVALID",
           "error",
           EXIT_CODES.INTEGRITY,
           safeMessage(sessionError, "the session is invalid"),
-          `nuxt-skills snapshot activate ${configPin ?? sessionPin ?? "<snapshot-id>"}`,
+          hint === null
+            ? initRemediation(cwd, "<snapshot-id>")
+            : activate
+              ? `${cdPrefix(cwd)}nuxt-skills snapshot activate ${configPin}`
+              : initRemediation(cwd, hint),
+          hint !== null,
         );
       }
     }
@@ -695,17 +835,10 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
     if (storeError !== null) {
       snapshotErrorCode = errorCodeOf(storeError);
     } else if (installed) {
-      try {
-        verifySnapshot({ directory: snapshotDirectory, expectedId: pinned });
-        verified = true;
-      } catch (error) {
-        if (isSnapshotError(error)) {
-          snapshotErrorCode = error.code;
-          unitPath = error.path;
-        } else {
-          snapshotErrorCode = errorCodeOf(error) ?? "INTERNAL_ERROR";
-        }
-      }
+      const probe = probeSnapshot(pinned, snapshotDirectory);
+      verified = probe.ok;
+      snapshotErrorCode = probe.code;
+      unitPath = probe.path;
     } else {
       snapshotErrorCode = "SNAPSHOT_NOT_FOUND";
     }
@@ -719,16 +852,17 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
     unitPath,
   });
 
-  // At most one alternative is verified, and only when the pin is not healthy.
-  const other = verified ? null : firstVerifiedOther(stored, pinned);
-  const verifiedHint = verified ? pinned : other;
+  // One verified alternative, reused by every remediation below.
+  const hintId = verified ? pinned : verifiedHint();
+  const other = verified ? null : hintId;
   if (configMissing) {
     push(
       "CONFIG_MISSING",
       "error",
       EXIT_CODES.UNAVAILABLE,
       "no configuration file pins a snapshot",
-      `nuxt-skills init --snapshot ${verifiedHint ?? "<snapshot-id>"}`,
+      initRemediation(cwd, hintId ?? "<snapshot-id>"),
+      hintId !== null,
     );
   }
   if (config !== null && pinned === null) {
@@ -737,7 +871,8 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
       "error",
       EXIT_CODES.UNAVAILABLE,
       "no snapshot is pinned by the session or the configuration",
-      `nuxt-skills init --snapshot ${verifiedHint ?? "<snapshot-id>"}`,
+      initRemediation(cwd, hintId ?? "<snapshot-id>"),
+      hintId !== null,
     );
   } else if (config !== null && pinned !== null && storeError === null && !installed) {
     push(
@@ -745,7 +880,8 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
       "error",
       EXIT_CODES.UNAVAILABLE,
       `the pinned snapshot is not installed: ${pinned}`,
-      other === null ? installRemediation(configPin) : pinRemediation(configPin, other),
+      other === null ? installRemediation(cwd, configPin) : pinRemediation(cwd, configPin, other),
+      other !== null,
     );
   } else if (config !== null && pinned !== null && storeError === null && !verified) {
     const code = snapshotErrorCode ?? "SNAPSHOT_INVALID";
@@ -756,11 +892,13 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
       EXIT_CODES.INTEGRITY,
       `the pinned snapshot failed verification: ${code}${where}`,
       other !== null
-        ? pinRemediation(configPin, other)
+        ? pinRemediation(cwd, configPin, other)
         : installRemediation(
+            cwd,
             configPin,
             snapshotDirectory === null ? "" : `rm -rf ${shellQuote(snapshotDirectory)} && `,
           ),
+      other !== null,
     );
   }
 
@@ -777,12 +915,23 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
   const docs: DoctorDocsData[] = DOCTOR_DOCS_PATHS.map((entry) => {
     const state = docsState(projectRoot, entry.path);
     if (state !== "present") {
+      const id: DoctorProblemId =
+        entry.name === "public"
+          ? state === "absent"
+            ? "DOCS_PUBLIC_ABSENT"
+            : "DOCS_PUBLIC_INVALID"
+          : state === "absent"
+            ? "DOCS_INTERNAL_ABSENT"
+            : "DOCS_INTERNAL_INVALID";
+      const target = join(projectRoot, entry.path);
       push(
-        state === "absent" ? `DOCS_${entry.name.toUpperCase()}_ABSENT` : `DOCS_${entry.name.toUpperCase()}_INVALID`,
+        id,
         "warning",
         EXIT_CODES.OK,
         `${entry.path} is ${state === "absent" ? "not checked out" : "not a readable directory"}`,
-        `git submodule update --init ${entry.path}`,
+        state === "absent"
+          ? `${cdPrefix(cwd)}git submodule update --init ${entry.path}`
+          : `mv ${shellQuote(target)} ${shellQuote(`${target}.invalid`)} && ${cdPrefix(cwd)}git submodule update --init ${entry.path}`,
       );
     }
     return Object.freeze({ name: entry.name, path: entry.path, state });

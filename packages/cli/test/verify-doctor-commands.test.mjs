@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildSnapshot } from "@nuxt-skills/core";
 import { binaryPath, runBinary, parseJson, repoRoot } from "../test-support/cli.mjs";
-import { validateEnvelope } from "../dist/index.js";
+import { DOCTOR_PROBLEM_IDS, validateEnvelope } from "../dist/index.js";
 
 const CORPUS_ROOT = path.join(repoRoot, "packages/core/test/fixtures/corpus");
 
@@ -173,10 +173,17 @@ function runRemediation(box, remediation) {
   const shim = path.join(bin, "nuxt-skills");
   writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${binaryPath}" "$@"\n`);
   chmodSync(shim, 0o755);
+  // Run from outside the project: the printed command must carry its own cd.
   return spawnSync("sh", ["-c", remediation], {
-    cwd: box.project,
+    cwd: box.root,
     encoding: "utf8",
-    env: { ...process.env, ...envFor(box.home), PATH: `${bin}:${process.env.PATH ?? ""}` },
+    env: {
+      ...process.env,
+      ...envFor(box.home),
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      // Sandbox submodule sources are local paths; real URLs need no allowance.
+      GIT_ALLOW_PROTOCOL: "file",
+    },
     timeout: 30_000,
   });
 }
@@ -414,7 +421,7 @@ test("doctor on an empty environment exits 5 with remediation, not a trace", (t)
   assert.match(human.stdout, /CONFIG_MISSING/);
   assert.match(human.stdout, /SESSION_MISSING/);
   assert.match(human.stdout, /SNAPSHOT_UNPINNED/);
-  assert.match(human.stdout, /fix: nuxt-skills init --snapshot/);
+  assert.match(human.stdout, new RegExp(`fix: cd ${box.project} && nuxt-skills init --force --snapshot`));
   assertNoStackTrace(human.stdout);
   assert.equal(lstatSync(path.join(box.project, ".nuxt-skills"), { throwIfNoEntry: false }), undefined);
 
@@ -430,7 +437,9 @@ test("doctor on an empty environment exits 5 with remediation, not a trace", (t)
     assert.ok(human.stdout.includes(entry.id), `human output lacks ${entry.id}`);
     assert.ok(human.stdout.includes(entry.remediation), `human output lacks the fix for ${entry.id}`);
   }
-  assert.deepEqual(problem(envelope, "CONFIG_MISSING").remediation, "nuxt-skills init --snapshot <snapshot-id>");
+  const configMissing = problem(envelope, "CONFIG_MISSING");
+  assert.equal(configMissing.remediation, `cd ${box.project} && nuxt-skills init --force --snapshot <snapshot-id>`);
+  assert.equal(configMissing.remediationExecutable, false, "no verified snapshot exists to name");
 });
 
 test("doctor reports a missing session with the exact activate remediation", (t) => {
@@ -439,7 +448,10 @@ test("doctor reports a missing session with the exact activate remediation", (t)
   rmSync(sessionPath(box.project));
 
   const envelope = runJson(box.project, box.home, ["doctor"], 5);
-  assert.equal(problem(envelope, "SESSION_MISSING").remediation, `nuxt-skills snapshot activate ${id}`);
+  assert.equal(
+    problem(envelope, "SESSION_MISSING").remediation,
+    `cd ${box.project} && nuxt-skills snapshot activate ${id}`,
+  );
   assert.equal(envelope.data.session.exists, false);
   assert.equal(envelope.data.snapshot.source, "config");
   assert.equal(envelope.data.snapshot.verified, true);
@@ -456,7 +468,7 @@ test("doctor reports a stale pin as integrity exit 4", (t) => {
   assert.equal(envelope.data.healthy, false);
   const stale = problem(envelope, "SESSION_STALE_PIN");
   assert.ok(stale, "the stale pin is reported");
-  assert.equal(stale.remediation, `nuxt-skills init --force --snapshot ${second}`);
+  assert.equal(stale.remediation, `cd ${box.project} && nuxt-skills init --force --snapshot ${second}`);
   assert.equal(envelope.data.config.configuredSnapshot, first);
   assert.equal(envelope.data.session.snapshotId, second);
   assert.equal(envelope.data.session.valid, false);
@@ -471,7 +483,8 @@ test("doctor reports a missing pinned snapshot as exit 5", (t) => {
   const envelope = runJson(box.project, box.home, ["doctor"], 5);
   const missing = problem(envelope, "SNAPSHOT_MISSING");
   assert.ok(missing, JSON.stringify(envelope.data.problems));
-  assert.match(missing.remediation, /^nuxt-skills update --bundle /);
+  assert.match(missing.remediation, /update --bundle/);
+  assert.equal(missing.remediationExecutable, false, "the bundle location is not knowable");
   assert.equal(envelope.data.snapshot.installed, false);
   assert.equal(envelope.data.index.state, "unavailable");
 });
@@ -512,7 +525,7 @@ test(
 
 test("doctor reports a symlinked store as an unsupported pin path", (t) => {
   const box = sandbox(t);
-  initProject(box.project, box.home, buildStore(box.home));
+  const id = initProject(box.project, box.home, buildStore(box.home));
   const store = path.join(box.home, "snapshots");
   const real = path.join(box.home, "snapshots-real");
   renameSync(store, real);
@@ -526,7 +539,7 @@ test("doctor reports a symlinked store as an unsupported pin path", (t) => {
   assert.equal(envelope.data.store.snapshotCount, 1);
   const link = problem(envelope, "SESSION_SYMLINK");
   assert.ok(link, JSON.stringify(envelope.data.problems));
-  assert.equal(link.remediation, `replace the symlink at ${store} with a real directory`);
+  assert.equal(link.remediation, `rm ${store} && cd ${box.project} && nuxt-skills init --force --snapshot ${id}`);
   assert.equal(problem(envelope, "SESSION_INVALID"), undefined);
 });
 
@@ -610,7 +623,7 @@ test("doctor's missing-snapshot remediation aligns the config pin and heals the 
   const missing = problem(envelope, "SNAPSHOT_MISSING");
   assert.ok(missing, JSON.stringify(envelope.data.problems));
   // snapshot activate would leave the config pin on the broken ID.
-  assert.equal(missing.remediation, `nuxt-skills init --force --snapshot ${second}`);
+  assert.equal(missing.remediation, `cd ${box.project} && nuxt-skills init --force --snapshot ${second}`);
 
   const ran = runRemediation(box, missing.remediation);
   assert.equal(ran.status, 0, ran.stderr);
@@ -627,7 +640,7 @@ test("doctor's corrupted-snapshot remediation aligns the config pin and heals th
   const envelope = runJson(box.project, box.home, ["doctor"], 4);
   const invalid = problem(envelope, "SNAPSHOT_INVALID");
   assert.ok(invalid, JSON.stringify(envelope.data.problems));
-  assert.equal(invalid.remediation, `nuxt-skills init --force --snapshot ${second}`);
+  assert.equal(invalid.remediation, `cd ${box.project} && nuxt-skills init --force --snapshot ${second}`);
 
   const ran = runRemediation(box, invalid.remediation);
   assert.equal(ran.status, 0, ran.stderr);
@@ -646,7 +659,7 @@ test("doctor's remediation uses activate only when no config pin exists", (t) =>
   const envelope = runJson(box.project, box.home, ["doctor"], 5);
   const missing = problem(envelope, "SNAPSHOT_MISSING");
   assert.ok(missing, JSON.stringify(envelope.data.problems));
-  assert.equal(missing.remediation, `nuxt-skills snapshot activate ${second}`);
+  assert.equal(missing.remediation, `cd ${box.project} && nuxt-skills snapshot activate ${second}`);
 
   const ran = runRemediation(box, missing.remediation);
   assert.equal(ran.status, 0, ran.stderr);
@@ -665,7 +678,7 @@ test("doctor's invalid-config remediation repairs the document and heals the env
   assert.ok(invalid, JSON.stringify(envelope.data.problems));
   assert.equal(
     invalid.remediation,
-    `mv ${config} ${config}.invalid && nuxt-skills init --force --snapshot ${id}`,
+    `mv ${config} ${config}.invalid && cd ${box.project} && nuxt-skills init --force --snapshot ${id}`,
   );
 
   const ran = runRemediation(box, invalid.remediation);
@@ -678,8 +691,14 @@ test("doctor names a verified snapshot when nothing is pinned", (t) => {
   const box = sandbox(t);
   const id = buildStore(box.home);
   const envelope = runJson(box.project, box.home, ["doctor"], 5);
-  assert.equal(problem(envelope, "CONFIG_MISSING").remediation, `nuxt-skills init --snapshot ${id}`);
-  assert.equal(problem(envelope, "SNAPSHOT_UNPINNED").remediation, `nuxt-skills init --snapshot ${id}`);
+  assert.equal(
+    problem(envelope, "CONFIG_MISSING").remediation,
+    `cd ${box.project} && nuxt-skills init --force --snapshot ${id}`,
+  );
+  assert.equal(
+    problem(envelope, "SNAPSHOT_UNPINNED").remediation,
+    `cd ${box.project} && nuxt-skills init --force --snapshot ${id}`,
+  );
 
   const ran = runRemediation(box, problem(envelope, "CONFIG_MISSING").remediation);
   assert.equal(ran.status, 0, ran.stderr);
@@ -688,7 +707,7 @@ test("doctor names a verified snapshot when nothing is pinned", (t) => {
 
 test("doctor names the probed entry kind in the symlink remediation", (t) => {
   const box = sandbox(t);
-  initProject(box.project, box.home, buildStore(box.home));
+  const id = initProject(box.project, box.home, buildStore(box.home));
   const sessionDir = path.join(box.project, ".nuxt-skills");
   const real = path.join(box.project, ".nuxt-skills-real");
   renameSync(sessionDir, real);
@@ -697,7 +716,10 @@ test("doctor names the probed entry kind in the symlink remediation", (t) => {
   const envelope = runJson(box.project, box.home, ["doctor"], 4);
   const link = problem(envelope, "SESSION_SYMLINK");
   assert.ok(link, JSON.stringify(envelope.data.problems));
-  assert.equal(link.remediation, `replace the symlink at ${sessionDir} with a real directory`);
+  assert.equal(
+    link.remediation,
+    `rm ${sessionDir} && cd ${box.project} && nuxt-skills init --force --snapshot ${id}`,
+  );
 });
 
 test("doctor rejects positional arguments and --all", (t) => {
@@ -707,4 +729,430 @@ test("doctor rejects positional arguments and --all", (t) => {
     assert.equal(result.status, 2, argv.join(" "));
   }
   assert.match(run(box.project, box.home, ["doctor", "--all"]).stderr, /USAGE_OPTION_NOT_ALLOWED/);
+});
+
+/* ------------------------------------------------------------------ */
+/* systematic problem table                                            */
+/* ------------------------------------------------------------------ */
+
+function runJsonAny(project, home, argv) {
+  const result = run(project, home, ["--json", ...argv]);
+  assert.equal(result.stderr, "", "JSON mode writes nothing to stderr");
+  const envelope = parseJson(result);
+  assert.deepEqual(validateEnvelope(envelope), []);
+  return { status: result.status, envelope };
+}
+
+function runShell(command, cwd) {
+  const result = spawnSync("sh", ["-c", command], { cwd, encoding: "utf8" });
+  assert.equal(result.status, 0, command + ": " + result.stderr);
+  return result;
+}
+
+/**
+ * Turn the project into a git superproject with docs/<name> registered as a
+ * local submodule and then removed from the working tree, so the printed
+ * "git submodule update --init" remediation can really run offline.
+ */
+function prepareDocsSubmodule(box, name) {
+  const source = path.join(box.root, "docs-source-" + name);
+  mkdirSync(source, { recursive: true });
+  writeFileSync(path.join(source, "README.md"), "# " + name + "\n");
+  runShell("git init -q && git add README.md && git -c user.name=t -c user.email=t@t commit -qm init", source);
+  runShell("git init -q", box.project);
+  runShell("git config user.name t && git config user.email t@t && git config protocol.file.allow always", box.project);
+  runShell(
+    "git -c protocol.file.allow=always submodule add -q " + JSON.stringify(source) + " docs/" + name,
+    box.project,
+  );
+  runShell("git add .gitmodules docs/" + name + " && git commit -qm docs", box.project);
+  runShell("git submodule deinit -f docs/" + name, box.project);
+  rmSync(path.join(box.project, "docs", name), { recursive: true, force: true });
+}
+
+function healthyProject(box) {
+  return initProject(box.project, box.home, buildStore(box.home));
+}
+
+const cases = [];
+function problemCase(entry) {
+  cases.push(entry);
+}
+
+problemCase({
+  id: "NODE_UNSUPPORTED",
+  kind: "not-constructible",
+  why: "the Node version of the runner cannot be changed from a subprocess test",
+});
+
+problemCase({
+  id: "CONFIG_UNREADABLE",
+  requiresNonRoot: true,
+  setup(box) {
+    healthyProject(box);
+    chmodSync(configPath(box.project), 0o000);
+    return () => chmodSync(configPath(box.project), 0o644);
+  },
+});
+
+problemCase({
+  id: "CONFIG_SYMLINK",
+  setup(box) {
+    const id = healthyProject(box);
+    const real = path.join(box.root, "config-real.toml");
+    renameSync(configPath(box.project), real);
+    symlinkSync(real, configPath(box.project));
+    box.id = id;
+  },
+});
+
+problemCase({
+  id: "CONFIG_NOT_REGULAR",
+  setup(box) {
+    healthyProject(box);
+    rmSync(configPath(box.project));
+    mkdirSync(configPath(box.project));
+    return () => rmSync(path.join(box.project, "nuxt-skills.toml.invalid"), { recursive: true, force: true });
+  },
+});
+
+problemCase({
+  id: "CONFIG_NOT_FOUND",
+  args(box) {
+    return ["--config", path.join(box.project, "missing.toml")];
+  },
+  setup(box) {
+    buildStore(box.home);
+  },
+});
+
+problemCase({
+  id: "CONFIG_INVALID",
+  setup(box) {
+    buildStore(box.home);
+    writeFileSync(configPath(box.project), 'snapshot = "not-a-snapshot"\n');
+  },
+});
+
+problemCase({
+  id: "CONFIG_MISSING",
+  setup(box) {
+    healthyProject(box);
+    rmSync(configPath(box.project));
+  },
+});
+
+problemCase({
+  id: "CONFIG_FILE_ABSENT",
+  args(box) {
+    return ["--snapshot", box.id];
+  },
+  setup(box) {
+    box.id = healthyProject(box);
+    rmSync(configPath(box.project));
+    return () => {};
+  },
+});
+
+problemCase({
+  id: "CONFIG_READ_ONLY",
+  requiresNonRoot: true,
+  setup(box) {
+    healthyProject(box);
+    chmodSync(configPath(box.project), 0o444);
+    return () => chmodSync(configPath(box.project), 0o644);
+  },
+});
+
+problemCase({
+  id: "STORE_MISSING",
+  kind: "placeholder",
+  why: "no bundle location is knowable, so update --bundle keeps its placeholder",
+});
+
+problemCase({
+  id: "STORE_INVALID",
+  kind: "placeholder",
+  why: "no bundle location is knowable, so update --bundle keeps its placeholder",
+  setup(box) {
+    writeFileSync(path.join(box.home, "snapshots"), "not a directory");
+  },
+});
+
+problemCase({
+  id: "STORE_UNREADABLE",
+  requiresNonRoot: true,
+  setup(box) {
+    healthyProject(box);
+    chmodSync(path.join(box.home, "snapshots"), 0o000);
+    return () => chmodSync(path.join(box.home, "snapshots"), 0o755);
+  },
+});
+
+problemCase({
+  id: "STORE_READ_ONLY",
+  requiresNonRoot: true,
+  setup(box) {
+    healthyProject(box);
+    chmodSync(path.join(box.home, "snapshots"), 0o555);
+    return () => chmodSync(path.join(box.home, "snapshots"), 0o755);
+  },
+});
+
+problemCase({
+  id: "SESSION_MISSING",
+  setup(box) {
+    healthyProject(box);
+    rmSync(sessionPath(box.project));
+  },
+});
+
+problemCase({
+  id: "SESSION_UNREADABLE",
+  requiresNonRoot: true,
+  setup(box) {
+    healthyProject(box);
+    chmodSync(sessionPath(box.project), 0o000);
+    return () => chmodSync(sessionPath(box.project), 0o600);
+  },
+});
+
+problemCase({
+  id: "SESSION_SYMLINK",
+  setup(box) {
+    healthyProject(box);
+    const directory = path.join(box.project, ".nuxt-skills");
+    renameSync(directory, path.join(box.project, ".nuxt-skills-real"));
+    symlinkSync(path.join(box.project, ".nuxt-skills-real"), directory);
+  },
+});
+
+problemCase({
+  id: "SESSION_STALE_PIN",
+  setup(box) {
+    healthyProject(box);
+    const second = buildVariant(box.home, box.root, "table-stale");
+    const activated = run(box.project, box.home, ["snapshot", "activate", second]);
+    assert.equal(activated.status, 0, activated.stderr);
+    box.id = second;
+  },
+});
+
+problemCase({
+  id: "SESSION_INVALID",
+  setup(box) {
+    healthyProject(box);
+    writeFileSync(sessionPath(box.project), "{not json\n");
+  },
+});
+
+problemCase({
+  id: "SESSION_DIR_READ_ONLY",
+  requiresNonRoot: true,
+  setup(box) {
+    healthyProject(box);
+    const directory = path.join(box.project, ".nuxt-skills");
+    chmodSync(directory, 0o555);
+    return () => chmodSync(directory, 0o700);
+  },
+});
+
+problemCase({
+  id: "SNAPSHOT_UNPINNED",
+  setup(box) {
+    buildStore(box.home);
+    writeFileSync(configPath(box.project), "# no pin here\n");
+  },
+});
+
+problemCase({
+  id: "SNAPSHOT_MISSING",
+  setup(box) {
+    const first = healthyProject(box);
+    buildVariant(box.home, box.root, "table-missing");
+    rmSync(snapshotDirectory(box.home, first), { recursive: true, force: true });
+  },
+});
+
+problemCase({
+  id: "SNAPSHOT_INVALID",
+  setup(box) {
+    const first = healthyProject(box);
+    corruptUnit(box.home, first);
+    buildVariant(box.home, box.root, "table-invalid");
+  },
+});
+
+problemCase({
+  id: "DOCS_PUBLIC_ABSENT",
+  setup(box) {
+    healthyProject(box);
+    prepareDocsSubmodule(box, "public");
+  },
+});
+
+problemCase({
+  id: "DOCS_PUBLIC_INVALID",
+  setup(box) {
+    healthyProject(box);
+    prepareDocsSubmodule(box, "public");
+    mkdirSync(path.join(box.project, "docs"), { recursive: true });
+    writeFileSync(path.join(box.project, "docs", "public"), "not a directory\n");
+    return () => rmSync(path.join(box.project, "docs", "public.invalid"), { force: true });
+  },
+});
+
+problemCase({
+  id: "DOCS_INTERNAL_ABSENT",
+  setup(box) {
+    healthyProject(box);
+    prepareDocsSubmodule(box, "internal");
+  },
+});
+
+problemCase({
+  id: "DOCS_INTERNAL_INVALID",
+  setup(box) {
+    healthyProject(box);
+    prepareDocsSubmodule(box, "internal");
+    mkdirSync(path.join(box.project, "docs"), { recursive: true });
+    writeFileSync(path.join(box.project, "docs", "internal"), "not a directory\n");
+    return () => rmSync(path.join(box.project, "docs", "internal.invalid"), { force: true });
+  },
+});
+
+test("the doctor problem table covers every emittable ID", () => {
+  assert.deepEqual(
+    cases.map((entry) => entry.id).sort(),
+    [...DOCTOR_PROBLEM_IDS].sort(),
+  );
+});
+
+for (const entry of cases) {
+  test("doctor problem " + entry.id, (t) => {
+    if (entry.kind === "not-constructible") {
+      assert.ok(entry.why, entry.id + " must document why it cannot be constructed");
+      return;
+    }
+    if (entry.requiresNonRoot && isRoot) {
+      t.skip("permission bits are not enforced for root");
+      return;
+    }
+    const box = sandbox(t);
+    const returned = entry.setup === undefined ? undefined : entry.setup(box);
+    const cleanup = typeof returned === "function" ? returned : () => {};
+    try {
+      const args = entry.args === undefined ? [] : entry.args(box);
+      const before = runJsonAny(box.project, box.home, ["doctor", ...args]);
+      const found = problem(before.envelope, entry.id);
+      assert.ok(
+        found,
+        entry.id + " not reported: " + JSON.stringify(problemIds(before.envelope)),
+      );
+      const expectedExecutable = entry.kind !== "placeholder";
+      assert.equal(found.remediationExecutable, expectedExecutable, entry.id);
+      if (entry.kind === "placeholder") {
+        assert.ok(entry.why, entry.id + " must document why the remediation is not executable");
+        return;
+      }
+      const ran = runRemediation(box, found.remediation);
+      assert.equal(
+        ran.status,
+        0,
+        entry.id + " remediation failed: " + found.remediation + " -> " + (ran.stderr || ran.stdout),
+      );
+      const after = runJsonAny(box.project, box.home, ["doctor", ...args]);
+      assert.equal(after.status, 0, entry.id + " still exits " + after.status);
+      assert.equal(
+        problemIds(after.envelope).includes(entry.id),
+        false,
+        entry.id + " is still reported",
+      );
+    } finally {
+      cleanup();
+    }
+  });
+}
+
+
+test("doctor reports dangling session symlinks as integrity 4 with a runnable action", (t) => {
+  const box = sandbox(t);
+  const id = initProject(box.project, box.home, buildStore(box.home));
+
+  // A: dangling session.json symlink.
+  const session = sessionPath(box.project);
+  rmSync(session);
+  symlinkSync(path.join(box.root, "nowhere.json"), session);
+  const first = runJson(box.project, box.home, ["doctor"], 4);
+  const firstProblem = problem(first, "SESSION_SYMLINK");
+  assert.ok(firstProblem, JSON.stringify(first.data.problems));
+  assert.equal(
+    firstProblem.remediation,
+    "rm " + session + " && cd " + box.project + " && nuxt-skills init --force --snapshot " + id,
+  );
+  assert.equal(firstProblem.remediationExecutable, true);
+  assert.equal(problem(first, "SESSION_UNREADABLE"), undefined);
+  const ranFirst = runRemediation(box, firstProblem.remediation);
+  assert.equal(ranFirst.status, 0, ranFirst.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+
+  // B: dangling .nuxt-skills directory symlink.
+  const directory = path.join(box.project, ".nuxt-skills");
+  rmSync(directory, { recursive: true, force: true });
+  symlinkSync(path.join(box.root, "nowhere-dir"), directory);
+  const second = runJson(box.project, box.home, ["doctor"], 4);
+  const secondProblem = problem(second, "SESSION_SYMLINK");
+  assert.ok(secondProblem, JSON.stringify(second.data.problems));
+  assert.equal(
+    secondProblem.remediation,
+    "rm " + directory + " && cd " + box.project + " && nuxt-skills init --force --snapshot " + id,
+  );
+  assert.equal(problem(second, "SESSION_MISSING"), undefined);
+  const ranSecond = runRemediation(box, secondProblem.remediation);
+  assert.equal(ranSecond.status, 0, ranSecond.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+});
+
+test("doctor's stale-pin remediation names a verified pin when the session pin is missing", (t) => {
+  const box = sandbox(t);
+  const first = initProject(box.project, box.home, buildStore(box.home));
+  const second = buildVariant(box.home, box.root, "stale-missing");
+  const activated = run(box.project, box.home, ["snapshot", "activate", second]);
+  assert.equal(activated.status, 0, activated.stderr);
+  rmSync(snapshotDirectory(box.home, second), { recursive: true, force: true });
+
+  const envelope = runJson(box.project, box.home, ["doctor"], 4);
+  const stale = problem(envelope, "SESSION_STALE_PIN");
+  assert.ok(stale, JSON.stringify(envelope.data.problems));
+  assert.equal(stale.remediation, "cd " + box.project + " && nuxt-skills init --force --snapshot " + first);
+
+  const ran = runRemediation(box, stale.remediation);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+  assert.equal(run(box.project, box.home, ["verify"]).status, 0);
+});
+
+
+test("doctor's invalid-config hint honors a custom store from the user config", (t) => {
+  const box = sandbox(t);
+  const id = buildSnapshot({
+    corpusRoot: CORPUS_ROOT,
+    storeDir: path.join(box.home, "custom-store"),
+  }).id;
+  writeFileSync(path.join(box.home, "config.toml"), 'store = "custom-store"\n');
+  const config = configPath(box.project);
+  writeFileSync(config, 'snapshot = "not-a-snapshot"\n');
+
+  const envelope = runJson(box.project, box.home, ["doctor"], 5);
+  const invalid = problem(envelope, "CONFIG_INVALID");
+  assert.ok(invalid, JSON.stringify(envelope.data.problems));
+  assert.equal(
+    invalid.remediation,
+    "mv " + config + " " + config + ".invalid && cd " + box.project + " && nuxt-skills init --force --snapshot " + id,
+  );
+
+  const ran = runRemediation(box, invalid.remediation);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(run(box.project, box.home, ["doctor"]).status, 0);
+  assert.equal(run(box.project, box.home, ["verify"]).status, 0);
 });
