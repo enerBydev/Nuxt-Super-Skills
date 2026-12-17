@@ -321,7 +321,7 @@ test("the CLI depends only on the workspace core and has exact dev pins", () => 
 
 test("the CLI package metadata matches the workspace contract", () => {
   assert.equal(cliPackage.name, "@nuxt-skills/cli");
-  assert.equal(cliPackage.private, true);
+  assert.notEqual(cliPackage.private, true, "the CLI package must be publishable");
   assert.equal(cliPackage.type, "module");
   assert.equal(cliPackage.engines?.node, ">=22");
   assert.deepEqual(cliPackage.bin, { "nuxt-skills": "./dist/main.js" });
