@@ -353,7 +353,7 @@ export function assertResourceSize(size: number, limits: ResourceLimits, uri: st
   }
 }
 
-function provenanceFailure(error: unknown, uri: string): ResourceError {
+export function provenanceFailure(error: unknown, uri: string): ResourceError {
   if (isProvenanceError(error)) {
     return new ResourceError(
       RESOURCE_ERROR_CODES.RESOURCE_READ_FAILED,

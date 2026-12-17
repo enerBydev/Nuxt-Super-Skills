@@ -11,8 +11,10 @@
  * through the protocol with MIME type, size and provenance; strict URI
  * rejection (traversal, absolute, backslash, NUL, percent-encoded,
  * query/fragment, empty segments, case, overlong and non-ASCII); unknown
- * resources with the MCP resource-not-found error; oversized resources
- * refused whole (never truncated); symlinked units never followed;
+ * resources with the MCP resource-not-found error; a registry unit changed
+ * after startup mapped to RESOURCE_READ_FAILED instead of INTERNAL_ERROR;
+ * oversized resources refused whole (never truncated); symlinked units never
+ * followed;
  * byte-identical repeats; a full-tree fingerprint with nanosecond mtimes
  * proving reads never modify the snapshot; strict params; and the
  * subscribe:false capability declaration.
@@ -493,6 +495,26 @@ test("resources/read rejects traversal, absolute, backslash, NUL and encoded URI
         assert.ok(error.data.uri.endsWith("\u2026"));
         assert.ok(uri.startsWith(error.data.uri.slice(0, -1)));
       }
+    }
+  });
+});
+
+test("a registry unit changed after startup maps to RESOURCE_READ_FAILED, never INTERNAL_ERROR", async (t) => {
+  const box = sandbox(t);
+  pin(box);
+  const registry = path.join(snapshotDirectory(box), "sources", "registry.toml");
+  const uri = SCHEME + "sources/nuxt-docs";
+  await withServer(box, async (client) => {
+    // Mutate only after the server has pinned and verified the snapshot.
+    writeFileSync(registry, readFileSync(registry, "utf8") + "\n# tampered after startup\n");
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await client.request("resources/read", { uri });
+      const error = expectReadError(response, -32603, "RESOURCE_READ_FAILED");
+      assert.equal(error.message, "Internal error");
+      assert.equal(error.data.uri, uri);
+      assert.equal(error.data.cause, "SNAPSHOT_UNIT_CHANGED");
+      assert.equal(response.result, undefined);
+      assert.ok(!JSON.stringify(response).includes(box.root));
     }
   });
 });

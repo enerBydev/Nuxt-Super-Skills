@@ -31,6 +31,7 @@ import {
   type ParsedResourceUri,
   type ResourceContent,
   type ResourceLimits,
+  provenanceFailure,
   requireResourceContext,
   resourceCitations,
   resourceContent,
@@ -66,15 +67,10 @@ export function resolveSourceResource(
     if (isProvenanceError(error) && error.code === "PROVENANCE_SOURCE_UNKNOWN") {
       throw resourceNotFound(parsed.raw, `unknown source ${JSON.stringify(parsed.path)}`);
     }
-    if (isProvenanceError(error)) {
-      throw new ResourceError(
-        RESOURCE_ERROR_CODES.RESOURCE_READ_FAILED,
-        "the provenance of the source could not be resolved",
-        parsed.raw,
-        { cause: error.code },
-      );
-    }
-    throw error;
+    // Any other provenance, snapshot-context or filesystem failure (for
+    // example a registry unit changed after startup) is the documented
+    // RESOURCE_READ_FAILED with its cause, never a bare INTERNAL_ERROR.
+    throw provenanceFailure(error, parsed.raw);
   }
   const citation = resourceCitations(runtime, [parsed.path], parsed.raw)[0] ?? "";
   const units = sourceUnits(context, parsed.path);
