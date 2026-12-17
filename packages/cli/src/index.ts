@@ -131,6 +131,13 @@ export {
   type SourceUnitItem,
 } from "./commands/source.js";
 export {
+  mapUpdateError,
+  runUpdateCommand,
+  type UpdateData,
+  type UpdateOptions,
+  type UpdateOutcome,
+} from "./commands/update.js";
+export {
   SNAPSHOT_SUBCOMMANDS,
   parseSnapshotIdArgument,
   parseSnapshotSubcommand,

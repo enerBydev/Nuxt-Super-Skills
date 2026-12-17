@@ -20,12 +20,14 @@ canonical record and a stable citation, and a determinism suite that runs the
 full offline pipeline in separate processes under different locales, time
 zones and file creation orders and compares raw output bytes. The initial Nuxt skill package (router, six domain skills, six references,
 source registry and lockfile) is canonical content in this repository. The
-runtime CLI has its M2 skeleton and six commands: `init` (create the
+runtime CLI has its M2 skeleton and seven commands: `init` (create the
 project configuration and session pin offline), `list`, `get` and `search`
 (consume the session-pinned snapshot), `source` (the pinned provenance
-record and its derived units) and `snapshot` (`list`, `show`, `verify` and
-`activate`), all with human and `--json` output; the remaining commands and
-the MCP server that will serve the content are not implemented yet.
+record and its derived units), `snapshot` (`list`, `show`, `verify` and
+`activate`) and `update` (install a verified snapshot from a local bundle,
+optionally activating it), all with human and `--json` output; the remaining
+commands and the MCP server that will serve the content are not implemented
+yet.
 
 | Capability | State |
 | --- | --- |
@@ -47,7 +49,7 @@ the MCP server that will serve the content are not implemented yet.
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
 | Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
-| `nuxt-skills` CLI | Skeleton and six commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`); remaining commands planned (M2) |
+| `nuxt-skills` CLI | Skeleton and seven commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`); remaining commands planned (M2) |
 | Read-only MCP server | Planned (M3) |
 | Host adapters | Planned (M3) |
 | Distribution and `v0.1.0` release | Planned (M4) |
@@ -86,7 +88,7 @@ The full design is in the public documentation:
 │   │   ├── test/        node:test suite against the built package
 │   │   ├── test-support/ shared pipeline and golden-review helpers
 │   │   └── dist/        generated build output (never committed)
-│   └── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init/list/get/search/source/snapshot
+│   └── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init/list/get/search/source/snapshot/update
 │       ├── src/         canonical TypeScript source
 │       ├── test/        subprocess and contract tests against the built binary
 │       ├── test-support/ shared subprocess helper

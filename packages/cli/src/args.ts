@@ -65,6 +65,18 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       description: "Verify every installed snapshot (only with `snapshot verify`)",
     }),
   ]),
+  update: Object.freeze([
+    Object.freeze({
+      name: "--bundle",
+      argument: "<path>",
+      description: "Install the snapshot in this local bundle directory",
+    }),
+    Object.freeze({
+      name: "--activate",
+      argument: null,
+      description: "Pin the installed snapshot in the project session",
+    }),
+  ]),
   search: Object.freeze([
     Object.freeze({ name: "--limit", argument: "<n>", description: "Maximum ranked hits, 1-50 (default 10)" }),
     Object.freeze({
@@ -109,6 +121,10 @@ export interface GlobalOptions {
   readonly force: boolean;
   /** `snapshot verify --all` flag; command-scoped. */
   readonly all: boolean;
+  /** `update --bundle` value; validated by the command. */
+  readonly bundle: string | null;
+  /** `update --activate` flag; command-scoped. */
+  readonly activate: boolean;
   /** `list --kind` value; validated by the command. */
   readonly kind: string | null;
   /** `search --limit` value; validated by the command. */
@@ -288,6 +304,8 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     version: flags.has("--version"),
     force: flags.has("--force"),
     all: flags.has("--all"),
+    bundle: optionValues.get("--bundle") ?? null,
+    activate: flags.has("--activate"),
     kind: optionValues.get("--kind") ?? null,
     limit: optionValues.get("--limit") ?? null,
     maxTokens: optionValues.get("--max-tokens") ?? null,

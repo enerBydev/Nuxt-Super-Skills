@@ -53,7 +53,7 @@ test("--json --help emits a valid help envelope on stdout", () => {
   assert.equal(envelope.ok, true);
   assert.equal(envelope.data.name, "nuxt-skills");
   assert.equal(envelope.data.version, cliPackage.version);
-  assert.deepEqual(envelope.data.commands, ["init", "list", "get", "search", "source", "snapshot"]);
+  assert.deepEqual(envelope.data.commands, ["init", "list", "get", "search", "source", "snapshot", "update"]);
   assert.equal(envelope.data.globalOptions.length, 8);
   assert.equal(envelope.data.exitCodes.length, 7);
 });
