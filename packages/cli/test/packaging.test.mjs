@@ -1,13 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildSnapshot, toPosixPath } from "@nuxt-skills/core";
 import { binaryPath, cliRoot, indexUrl, parseJson, repoRoot, runBinary } from "../test-support/cli.mjs";
 import { validateEnvelope } from "../dist/index.js";
 
 const cliPackage = JSON.parse(readFileSync(path.join(cliRoot, "package.json"), "utf8"));
+const corePackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "core", "package.json"), "utf8"));
+const FIXTURE_CORPUS = path.join(repoRoot, "packages", "core", "test", "fixtures", "corpus");
+
+const compareStrings = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+const posix = (value) => value.split(path.sep).join("/");
+
+/* ------------------------------------------------------------------ */
+/* workspace binary                                                    */
+/* ------------------------------------------------------------------ */
 
 test("the built entry point exists and keeps the node shebang", () => {
   assert.ok(existsSync(binaryPath), "npm test must build packages/cli before testing");
@@ -132,6 +153,330 @@ test("importing the programmatic entry point performs no I/O", () => {
   assert.equal(result.stderr, "");
 });
 
+/* ------------------------------------------------------------------ */
+/* packaging helpers                                                   */
+/* ------------------------------------------------------------------ */
+
+function npmInvocation() {
+  const execPath = process.env.npm_execpath;
+  if (execPath && execPath.endsWith(".js")) return { command: process.execPath, args: [execPath] };
+  return { command: process.platform === "win32" ? "npm.cmd" : "npm", args: [] };
+}
+
+function runNpm(args, options = {}) {
+  const invocation = npmInvocation();
+  const result = spawnSync(invocation.command, [...invocation.args, ...args], {
+    encoding: "utf8",
+    timeout: 120_000,
+    ...options,
+  });
+  if (result.error) throw result.error;
+  assert.equal(
+    result.status,
+    0,
+    `npm ${args.join(" ")} failed (${result.status}):\n${result.stdout}\n${result.stderr}`,
+  );
+  return result;
+}
+
+function packWorkspace(directory, destination) {
+  const result = runNpm(["pack", "--json", "--pack-destination", destination, "--loglevel", "error"], {
+    cwd: directory,
+  });
+  const parsed = JSON.parse(result.stdout);
+  // npm 10 prints an array; npm 12 prints an object keyed by package name.
+  const record = Array.isArray(parsed) ? parsed.at(-1) : Object.values(parsed).at(-1);
+  const tarball = path.join(destination, record.filename);
+  assert.ok(existsSync(tarball), `npm pack produced no tarball: ${result.stdout}`);
+  return tarball;
+}
+
+function tarballEntries(tarball) {
+  return execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean)
+    .map((entry) => entry.replace(/^package\//, ""))
+    .filter((entry) => entry.length > 0 && !entry.endsWith("/"))
+    .sort(compareStrings);
+}
+
+function tarballFile(tarball, file) {
+  return execFileSync("tar", ["-xzf", tarball, "-O", `package/${file}`], { encoding: "utf8" });
+}
+
+function expectedPackedEntries() {
+  const distRoot = path.join(cliRoot, "dist");
+  const distFiles = readdirSync(distRoot, { recursive: true })
+    .map((entry) => posix(entry))
+    .filter((entry) => entry.endsWith(".js") || entry.endsWith(".d.ts"))
+    .map((entry) => `dist/${entry}`);
+  return ["LICENSE", "README.md", "package.json", ...distFiles].sort(compareStrings);
+}
+
+function installedBin(prefix) {
+  return path.join(prefix, "node_modules", ".bin", process.platform === "win32" ? "nuxt-skills.cmd" : "nuxt-skills");
+}
+
+function runInstalled(bin, args, options = {}) {
+  const result = spawnSync(bin, args, {
+    encoding: "utf8",
+    timeout: 30_000,
+    shell: process.platform === "win32",
+    ...options,
+  });
+  if (result.error) throw result.error;
+  return result;
+}
+
+function collectAbsolutePathStrings(value, trail = "$", found = []) {
+  if (typeof value === "string") {
+    if (/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value)) found.push({ trail, value });
+  } else if (Array.isArray(value)) {
+    value.forEach((entry, index) => collectAbsolutePathStrings(entry, `${trail}[${index}]`, found));
+  } else if (value !== null && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value)) {
+      collectAbsolutePathStrings(entry, `${trail}.${key}`, found);
+    }
+  }
+  return found;
+}
+
+function assertPosixPaths(value, { requirePath = false } = {}) {
+  const paths = collectAbsolutePathStrings(value);
+  if (requirePath) assert.ok(paths.length > 0, "the envelope carries no absolute path to check");
+  for (const { trail, value: serialized } of paths) {
+    assert.ok(!serialized.includes("\\"), `${trail} is not POSIX: ${serialized}`);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* packed tarball                                                      */
+/* ------------------------------------------------------------------ */
+
+test("the packed CLI tarball is clean, installable and runs from the prefix", { timeout: 300_000 }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "nuxt-skills-pack-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const packDir = path.join(root, "pack");
+  mkdirSync(packDir);
+
+  assert.ok(existsSync(binaryPath), "npm test must build packages/cli before packing");
+  const cliTarball = packWorkspace(cliRoot, packDir);
+  const coreTarball = packWorkspace(path.join(repoRoot, "packages", "core"), packDir);
+
+  await t.test("contains exactly the intended files", () => {
+    const entries = tarballEntries(cliTarball);
+    assert.deepEqual(
+      entries,
+      expectedPackedEntries(),
+      "the tarball contents changed; update the files field and documentation",
+    );
+    const forbidden = entries.filter(
+      (entry) =>
+        /^(?:test|test-support|src|contracts|docs|scripts)\//.test(entry) ||
+        /(?:^|\/)(?:test|tests|fixtures)(?:\/|$)/.test(entry) ||
+        entry === "tsconfig.json" ||
+        entry.endsWith(".map") ||
+        entry.endsWith(".mjs") ||
+        entry.endsWith(".tsbuildinfo") ||
+        (entry.endsWith(".ts") && !entry.endsWith(".d.ts")),
+    );
+    assert.deepEqual(forbidden, [], `the tarball ships internal files: ${forbidden.join(", ")}`);
+    assert.equal(tarballFile(cliTarball, "dist/main.js").split("\n", 1)[0], "#!/usr/bin/env node");
+  });
+
+  await t.test("package metadata is publishable and matches the workspace", () => {
+    const packed = JSON.parse(tarballFile(cliTarball, "package.json"));
+    assert.equal(packed.name, "@nuxt-skills/cli");
+    assert.equal(packed.version, cliPackage.version);
+    assert.notEqual(packed.private, true, "the published package must not be private");
+    assert.equal(packed.type, "module");
+    assert.equal(packed.engines?.node, ">=22");
+    assert.deepEqual(packed.bin, { "nuxt-skills": "./dist/main.js" });
+    assert.equal(packed.main, "./dist/index.js");
+    assert.equal(packed.types, "./dist/index.d.ts");
+    assert.equal(packed.exports?.["."]?.import, "./dist/index.js");
+    assert.equal(packed.exports?.["."]?.types, "./dist/index.d.ts");
+    assert.equal(packed.exports?.["./package.json"], "./package.json");
+    assert.deepEqual(packed.files, ["dist", "!dist/**/*.map", "README.md", "LICENSE"]);
+    assert.equal(packed.publishConfig?.access, "public");
+    assert.equal(packed.license, "MIT");
+    assert.equal(packed.repository?.directory, "packages/cli");
+    assert.deepEqual(packed.dependencies, { "@nuxt-skills/core": corePackage.version });
+    assert.equal(packed.devDependencies, undefined);
+  });
+
+  await t.test("installs into a temporary prefix and exposes a working bin", async () => {
+    const prefix = path.join(root, "prefix");
+    const home = path.join(root, "home");
+    const project = path.join(root, "project");
+    mkdirSync(home);
+    mkdirSync(project);
+    runNpm(
+      [
+        "install",
+        "--prefix",
+        prefix,
+        "--no-audit",
+        "--no-fund",
+        "--ignore-scripts",
+        "--no-package-lock",
+        "--offline",
+        coreTarball,
+        cliTarball,
+      ],
+      { cwd: root, env: { ...process.env, HOME: home } },
+    );
+
+    const bin = installedBin(prefix);
+    assert.ok(existsSync(bin), `the install did not expose ${bin}`);
+    const realPrefix = realpathSync(prefix);
+    const realBin = realpathSync(bin);
+    assert.ok(realBin.startsWith(realPrefix + path.sep), `the bin escapes the prefix: ${realBin}`);
+    assert.ok(!realBin.startsWith(realpathSync(repoRoot) + path.sep), `the bin resolves the workspace: ${realBin}`);
+    const realCore = realpathSync(path.join(prefix, "node_modules", "@nuxt-skills", "core"));
+    assert.ok(realCore.startsWith(realPrefix + path.sep), `the core escapes the prefix: ${realCore}`);
+
+    const env = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      NUXT_SKILLS_HOME: home,
+      NUXT_SKILLS_SNAPSHOT: "",
+      XDG_CONFIG_HOME: path.join(home, ".config"),
+    };
+
+    const help = runInstalled(bin, ["--help"], { cwd: project, env });
+    assert.equal(help.status, 0, help.stderr);
+    assert.equal(help.stderr, "");
+    assert.match(help.stdout, /^nuxt-skills 0\.0\.0\n/);
+    assert.match(help.stdout, /Usage: nuxt-skills \[global options\] <command> \[command options\]/);
+
+    const version = runInstalled(bin, ["--version"], { cwd: project, env });
+    assert.equal(version.status, 0, version.stderr);
+    assert.equal(version.stderr, "");
+    assert.equal(version.stdout, `nuxt-skills ${cliPackage.version}\n`);
+
+    const installed = await import(
+      pathToFileURL(path.join(prefix, "node_modules", "@nuxt-skills", "cli", "dist", "index.js")).href
+    );
+    const helpJson = runInstalled(bin, ["--json", "--help"], { cwd: project, env });
+    assert.equal(helpJson.status, 0, helpJson.stderr);
+    const helpEnvelope = JSON.parse(helpJson.stdout);
+    assert.deepEqual(installed.validateEnvelope(helpEnvelope), []);
+    assert.equal(helpEnvelope.data.version, cliPackage.version);
+
+    const snapshotId = buildSnapshot({ corpusRoot: FIXTURE_CORPUS, storeDir: path.join(home, "snapshots") }).id;
+    const init = runInstalled(bin, ["--json", "init", "--snapshot", snapshotId], { cwd: project, env });
+    assert.equal(init.status, 0, init.stderr);
+    assert.equal(init.stderr, "");
+    const initEnvelope = JSON.parse(init.stdout);
+    assert.deepEqual(installed.validateEnvelope(initEnvelope), []);
+    assert.equal(initEnvelope.command, "init");
+    assert.equal(initEnvelope.snapshotId, snapshotId);
+    assert.equal(initEnvelope.data.home, posix(home));
+    assert.equal(initEnvelope.data.snapshotStore, posix(path.join(home, "snapshots")));
+    assert.equal(initEnvelope.data.configFile, posix(path.join(project, "nuxt-skills.toml")));
+    assert.equal(initEnvelope.data.sessionFile, posix(path.join(project, ".nuxt-skills", "session.json")));
+    assertPosixPaths(initEnvelope, { requirePath: true });
+
+    const list = runInstalled(bin, ["--json", "list", "--kind", "skill"], { cwd: project, env });
+    assert.equal(list.status, 0, list.stderr);
+    const listEnvelope = JSON.parse(list.stdout);
+    assert.deepEqual(installed.validateEnvelope(listEnvelope), []);
+    assert.equal(listEnvelope.snapshotId, snapshotId);
+    assert.ok(listEnvelope.data.items.length > 0, "the installed CLI listed no skill");
+    assertPosixPaths(listEnvelope);
+
+    if (process.platform === "win32") {
+      t.diagnostic("the backslash-in-home case is skipped because a backslash is a separator on Windows");
+    } else {
+      // A literal backslash is a legal directory character on Linux, so this
+      // executes the Windows normalization branch of every serialization site.
+      const winHome = path.join(root, "home\\win");
+      const winProject = path.join(root, "project-win");
+      mkdirSync(winHome);
+      mkdirSync(winProject);
+      const winEnv = { ...env, HOME: winHome, USERPROFILE: winHome, NUXT_SKILLS_HOME: winHome };
+      const winSnapshot = buildSnapshot({ corpusRoot: FIXTURE_CORPUS, storeDir: path.join(winHome, "snapshots") }).id;
+      const winInit = runInstalled(bin, ["--json", "init", "--snapshot", winSnapshot], { cwd: winProject, env: winEnv });
+      assert.equal(winInit.status, 0, winInit.stderr);
+      assert.ok(!winInit.stdout.includes("\\"), "a serialized path kept a native backslash");
+      const winEnvelope = JSON.parse(winInit.stdout);
+      assert.deepEqual(installed.validateEnvelope(winEnvelope), []);
+      assert.equal(winEnvelope.data.home, winHome.replace(/\\/g, "/"));
+      assert.equal(winEnvelope.data.snapshotStore, path.join(winHome, "snapshots").replace(/\\/g, "/"));
+      assertPosixPaths(winEnvelope, { requirePath: true });
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* path serialization across platforms                                 */
+/* ------------------------------------------------------------------ */
+
+test("toPosixPath serializes win32-style paths with forward slashes", () => {
+  assert.equal(path.win32.sep, "\\", "the fixture must be native Windows style");
+  const drivePath = path.win32.join("C:\\Users\\enerby", "Github_Proyectos", ".nuxt-skills", "session.json");
+  assert.ok(drivePath.includes("\\"), "path.win32.join must produce backslashes");
+  const cases = [
+    [drivePath, "C:/Users/enerby/Github_Proyectos/.nuxt-skills/session.json"],
+    [path.win32.join("D:\\", "a", "b"), "D:/a/b"],
+    ["C:\\", "C:/"],
+    ["C:\\dir\\", "C:/dir/"],
+    ["\\\\server\\share\\dir", "//server/share/dir"],
+    ["mixed/separators\\here", "mixed/separators/here"],
+    [".\\relative\\file", "./relative/file"],
+    ["already/posix", "already/posix"],
+  ];
+  for (const [input, expected] of cases) {
+    const output = toPosixPath(input);
+    assert.equal(output, expected, input);
+    assert.ok(!output.includes("\\"), `${input} kept a backslash`);
+  }
+  assert.throws(() => toPosixPath(""), /path must be a non-empty string/);
+});
+
+test("no CLI serialization site interpolates native path separators", () => {
+  const NATIVE_SEPARATOR = path.win32.sep;
+  const srcRoot = path.join(cliRoot, "src");
+  const files = readdirSync(srcRoot, { recursive: true })
+    .map((entry) => path.join(srcRoot, entry))
+    .filter((file) => file.endsWith(".ts"));
+  assert.ok(files.length >= 5);
+  const violations = [];
+  for (const file of files) {
+    const where = posix(path.relative(repoRoot, file));
+    const code = readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
+      .split("\n")
+      .map((line) => line.replace(/\/\/.*$/, ""));
+    code.forEach((line, index) => {
+      const at = `${where}:${index + 1}`;
+      if (/\bsep\b/.test(line)) violations.push(`${at}: native sep identifier`);
+      if (/\bpath\.win32\b/.test(line)) violations.push(`${at}: path.win32`);
+      // A Windows separator in source is a doubled backslash (a single one is
+      // an escape such as \n). The only allowed pair is the POSIX shell quote
+      // in doctor.ts.
+      if (line.includes(NATIVE_SEPARATOR + NATIVE_SEPARATOR) && !/replace\(\/'\/g/.test(line)) {
+        violations.push(`${at}: native separator literal`);
+      }
+    });
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("the declared bin target is the built entry point", () => {
+  // npm links the workspace bin only when its target exists at install time, so a
+  // fresh checkout runs it as `node packages/cli/dist/main.js` (or `npm exec -w
+  // @nuxt-skills/cli -- nuxt-skills`); the link itself is not part of the contract.
+  assert.equal(cliPackage.bin?.["nuxt-skills"], "./dist/main.js");
+  assert.ok(existsSync(path.resolve(cliRoot, cliPackage.bin["nuxt-skills"])));
+});
+
+/* ------------------------------------------------------------------ */
+/* stream failure behavior                                             */
+/* ------------------------------------------------------------------ */
+
 function waitForExit(child, timeoutMs = 15_000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -243,10 +588,4 @@ test("NUXT_SKILLS_DEBUG=1 with a destroyed stderr pipe exits 1 within the bound"
   const { code, signal } = await waitForExit(child);
   assert.equal(code, 1);
   assert.equal(signal, null);
-});test("the declared bin target is the built entry point", () => {
-  // npm links the workspace bin only when its target exists at install time, so a
-  // fresh checkout runs it as `node packages/cli/dist/main.js` (or `npm exec -w
-  // @nuxt-skills/cli -- nuxt-skills`); the link itself is not part of the contract.
-  assert.equal(cliPackage.bin?.["nuxt-skills"], "./dist/main.js");
-  assert.ok(existsSync(path.resolve(cliRoot, cliPackage.bin["nuxt-skills"])));
 });
