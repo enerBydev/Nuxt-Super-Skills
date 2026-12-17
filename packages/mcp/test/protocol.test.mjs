@@ -42,6 +42,7 @@ import {
 
 const mcpRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serverPath = path.join(mcpRoot, "dist", "index.js");
+const shutdownHelperPath = path.join(mcpRoot, "test-support", "shutdown-helper.mjs");
 const packageJson = JSON.parse(readFileSync(path.join(mcpRoot, "package.json"), "utf8"));
 
 const INITIALIZE = (id, version) => ({
@@ -57,8 +58,8 @@ const INITIALIZE = (id, version) => ({
 
 /** One spawned server with a line-oriented JSON-RPC client over its pipes. */
 class StdioClient {
-  constructor() {
-    this.child = spawn(process.execPath, [serverPath], { stdio: ["pipe", "pipe", "pipe"] });
+  constructor(entry = serverPath, args = []) {
+    this.child = spawn(process.execPath, [entry, ...args], { stdio: ["pipe", "pipe", "pipe"] });
     this.buffer = "";
     this.lines = [];
     this.waiters = [];
@@ -133,6 +134,16 @@ class StdioClient {
     assert.deepEqual(response.result, {});
   }
 
+  async waitForStderr(fragment, timeoutMs = 5000) {
+    const started = Date.now();
+    while (!this.stderr.includes(fragment)) {
+      if (Date.now() - started > timeoutMs) {
+        throw new Error("timed out waiting for stderr: " + fragment);
+      }
+      await delay(10);
+    }
+  }
+
   close() {
     this.child.stdin.end();
   }
@@ -148,8 +159,8 @@ class StdioClient {
   }
 }
 
-async function withServer(run) {
-  const client = new StdioClient();
+async function withServer(run, entry, args) {
+  const client = new StdioClient(entry, args);
   try {
     await run(client);
   } finally {
@@ -159,6 +170,12 @@ async function withServer(run) {
     }
     await client.exit;
   }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function assertJsonRpc(response) {
@@ -486,6 +503,104 @@ test("SIGTERM shuts the server down cleanly", async () => {
   await client.nextJson();
   client.child.kill("SIGTERM");
   const exit = await client.waitExit();
+  assert.deepEqual(exit, { code: 0, signal: null });
+});
+
+test("shutdown grace: a hanging request under SIGTERM exits 1 at the deadline with no output", async () => {
+  await withServer(
+    async (client) => {
+      client.send({ jsonrpc: "2.0", id: "hang", method: "test/hang" });
+      await client.waitForStderr("handler-started");
+      const started = Date.now();
+      client.child.kill("SIGTERM");
+      const exit = await client.waitExit(8000);
+      const elapsed = Date.now() - started;
+      assert.deepEqual(exit, { code: 1, signal: null });
+      assert.ok(elapsed < 2600, "shutdown took " + elapsed + " ms");
+      assert.deepEqual(client.lines, [], "no protocol output after shutdown");
+    },
+    shutdownHelperPath,
+    ["hang"],
+  );
+});
+
+test("shutdown grace: a hanging request under EOF exits 1 at the deadline with no output", async () => {
+  await withServer(
+    async (client) => {
+      client.send({ jsonrpc: "2.0", id: "hang", method: "test/hang" });
+      await client.waitForStderr("handler-started");
+      const started = Date.now();
+      client.close();
+      const exit = await client.waitExit(8000);
+      const elapsed = Date.now() - started;
+      assert.deepEqual(exit, { code: 1, signal: null });
+      assert.ok(elapsed < 2600, "shutdown took " + elapsed + " ms");
+      assert.deepEqual(client.lines, [], "no protocol output after shutdown");
+    },
+    shutdownHelperPath,
+    ["hang"],
+  );
+});
+
+test("shutdown grace: a 3 s handler under SIGTERM is cut at the deadline", async () => {
+  await withServer(
+    async (client) => {
+      client.send({ jsonrpc: "2.0", id: "slow", method: "test/slow" });
+      await client.waitForStderr("handler-started");
+      const started = Date.now();
+      client.child.kill("SIGTERM");
+      const exit = await client.waitExit(8000);
+      const elapsed = Date.now() - started;
+      assert.deepEqual(exit, { code: 1, signal: null });
+      assert.ok(elapsed < 2600, "shutdown took " + elapsed + " ms");
+      assert.deepEqual(client.lines, [], "the late result must not be written");
+    },
+    shutdownHelperPath,
+    ["slow"],
+  );
+});
+
+test("shutdown grace: a request that settles within the grace is drained with exit 0", async () => {
+  await withServer(
+    async (client) => {
+      client.send({ jsonrpc: "2.0", id: "delayed", method: "test/delayed" });
+      await client.waitForStderr("handler-started");
+      client.child.kill("SIGTERM");
+      const exit = await client.waitExit(8000);
+      assert.deepEqual(exit, { code: 0, signal: null });
+      const response = await client.nextJson(3000);
+      assert.equal(response.id, "delayed");
+      assert.deepEqual(response.result, {});
+    },
+    shutdownHelperPath,
+    ["delayed"],
+  );
+});
+
+test("EOF after a fast request still writes its response and exits 0", async () => {
+  await withServer(
+    async (client) => {
+      client.send({ jsonrpc: "2.0", id: "fast", method: "test/fast" });
+      client.close();
+      const response = await client.nextJson(3000);
+      assert.equal(response.id, "fast");
+      assert.deepEqual(response.result, {});
+      const exit = await client.waitExit(8000);
+      assert.deepEqual(exit, { code: 0, signal: null });
+    },
+    shutdownHelperPath,
+    ["fast"],
+  );
+});
+
+test("SIGTERM with no request in flight exits 0", async () => {
+  const client = new StdioClient(shutdownHelperPath, ["fast"]);
+  // A completed request proves the server installed its signal handlers:
+  // sending SIGTERM before that would terminate the process by default.
+  client.send({ jsonrpc: "2.0", id: "warm", method: "test/fast" });
+  await client.nextJson();
+  client.child.kill("SIGTERM");
+  const exit = await client.waitExit(8000);
   assert.deepEqual(exit, { code: 0, signal: null });
 });
 

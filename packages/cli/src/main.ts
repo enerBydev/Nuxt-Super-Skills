@@ -226,6 +226,9 @@ export async function runCli(argv: readonly string[], io: CliIO = processIO): Pr
   } catch (error) {
     if (error instanceof ArgsError) {
       command = commandLabel(error.command);
+      // The command token was already seen: keep stdout protocol-clean even
+      // when a later argument fails to parse.
+      if (error.command === "mcp") mcpMode = true;
     }
     outcome = { kind: "error", error };
   }

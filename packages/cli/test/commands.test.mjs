@@ -34,6 +34,13 @@ test("mcp validates its invocation before starting the server and never writes a
   assert.match(extra.stderr, /USAGE_UNEXPECTED_ARGUMENT/);
 });
 
+test("mcp keeps stdout protocol-clean when a later argument fails to parse", () => {
+  const result = runBinary(["--json", "mcp", "--bogus"]);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /USAGE_UNKNOWN_OPTION/);
+});
+
 test("an unknown command exits 2 and prints usage to stderr", () => {
   const result = runBinary(["frobnicate"]);
   assert.equal(result.status, 2);

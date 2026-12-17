@@ -39,6 +39,7 @@ import {
   type IncomingRequest,
   type JsonRpcResponse,
   type JsonValue,
+  type LineFrame,
 } from "./protocol.js";
 
 /** Name reported in `initialize.serverInfo` and used as the MCP server name. */
@@ -115,6 +116,13 @@ export interface McpServer {
   handleLine(line: string): Promise<string | null>;
   /** Wait until no request is in flight or the timeout expires; true if idle. */
   drain(timeoutMs: number): Promise<boolean>;
+  /**
+   * Abort every request currently in flight, clearing its request-timeout
+   * timer. A handler that ignores the signal stays pending until it settles on
+   * its own; the shutdown deadline in `runMcpServer` decides when to stop
+   * waiting. Returns how many requests were aborted.
+   */
+  abortInFlight(): number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -203,25 +211,37 @@ function runWithTimeout(
 ): Promise<JsonValue> {
   return new Promise<JsonValue>((resolve, reject) => {
     let settled = false;
+    const finish = (): void => {
+      settled = true;
+      clearTimeout(timer);
+      controller.signal.removeEventListener("abort", onAbort);
+    };
+    // A shutdown aborts the controller: stop the request timer but leave the
+    // handler pending, so the shutdown deadline decides whether to wait.
+    // Settling here would report a successful drain for a stuck handler.
+    function onAbort(): void {
+      if (settled) return;
+      clearTimeout(timer);
+    }
+    controller.signal.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => {
       if (settled) return;
-      settled = true;
+      finish();
       controller.abort();
       reject(new RequestTimeoutFailure());
     }, timeoutMs);
+    if (controller.signal.aborted) clearTimeout(timer);
     Promise.resolve()
       .then(operation)
       .then(
         (value) => {
           if (settled) return;
-          settled = true;
-          clearTimeout(timer);
+          finish();
           resolve(value);
         },
         (error: unknown) => {
           if (settled) return;
-          settled = true;
-          clearTimeout(timer);
+          finish();
           reject(error instanceof Error ? error : new Error("handler failed"));
         },
       );
@@ -253,6 +273,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
   }
 
   let inFlight = 0;
+  const controllers = new Set<AbortController>();
   const idleWaiters = new Set<() => void>();
 
   function notifyIdle(): void {
@@ -270,6 +291,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     }
     inFlight += 1;
     const controller = new AbortController();
+    controllers.add(controller);
     try {
       const handler = handlers.get(request.method);
       if (handler === undefined) return methodNotFound(request.id, request.method);
@@ -305,6 +327,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
       }
       return internalError(request.id);
     } finally {
+      controllers.delete(controller);
       inFlight -= 1;
       notifyIdle();
     }
@@ -368,6 +391,12 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     });
   }
 
+  function abortInFlight(): number {
+    const pending = [...controllers];
+    for (const controller of pending) controller.abort();
+    return pending.length;
+  }
+
   return Object.freeze({
     get inFlight(): number {
       return inFlight;
@@ -375,6 +404,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     handleValue,
     handleLine,
     drain,
+    abortInFlight,
   });
 }
 
@@ -441,10 +471,24 @@ async function writeLine(stream: Writable, line: string): Promise<boolean> {
   }
 }
 
+const EXPIRED = Symbol("shutdown-deadline-expired");
+
+type ShutdownReason = "signal" | "eof";
+
 /**
  * Run the stdio server until EOF or a signal. Returns 0 for a clean shutdown,
- * 1 for a transport failure or an undrained request. Reads stdin only; writes
- * protocol messages to stdout and bounded diagnostics to stderr.
+ * 1 for a transport failure or a request that did not settle within
+ * `SHUTDOWN_GRACE_MS`. Reads stdin only; writes protocol messages to stdout
+ * and bounded diagnostics to stderr.
+ *
+ * Shutdown is deadline-driven. EOF or a signal aborts the request in flight
+ * (clearing its request timer) and starts one grace timer. Every awaited read,
+ * dispatch and write is raced against that deadline: work that settles first
+ * is written normally and the server exits 0; when the deadline wins, no
+ * further protocol output is produced and the server returns 1. A handler
+ * that ignores its abort signal cannot hold the server past the deadline, but
+ * any timer or handle it created itself can still delay process exit until it
+ * is released (M3-005 owns that hardening).
  */
 export async function runMcpServer(io: McpServerIo, options: McpServerOptions = {}): Promise<number> {
   const diagnose = (line: string): void => {
@@ -455,11 +499,31 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
     }
   };
   const server = createMcpServer({ ...options, onDiagnostic: diagnose });
-  let signalled = false;
   let streamFailed = false;
+  let readerError: unknown = null;
+  let shutdownReason: ShutdownReason | null = null;
+  let graceTimer: NodeJS.Timeout | undefined;
+  let resolveExpired: () => void = () => {};
+  const expired = new Promise<typeof EXPIRED>((resolve) => {
+    resolveExpired = () => resolve(EXPIRED);
+  });
+
+  const beginShutdown = (reason: ShutdownReason): void => {
+    if (shutdownReason !== null) {
+      // A signal during an EOF drain upgrades to an immediate stop.
+      if (reason === "signal") shutdownReason = "signal";
+      return;
+    }
+    shutdownReason = reason;
+    server.abortInFlight();
+    graceTimer = setTimeout(() => {
+      resolveExpired();
+    }, SHUTDOWN_GRACE_MS);
+    if (reason === "signal") io.stdin.destroy();
+  };
+
   const onSignal = (): void => {
-    signalled = true;
-    io.stdin.destroy();
+    beginShutdown("signal");
   };
   const onStreamError = (): void => {
     streamFailed = true;
@@ -469,37 +533,76 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
   io.stdout.on("error", onStreamError);
   io.stderr.on("error", onStreamError);
 
+  const raceExpiry = async <T>(operation: Promise<T>): Promise<T | typeof EXPIRED> =>
+    Promise.race([operation, expired]);
+
+  const iterator = readLineFrames(io.stdin)[Symbol.asyncIterator]();
+  const queuedFrames: LineFrame[] = [];
+  let readerDone = false;
+  let lookahead: Promise<void> | null = null;
+
+  // Read exactly one frame ahead so EOF is observed even while a request is
+  // being dispatched. The buffered frame is bounded by MAX_LINE_BYTES.
+  const startLookahead = (): void => {
+    if (lookahead !== null || readerDone) return;
+    lookahead = iterator.next().then(
+      (next) => {
+        lookahead = null;
+        if (next.done) {
+          readerDone = true;
+          beginShutdown("eof");
+        } else {
+          queuedFrames.push(next.value);
+        }
+      },
+      (error: unknown) => {
+        lookahead = null;
+        readerDone = true;
+        readerError = error;
+      },
+    );
+  };
+
   try {
-    for await (const frame of readLineFrames(io.stdin)) {
+    startLookahead();
+    while (true) {
+      if (shutdownReason === "signal") break;
+      const frame = queuedFrames.shift();
+      if (frame === undefined) {
+        if (readerDone) break;
+        if (lookahead !== null && (await raceExpiry(lookahead)) === EXPIRED) return 1;
+        continue;
+      }
+      startLookahead();
       if (frame.kind === "too-large") {
         const response = invalidRequest(null, {
           code: PROTOCOL_ERROR_DATA.REQUEST_TOO_LARGE,
           limit: MAX_MESSAGE_BYTES,
         });
-        if (!(await writeLine(io.stdout, serializeMessage(response)))) return 1;
+        if ((await raceExpiry(writeLine(io.stdout, serializeMessage(response)))) === EXPIRED) return 1;
         continue;
       }
       if (frame.kind === "invalid-utf8") {
-        if (!(await writeLine(io.stdout, serializeMessage(parseError())))) return 1;
+        if ((await raceExpiry(writeLine(io.stdout, serializeMessage(parseError())))) === EXPIRED) return 1;
         continue;
       }
       if (frame.text.trim() === "") continue;
-      const response = await server.handleLine(frame.text);
-      if (response !== null && !(await writeLine(io.stdout, response))) return 1;
-      if (signalled) break;
+      const response = await raceExpiry(server.handleLine(frame.text));
+      if (response === EXPIRED) return 1;
+      if (response !== null) {
+        if ((await raceExpiry(writeLine(io.stdout, response))) === EXPIRED) return 1;
+      }
     }
-    const drained = await server.drain(SHUTDOWN_GRACE_MS);
-    return drained && !streamFailed ? 0 : 1;
-  } catch (error) {
-    if (!signalled) {
-      const detail = error instanceof Error ? error.message : "unknown transport error";
+    // A destroyed stdin rejects after a signal; that is the requested stop,
+    // not a transport failure. A real read error before any shutdown is.
+    if (readerError !== null && shutdownReason === null) {
+      const detail = readerError instanceof Error ? readerError.message : "unknown transport error";
       diagnose(`nuxt-skills mcp: transport failure: ${detail}`);
-      await server.drain(SHUTDOWN_GRACE_MS);
       return 1;
     }
-    const drained = await server.drain(SHUTDOWN_GRACE_MS);
-    return drained && !streamFailed ? 0 : 1;
+    return streamFailed ? 1 : 0;
   } finally {
+    if (graceTimer !== undefined) clearTimeout(graceTimer);
     process.removeListener("SIGTERM", onSignal);
     process.removeListener("SIGINT", onSignal);
     io.stdout.removeListener("error", onStreamError);
