@@ -1312,6 +1312,11 @@ test("contract: every documented error class has its exact exit code and code", 
     );
   }
 
+  assert.deepEqual(
+    Object.keys(CONTRACT_ERRORS.commands).sort(),
+    Object.keys(CONTRACT_COMMANDS).sort(),
+    "every contract command has an error-table section",
+  );
   const declared = [
     ...CONTRACT_ERRORS.global.map((entry) => ["global", entry]),
     ...Object.entries(CONTRACT_ERRORS.commands).flatMap(([section, entries]) =>
