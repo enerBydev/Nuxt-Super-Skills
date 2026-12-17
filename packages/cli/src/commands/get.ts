@@ -14,10 +14,13 @@
  *   only from the pinned snapshot.
  */
 import {
-  assertPosixRelativePath,
+  SNAPSHOT_DOCUMENT_ID_MAX_LENGTH,
   classifyLicense,
   formatSourceCitation,
+  isSnapshotContextError,
+  parseSnapshotDocumentId,
   resolveSource,
+  type ParsedSnapshotDocumentId,
 } from "@nuxt-skills/core";
 import { quoteForDisplay, type ParsedArgs } from "../args.js";
 import { IntegrityError, NotFoundError, UsageError } from "../exit-codes.js";
@@ -30,16 +33,10 @@ import {
 } from "./snapshot-context.js";
 
 /** Longest accepted ID: the document limit plus `#` and a safe ordinal. */
-export const GET_ID_MAX_LENGTH = 512 + 1 + 16;
+export const GET_ID_MAX_LENGTH = SNAPSHOT_DOCUMENT_ID_MAX_LENGTH;
 
 /** A validated `get` argument. */
-export interface ParsedGetId {
-  readonly raw: string;
-  readonly documentId: string;
-  /** Canonical chunk ID, or null when the argument names a document. */
-  readonly chunkId: string | null;
-  readonly ordinal: number | null;
-}
+export type ParsedGetId = ParsedSnapshotDocumentId;
 
 /** JSON payload of a successful `get`. */
 export interface GetData {
@@ -63,49 +60,22 @@ export interface GetOutcome {
   readonly human: string;
 }
 
-const CHUNK_ORDINAL = /^(?:0|[1-9][0-9]*)$/;
-
-function invalidId(raw: string, reason: string): never {
-  throw new UsageError(
-    "USAGE_GET_ID_INVALID",
-    `invalid document or chunk ID ${quoteForDisplay(raw)}: ${reason}`,
-  );
-}
-
 /**
  * Parse and validate a document or chunk ID.
  *
- * The document part follows the snapshot path grammar (relative POSIX, safe
- * ASCII segments, at most 512 characters); the ordinal is canonical decimal
- * without a sign or leading zeros and must fit a safe integer.
+ * The grammar is the core snapshot contract (relative POSIX document path,
+ * canonical decimal ordinal); this wrapper only maps its stable error to the
+ * CLI usage class so the exit-code table stays the only source of codes.
  */
 export function parseGetId(raw: string): ParsedGetId {
-  if (typeof raw !== "string" || raw.length === 0) invalidId(String(raw), "it is empty");
-  if (raw.length > GET_ID_MAX_LENGTH) invalidId(raw, `it exceeds ${GET_ID_MAX_LENGTH} characters`);
-  const hash = raw.indexOf("#");
-  const documentPart = hash === -1 ? raw : raw.slice(0, hash);
-  const ordinalText = hash === -1 ? null : raw.slice(hash + 1);
-  if (ordinalText !== null && ordinalText.includes("#")) {
-    invalidId(raw, "it contains more than one '#'");
-  }
-  if (ordinalText !== null && !CHUNK_ORDINAL.test(ordinalText)) {
-    invalidId(raw, "the chunk ordinal must be a non-negative decimal integer without leading zeros");
-  }
-  const ordinal = ordinalText === null ? null : Number(ordinalText);
-  if (ordinal !== null && !Number.isSafeInteger(ordinal)) {
-    invalidId(raw, "the chunk ordinal is too large");
-  }
   try {
-    assertPosixRelativePath(documentPart, { allowHiddenSegments: true, maxLength: 512 });
-  } catch {
-    invalidId(raw, "the document part is not a relative POSIX snapshot path");
+    return parseSnapshotDocumentId(raw);
+  } catch (error) {
+    if (isSnapshotContextError(error) && error.code === "SNAPSHOT_DOCUMENT_ID_INVALID") {
+      throw new UsageError("USAGE_GET_ID_INVALID", error.message);
+    }
+    throw error;
   }
-  return Object.freeze({
-    raw,
-    documentId: documentPart,
-    chunkId: ordinal === null ? null : `${documentPart}#${ordinal}`,
-    ordinal,
-  });
 }
 
 function requireUsableLicence(licence: string | null, id: string): string {

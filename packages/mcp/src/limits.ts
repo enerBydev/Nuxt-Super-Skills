@@ -1,5 +1,9 @@
 /**
- * Every numeric bound and lifecycle constant of the MCP stdio server.
+ * Every numeric bound and lifecycle constant of the MCP protocol layer.
+ *
+ * Tool input bounds are a separate contract (`TOOL_LIMITS` in
+ * `tools/context.ts`): they mirror the core query, ranking, packing and
+ * provenance limits and are documented with the tool schemas in API §5.2.
  *
  * The server is an internet-facing parser: a host (or a hostile process on the
  * other end of the pipe) controls every byte it reads. Each limit below is

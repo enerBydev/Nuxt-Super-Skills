@@ -1,6 +1,6 @@
 {
   "package": "@nuxt-skills/core",
-  "apiVersion": "1.0.0",
+  "apiVersion": "1.1.0",
   "schemaVersion": 1,
   "entryPoint": ".",
   "stability": "stable",
@@ -455,6 +455,12 @@
       "declaration": "sha256:8363c5dbc6bfee88ae1813bd5c5ee0c5c8f8b08fab9cbdaf7da4edde1cca2640",
       "value": null
     },
+    "OpenSnapshotOptions": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:e29ef60c6c80c03f1be14b0f28abb919ee861fdfd726f64f8d1bafd5123d1f1d",
+      "value": null
+    },
     "PACK_ERROR_CODES": {
       "kind": "value",
       "group": "pack",
@@ -621,6 +627,18 @@
       "kind": "type",
       "group": "query",
       "declaration": "sha256:500efb7179a100ab62e53ec27f9c172ea259f09bbf4c2c4754fcbf520b7d5ac3",
+      "value": null
+    },
+    "ParsedSnapshotDocumentId": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:3b41c106d4b9c4fc72f6c36f468d52dcf65708a146399d3594c18aa21b55ed13",
+      "value": null
+    },
+    "PinnedSnapshot": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:fa50e9b124a15fb7db7145c5193f0d18d91c28c3e5325aa43b4237de45086b24",
       "value": null
     },
     "ProvenanceError": {
@@ -971,6 +989,18 @@
       "declaration": "sha256:c53565068c9a82e9631f82d50a835b69f1fb45d6aa69e48f7611fc6eea0ec39d",
       "value": "sha256:c4e38926694fee57ee10dd2bba3da6d5377eba43352e1b9dbfca6a2692b44336"
     },
+    "SNAPSHOT_CONTEXT_ERROR_CODES": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:7be73991ef8261b20764049cdf6301766e17be6486217b625106e6ba90f99812",
+      "value": "sha256:acc520e2b7283c2ef8c81368a35d175883c5ef0cffff3267234e02fad0dac846"
+    },
+    "SNAPSHOT_DOCUMENT_ID_MAX_LENGTH": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:6b2324b23a9531167e2ea723c70303ea0e2d31fb158027df706e3ab74d2efa55",
+      "value": "sha256:b3310e2797962db1b3819124c0a9b1ca900bca9e52e143e47314a1d2b2d549aa"
+    },
     "SNAPSHOT_ERROR_CODES": {
       "kind": "value",
       "group": "snapshot",
@@ -1131,6 +1161,54 @@
       "kind": "type",
       "group": "snapshot",
       "declaration": "sha256:96fbefb528e0abe1d66fc80cab7228a25265f127079b9df5c30ff0a674bc2dd7",
+      "value": null
+    },
+    "SnapshotContext": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:9bc1fddc6969d2c06b791e0755bfac88ab5b40305c56df38cbe3911bdda72ecd",
+      "value": null
+    },
+    "SnapshotContextError": {
+      "kind": "value+type",
+      "group": "snapshot-context",
+      "declaration": "sha256:67a5c3c5959236f3ce5382a2ade10d29772557eaf64dd8962ed0efc5ac123027",
+      "value": "sha256:ff886fc42a127893f80ecb3c1e346bbc19816dc97d9c96fdc6fe273aafbc83c8"
+    },
+    "SnapshotContextErrorCode": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:49fcb039a3689c86bce8c16e278626fbdc9322240b0e5ded5ef586484c383204",
+      "value": null
+    },
+    "SnapshotContextErrorContext": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:cf86cde3011584e75b9e3cb600e1e0f9d4fe0924dd524a18ba6c3e670b41b05f",
+      "value": null
+    },
+    "SnapshotContextErrorDetailValue": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:0ad93a9b2081d172367bc1a3877302d5b6042b17903f13c9ea0571405c0c3c59",
+      "value": null
+    },
+    "SnapshotContextErrorDetails": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:e575c3c67372f45d88755203e969fd6f4c92c1fc94919013d8e85d363c458087",
+      "value": null
+    },
+    "SnapshotDocument": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:6dc9934e32c0b717e31adf0df5d06c066e4d425fbe1c84a60fae8d14b4abf85d",
+      "value": null
+    },
+    "SnapshotDocumentKind": {
+      "kind": "type",
+      "group": "snapshot-context",
+      "declaration": "sha256:9f64d99e222c2ebdc3ccf5973a83f66726b60176a77fb7500d94147117303d62",
       "value": null
     },
     "SnapshotError": {
@@ -1499,6 +1577,12 @@
       "declaration": "sha256:acaedd2d848e05a3a94dbbe1acaca1138d08e1158a36ee1adf6d838d60c3ef9a",
       "value": "sha256:c272a817a738a39e46fcada5a3f4676a8c36f03b9d614f2f4148581998874c88"
     },
+    "documentIdOf": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:a9ad93e419a892993cb4586de9fa22f631ef2f8c70d6b6582ee44587efe4e2e9",
+      "value": "sha256:24712e45307a3589128dc3615fbb922dfcbd522cd2c8be701a5cf4ebd3287189"
+    },
     "ensureDirectory": {
       "kind": "value",
       "group": "fs-safe",
@@ -1631,6 +1715,12 @@
       "declaration": "sha256:68e4654c455a50ac152980872b9b2842372d594099e19fe483131cf5af1bbb57",
       "value": "sha256:3c32e0873f72af8fcc160791c7e397e042bfa3bd312cfcfb2fcc6068de917288"
     },
+    "isSnapshotContextError": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:4a557c45f8e4768861222946460921eab3c27f45b5fdfb23eafaa7ac19364231",
+      "value": "sha256:5d6fd2c442a1a041b0130169ba20936358d9505ba28d3c969a865b43d6d1bf4e"
+    },
     "isSnapshotError": {
       "kind": "value",
       "group": "snapshot",
@@ -1697,6 +1787,12 @@
       "declaration": "sha256:077fd8206e41141bb8f19209f845e54cdfa6715545e0afc3bcfda7983d14664d",
       "value": "sha256:3937df4564287ee2e2462d7d8d19ad69ff8c2ce08877b38cb137f11706550ac0"
     },
+    "loadSnapshotRegistry": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:412793cde71b09eb805bef2336ca3b150ce3acbd3bc4462213c3795c32b8636f",
+      "value": "sha256:6cb9f119d8134a01953b5e0e406785f0aa22339b33f43164b132c480cb64dff2"
+    },
     "loadSourceRegistry": {
       "kind": "value",
       "group": "registry",
@@ -1720,6 +1816,18 @@
       "group": "hash",
       "declaration": "sha256:8013b943733c72f1bf13e65971c10af3ae07d8b2b7f788b9b4fa34467a8384c1",
       "value": "sha256:3de86dbf690825b11d848d3c96d26ac63343f17d89276025fa0f2e69649e8238"
+    },
+    "openPinnedSnapshot": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:af449251f0ff44bf446eb5b798127df1b3d48e5c873ab79aefd012769946db7c",
+      "value": "sha256:6be2b93d33edd6d9dff051235f5a11c1f01ffb56958d50371f1480427d658689"
+    },
+    "openSnapshotContext": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:7ae4a799b3f513fe9fa145fbeb6e24900b1b09d306fa9b6274db334dfe14c734",
+      "value": "sha256:fb5dac171495a00b8718ba72b4bae9b6d5a1d8b5c4b95d89acdbb81c06008fd3"
     },
     "packHits": {
       "kind": "value",
@@ -1775,6 +1883,12 @@
       "declaration": "sha256:cf0598729f615a65cc47be0149f57ce40bc1c70ab53b7fd627b87bddae6fe3d1",
       "value": "sha256:10918acc951063a8a31c0b834fc95b8226e2a587176fb22e2c68ff663a7e78ec"
     },
+    "parseSnapshotDocumentId": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:f6e62a591c7a59c2c6d68f862c7a5b8fb3b45c6d048fd9c9730ded1bcc4a02c5",
+      "value": "sha256:7c13191efcd874f566c9c93c94d9b81ad208812bee257f12015e16547ed4e8d0"
+    },
     "parseSnapshotManifest": {
       "kind": "value",
       "group": "snapshot",
@@ -1805,6 +1919,12 @@
       "declaration": "sha256:71680e8bd1de8d7fea1bde0db94c3b69dbb6113a8a77fdc8ad271e02f3335304",
       "value": "sha256:d34e5cef1f3fa9bad8c066bf688b3cb1d343ddc6131fbc3148efd019004c516a"
     },
+    "readDocumentText": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:5fa86a3518ca77f9269d947d4888e06b3e789106d8cbd27023552c8198e29f93",
+      "value": "sha256:e73cdb1bf03f9df7e833edf89130e1f2425b9900a891fc4a1b01775f57e1bec7"
+    },
     "readFileNoFollow": {
       "kind": "value",
       "group": "fs-safe",
@@ -1816,6 +1936,12 @@
       "group": "snapshot",
       "declaration": "sha256:6b49e6c60601d3ffc4fbcece00116e0e5840ef6c24815a2cf895e93a829b1087",
       "value": "sha256:947e50097fa0d079878eb120e10e4e9f7e95f70a8083919f576e815e3efad9b2"
+    },
+    "readUnitText": {
+      "kind": "value",
+      "group": "snapshot-context",
+      "declaration": "sha256:9902fc22aeb94156a6e9347c964543609e5dfa7c456a1b06a592fd920594ec85",
+      "value": "sha256:f9d9642bfd716a93c307464dc89b028bca34a3d849b87cba185be13d7738cc10"
     },
     "realpathRoot": {
       "kind": "value",
@@ -2335,6 +2461,35 @@
         "verifyLockedContent",
         "verifySnapshot",
         "writeFileExclusive"
+      ],
+      "removed": [],
+      "changed": []
+    },
+    {
+      "apiVersion": "1.1.0",
+      "change": "update",
+      "added": [
+        "OpenSnapshotOptions",
+        "ParsedSnapshotDocumentId",
+        "PinnedSnapshot",
+        "SNAPSHOT_CONTEXT_ERROR_CODES",
+        "SNAPSHOT_DOCUMENT_ID_MAX_LENGTH",
+        "SnapshotContext",
+        "SnapshotContextError",
+        "SnapshotContextErrorCode",
+        "SnapshotContextErrorContext",
+        "SnapshotContextErrorDetailValue",
+        "SnapshotContextErrorDetails",
+        "SnapshotDocument",
+        "SnapshotDocumentKind",
+        "documentIdOf",
+        "isSnapshotContextError",
+        "loadSnapshotRegistry",
+        "openPinnedSnapshot",
+        "openSnapshotContext",
+        "parseSnapshotDocumentId",
+        "readDocumentText",
+        "readUnitText"
       ],
       "removed": [],
       "changed": []

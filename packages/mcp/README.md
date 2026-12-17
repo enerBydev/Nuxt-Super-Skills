@@ -4,16 +4,25 @@ The read-only Model Context Protocol server for Nuxt Super Skills: JSON-RPC
 2.0 over stdio with newline-delimited framing, bounded parsing, protocol
 version negotiation and tools/resources capabilities.
 
-Node.js 22 or newer, ESM only. There are no production dependencies in the
-M3-001 skeleton; the read-only tools and resources of M3-002/003 will consume
-the matching `@nuxt-skills/core` version from this workspace.
+Node.js 22 or newer, ESM only. The only dependency is the matching
+`@nuxt-skills/core` version from this workspace; there are no external
+runtime dependencies.
 
 ## Status
 
-M3-001 implements the server skeleton: `initialize`, `ping`, `tools/list`
-and `resources/list` (both empty until M3-002/003), notifications, bounded
+M3-001 implements the server skeleton: `initialize`, `ping`,
+`tools/list`, `resources/list` (empty until M3-003), notifications, bounded
 framing and clean shutdown. It declares no prompts, sampling, elicitation or
 logging capability and it never writes to disk or opens a socket.
+
+M3-002 pins the session snapshot once at startup (through the same core
+context the CLI uses) and registers six read-only tools: `search_docs`,
+`get_doc`, `list_skills`, `list_sources`, `get_source` and
+`snapshot_info`. Every content response carries source IDs, licence and
+canonical citations; no tool writes, executes a command or touches the
+network. Without a pinned snapshot the server still speaks the protocol and
+each tool returns the stable `SNAPSHOT_UNAVAILABLE` error. The exact tool
+contracts are in `docs/public/API.md` §5.2.
 
 Supported MCP protocol revisions: `2025-06-18` and `2025-11-25`. An
 `initialize` for any other revision receives a stable JSON-RPC error
