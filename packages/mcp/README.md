@@ -11,9 +11,9 @@ runtime dependencies.
 ## Status
 
 M3-001 implements the server skeleton: `initialize`, `ping`,
-`tools/list`, `resources/list` (empty until M3-003), notifications, bounded
-framing and clean shutdown. It declares no prompts, sampling, elicitation or
-logging capability and it never writes to disk or opens a socket.
+`tools/list`, `resources/list`, notifications, bounded framing and clean
+shutdown. It declares no prompts, sampling, elicitation or logging capability
+and it never writes to disk or opens a socket.
 
 M3-002 pins the session snapshot once at startup (through the same core
 context the CLI uses) and registers six read-only tools: `search_docs`,
@@ -23,6 +23,18 @@ canonical citations; no tool writes, executes a command or touches the
 network. Without a pinned snapshot the server still speaks the protocol and
 each tool returns the stable `SNAPSHOT_UNAVAILABLE` error. The exact tool
 contracts are in `docs/public/API.md` §5.2.
+
+M3-003 serves the same pinned snapshot as `nuxt-skills://` resources through
+`resources/list` and `resources/read`: skill and reference documents
+(`text/markdown`), one provenance record with its citation and locked-unit
+index per source, and the snapshot manifest (`application/json`). Every read
+carries MIME type, byte size and provenance; URIs are parsed strictly (no
+percent-decoding, no query/fragment, no non-ASCII, no traversal) and resolved
+only against the manifest. An unknown resource is `-32002`
+`RESOURCE_NOT_FOUND`, a malformed URI is `-32602`
+`RESOURCE_URI_INVALID`, and a resource over 256 KiB is an error, never
+truncated content. The exact resource contract is in `docs/public/API.md`
+§5.3.
 
 Supported MCP protocol revisions: `2025-06-18` and `2025-11-25`. An
 `initialize` for any other revision receives a stable JSON-RPC error

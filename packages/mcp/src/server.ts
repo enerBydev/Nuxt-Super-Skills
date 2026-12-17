@@ -3,8 +3,9 @@
  *
  * Contract (docs/public/API.md §5): JSON-RPC 2.0 over stdio, newline-delimited
  * framing, `initialize` version negotiation, tools and resources capabilities
- * only, the six read-only tools of M3-002, an empty `resources/list` until
- * M3-003, `ping`, and a clean shutdown on EOF or SIGTERM/SIGINT.
+ * only, the six read-only tools of M3-002, the `nuxt-skills://` resources of
+ * M3-003 (`resources/list` and `resources/read`), `ping`, and a clean
+ * shutdown on EOF or SIGTERM/SIGINT.
  *
  * The server is read-only and offline: it declares no prompt, sampling,
  * elicitation, logging or experimental capability, opens no socket, writes
@@ -19,6 +20,7 @@ import {
   MAX_MESSAGE_BYTES,
   MAX_METHOD_LENGTH,
   MAX_PROTOCOL_VERSION_LENGTH,
+  MAX_RESOURCE_BYTES,
   REQUEST_TIMEOUT_MS,
   SHUTDOWN_GRACE_MS,
 } from "./limits.js";
@@ -52,6 +54,8 @@ import {
   openToolSession,
 } from "./tools/context.js";
 import { MCP_TOOLS, findTool } from "./tools/index.js";
+import { ResourceError } from "./resources/context.js";
+import { listResources, readResource } from "./resources/index.js";
 
 /** Name reported in `initialize.serverInfo` and used as the MCP server name. */
 export const MCP_SERVER_NAME = "nuxt-skills";
@@ -131,6 +135,8 @@ export interface McpServerOptions {
   readonly requestTimeoutMs?: number;
   /** Overrides `MAX_IN_FLIGHT_REQUESTS` (tests and embedders only). */
   readonly maxInFlightRequests?: number;
+  /** Overrides `MAX_RESOURCE_BYTES` (tests and embedders only). */
+  readonly maxResourceBytes?: number;
   /**
    * Where the tools pin their snapshot. Resolved once when the server is
    * created; a failure is captured and reported by every tool call instead of
@@ -302,6 +308,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
   const serverVersion = options.serverVersion ?? MCP_SERVER_VERSION;
   const requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const maxInFlight = options.maxInFlightRequests ?? MAX_IN_FLIGHT_REQUESTS;
+  const maxResourceBytes = options.maxResourceBytes ?? MAX_RESOURCE_BYTES;
   const diagnostic = options.onDiagnostic ?? (() => {});
   const toolRuntime = createToolRuntime(openToolSession(options.snapshot ?? {}));
   const handlers = new Map<string, McpHandler>([
@@ -379,7 +386,27 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     }],
     ["resources/list", (params) => {
       objectParamsOnly(params);
-      return { resources: [] };
+      return { resources: listResources(toolRuntime) as unknown as JsonValue };
+    }],
+    ["resources/read", (params) => {
+      if (!isJsonObject(params)) {
+        throw new InvalidParamsFailure("params must be an object");
+      }
+      for (const key of Object.keys(params).sort(compareStrings)) {
+        if (key !== "uri" && key !== "_meta") {
+          throw new InvalidParamsFailure(`unknown field ${JSON.stringify(key)}`, key);
+        }
+      }
+      if (params["_meta"] !== undefined && !isJsonObject(params["_meta"])) {
+        throw new InvalidParamsFailure("_meta must be an object", "_meta");
+      }
+      const uri = params["uri"];
+      if (typeof uri !== "string") {
+        throw new InvalidParamsFailure("uri must be a string", "uri");
+      }
+      return readResource(uri, toolRuntime, {
+        maxBytes: maxResourceBytes,
+      }) as unknown as JsonValue;
     }],
   ]);
   for (const [name, handler] of Object.entries(options.handlers ?? {})) {
@@ -457,6 +484,9 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
         return error.field === undefined
           ? invalidParams(request.id, error.message)
           : invalidParams(request.id, error.message, error.field);
+      }
+      if (error instanceof ResourceError) {
+        return errorResponse(request.id, error.rpcCode, error.rpcMessage, error.data());
       }
       return internalError(request.id);
     } finally {

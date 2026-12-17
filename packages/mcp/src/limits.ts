@@ -64,6 +64,15 @@ export const MAX_PROTOCOL_VERSION_LENGTH = 32;
 export const MAX_DIAGNOSTIC_LENGTH = 512;
 
 /**
+ * Maximum bytes returned by one `resources/read` content entry (API §5.4).
+ * A larger resource is an error, never truncated content.
+ */
+export const MAX_RESOURCE_BYTES = 256 * 1024;
+
+/** Maximum length of one resource URI in UTF-16 code units. */
+export const MAX_RESOURCE_URI_LENGTH = 1024;
+
+/**
  * The same constants as one frozen record, in contract order, so tests and
  * embedders can assert the complete set instead of a hand-picked subset.
  */
@@ -78,6 +87,8 @@ export const LIMITS = Object.freeze({
   MAX_METHOD_LENGTH,
   MAX_PROTOCOL_VERSION_LENGTH,
   MAX_DIAGNOSTIC_LENGTH,
+  MAX_RESOURCE_BYTES,
+  MAX_RESOURCE_URI_LENGTH,
 } as const);
 
 export type Limits = typeof LIMITS;

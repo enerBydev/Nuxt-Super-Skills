@@ -418,7 +418,7 @@ test("a message deeper than the nesting limit is rejected with REQUEST_TOO_DEEP"
 
 test("an unknown method is METHOD_NOT_FOUND with the id echoed", async () => {
   await withServer(async (client) => {
-    const methods = ["resources/read", "prompts/list", "sampling/createMessage", "elicitation/create", "constructor"];
+    const methods = ["resources/subscribe", "prompts/list", "sampling/createMessage", "elicitation/create", "constructor"];
     for (const method of methods) {
       client.send({ jsonrpc: "2.0", id: method, method });
       const response = await client.nextJson();
@@ -719,6 +719,8 @@ test("LIMITS is frozen and holds the documented values", () => {
     MAX_METHOD_LENGTH: 128,
     MAX_PROTOCOL_VERSION_LENGTH: 32,
     MAX_DIAGNOSTIC_LENGTH: 512,
+    MAX_RESOURCE_BYTES: 262_144,
+    MAX_RESOURCE_URI_LENGTH: 1024,
   });
   assert.equal(MAX_IN_FLIGHT_REQUESTS, LIMITS.MAX_IN_FLIGHT_REQUESTS);
   assert.equal(REQUEST_TIMEOUT_MS, LIMITS.REQUEST_TIMEOUT_MS);
