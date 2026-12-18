@@ -37,7 +37,9 @@
   },
   "files": [
     "dist",
-    "!dist/**/*.map"
+    "!dist/**/*.map",
+    "README.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"

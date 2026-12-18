@@ -11,12 +11,15 @@ import {
   checksumsFor,
   isSemver,
   main,
+  npmCommand,
   packRelease,
+  requiredTarballEntries,
   publishOrder,
   publishablePackages,
   readWorkspacePackages,
   releaseViolations,
   sha256,
+  tarballViolations,
   treeViolations,
   writeChecksums,
 } from "../scripts/release-check.mjs";
@@ -103,6 +106,48 @@ test("packing refuses a non-empty artifacts directory", () => {
   } finally {
     rmSync(destination, { recursive: true, force: true });
   }
+});
+
+test("npm resolves to the Windows shim on win32", () => {
+  assert.equal(npmCommand("linux"), "npm");
+  assert.equal(npmCommand("darwin"), "npm");
+  assert.equal(npmCommand("win32"), "npm.cmd");
+});
+
+test("a tarball must contain every declared entry point and compiled JavaScript", () => {
+  const manifest = {
+    name: "@nuxt-skills/example",
+    main: "./dist/index.js",
+    types: "./dist/index.d.ts",
+    bin: { example: "./dist/main.js" },
+    exports: {
+      ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+      "./public-api.json": "./api/public-api.json",
+    },
+  };
+  assert.deepEqual(requiredTarballEntries(manifest), [
+    "api/public-api.json",
+    "dist/index.d.ts",
+    "dist/index.js",
+    "dist/main.js",
+  ]);
+  const complete = [
+    { path: "api/public-api.json", size: 10 },
+    { path: "dist/index.d.ts", size: 10 },
+    { path: "dist/index.js", size: 10 },
+    { path: "dist/main.js", size: 10 },
+    { path: "package.json", size: 10 },
+  ];
+  assert.deepEqual(tarballViolations(manifest, complete), []);
+  const missing = complete.filter((entry) => entry.path !== "dist/index.js");
+  assert.ok(tarballViolations(manifest, missing).some((violation) => violation.includes("dist/index.js")));
+  const empty = complete.map((entry) => (entry.path === "dist/main.js" ? { ...entry, size: 0 } : entry));
+  assert.ok(tarballViolations(manifest, empty).some((violation) => violation.includes("empty")));
+  assert.ok(
+    tarballViolations(manifest, [{ path: "package.json", size: 10 }]).some((violation) =>
+      violation.includes("no compiled dist"),
+    ),
+  );
 });
 
 test("SHA-256 uses the exact bytes of the tarball", () => {

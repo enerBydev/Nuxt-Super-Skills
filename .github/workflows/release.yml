@@ -108,7 +108,9 @@ jobs:
       - name: Upload tarballs, checksums, publish order and provenance
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-${{ inputs.version }}
+          # Unique per run and attempt: a re-run never collides with (or
+          # silently downloads) the artifact of an earlier attempt.
+          name: release-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-artifacts/
           if-no-files-found: error
           retention-days: 14
@@ -116,14 +118,17 @@ jobs:
   publish:
     name: publish (${{ inputs.version }})
     needs: package
-    # Explicit inputs only: a dry run never reaches this job even if publish
-    # was requested. The environment adds the remote reviewer protection.
-    if: ${{ !inputs.dry_run && inputs.publish }}
+    # Explicit inputs and the protected branch: a dry run or a branch
+    # checkout never reaches this job. The environment adds the remote
+    # reviewer protection; the steps repeat the checks as defense in depth.
+    if: ${{ !inputs.dry_run && inputs.publish && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: npm-release
     permissions:
       contents: read
+      # Reading the stored attestations for gh attestation verify.
+      attestations: read
       # npm trusted publishing exchanges this OIDC token for a short-lived
       # registry credential; no npm token is stored anywhere.
       id-token: write
@@ -148,8 +153,12 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           tag="v$RELEASE_VERSION"
-          if [ "$(git rev-parse "$tag^{commit}" 2>/dev/null)" != "$GITHUB_SHA" ]; then
-            echo "::error::$tag must be an annotated tag pointing at $GITHUB_SHA"
+          if [ "$(git cat-file -t "$tag" 2>/dev/null)" != "tag" ]; then
+            echo "::error::$tag must be an annotated tag (git cat-file -t returns tag), not a lightweight tag or a branch"
+            exit 1
+          fi
+          if [ "$(git rev-parse "$tag^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "::error::$tag points at $(git rev-parse "$tag^{commit}"), not $GITHUB_SHA"
             exit 1
           fi
 
@@ -171,12 +180,15 @@ jobs:
       - name: Download the verified artifact
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: release-${{ inputs.version }}
+          name: release-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-artifacts
 
       - name: Verify SHA256SUMS, the tarball versions and the publish order
         env:
           RELEASE_VERSION: ${{ inputs.version }}
+          # In Actions gh has no stored login (checkout persists no
+          # credentials), so it needs the job token to read attestations.
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/release-artifacts"
           sha256sum --check --strict SHA256SUMS

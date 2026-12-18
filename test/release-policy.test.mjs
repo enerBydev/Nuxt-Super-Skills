@@ -56,12 +56,13 @@ test("permissions are least-privilege and OIDC is scoped to two jobs", () => {
   assert.match(jobBlock("package"), /^ {6}attestations: write$/m);
   assert.match(jobBlock("package"), /^ {6}id-token: write$/m);
   assert.match(jobBlock("publish"), /^ {6}id-token: write$/m);
+  assert.match(jobBlock("publish"), /^ {6}attestations: read$/m);
   assert.doesNotMatch(jobBlock("publish"), /attestations: write/);
 });
 
 test("a real publish needs explicit inputs, main and a protected environment", () => {
   const publish = jobBlock("publish");
-  assert.match(publish, /^ {4}if: \$\{\{ !inputs\.dry_run && inputs\.publish \}\}$/m);
+  assert.match(publish, /^ {4}if: \$\{\{ !inputs\.dry_run && inputs\.publish && github\.ref == 'refs\/heads\/main' \}\}$/m);
   assert.match(publish, /^ {4}environment: npm-release$/m);
   assert.match(publish, /refs\/heads\/main/);
   assert.match(releaseSource, /^concurrency:\n {2}group: .+\n {2}cancel-in-progress: false$/m);
@@ -92,6 +93,20 @@ test("the packaging job validates, builds, packs, attests and uploads", () => {
   assert.match(packageJob, /uses: actions\/upload-artifact@[0-9a-f]{40}/);
   assert.match(packageJob, /path: \$\{\{ runner\.temp \}\}\/release-artifacts\//);
   assert.match(packageJob, /if-no-files-found: error/);
+  const artifactName = "release-" + "$" + "{{ inputs.version }}-" + "$" + "{{ github.run_id }}-" + "$" + "{{ github.run_attempt }}";
+  assert.equal(releaseSource.split(artifactName).length - 1, 2, "upload and download must share the unique artifact name");
+});
+
+test("CHANGELOG.md keeps the standard Keep a Changelog shape", () => {
+  const sections = [...changelog.matchAll(/^### (.+)$/gm)].map((match) => match[1]);
+  assert.ok(sections.length > 0);
+  for (const section of sections) {
+    assert.ok(
+      ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"].includes(section),
+      "non-standard changelog section: " + section,
+    );
+  }
+  assert.match(changelog, /^\[Unreleased\]: https:\/\/\S+$/m);
 });
 
 test("the publish job verifies the artifact and publishes over OIDC in dependency order", () => {
@@ -100,10 +115,12 @@ test("the publish job verifies the artifact and publishes over OIDC in dependenc
   assert.match(publish, /sha256sum --check --strict SHA256SUMS/);
   assert.match(publish, /sort PUBLISH-ORDER/);
   assert.match(publish, /tar -xzOf "\$tarball" package\/package\.json/);
+  assert.match(publish, /GH_TOKEN: \$\{\{ github\.token \}\}/);
   assert.match(publish, /gh attestation verify "\$tarball" --repo "\$GITHUB_REPOSITORY"/);
   assert.match(publish, /npm publish "\$artifacts\/\$tarball" --access public --provenance/);
   assert.match(publish, /done < "\$artifacts\/PUBLISH-ORDER"/);
   assert.match(publish, /sort -V/);
+  assert.match(publish, /git cat-file -t "\$tag"/);
   assert.match(publish, /git rev-parse "\$tag\^\{commit\}"/);
   assert.match(publish, /fetch-depth: 0/);
   assert.match(publish, /fetch-tags: true/);

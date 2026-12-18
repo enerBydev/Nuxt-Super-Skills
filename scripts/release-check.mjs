@@ -139,8 +139,13 @@ export function publishOrder(packages) {
   return ordered;
 }
 
+/** npm is a .cmd shim on Windows. */
+export function npmCommand(platform = process.platform) {
+  return platform === "win32" ? "npm.cmd" : "npm";
+}
+
 function npmRun(args, options, run) {
-  return run("npm", args, {
+  return run(npmCommand(), args, {
     ...options,
     env: {
       ...process.env,
@@ -175,12 +180,64 @@ export function packRelease({ root, packages, destination, run = execFileSync })
     for (const result of results) {
       const file = path.join(destination, result.filename);
       if (!existsSync(file)) throw new Error(`npm pack reported ${result.filename} but it does not exist`);
+      const violations = tarballViolations(entry.manifest, result.files ?? []);
+      if (violations.length > 0) throw new Error(violations.join("; "));
       packed.push({ name: result.name, version: result.version, filename: result.filename, path: file });
     }
   }
   const filenames = new Set(packed.map((entry) => entry.filename));
   if (filenames.size !== packed.length) throw new Error("npm pack produced duplicate tarball names");
   return packed;
+}
+
+/**
+ * Every file a consumer can reach through the manifest: exports, main, types
+ * and bin. package.json is always packed by npm.
+ */
+export function requiredTarballEntries(manifest) {
+  const required = new Set();
+  const add = (value) => {
+    if (typeof value !== "string" || value.length === 0) return;
+    const normalized = value.replace(/^\.\//, "");
+    if (normalized.startsWith("../") || path.isAbsolute(normalized)) return;
+    required.add(normalized);
+  };
+  const walk = (value) => {
+    if (typeof value === "string") add(value);
+    else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  add(manifest.main);
+  add(manifest.types);
+  walk(manifest.exports);
+  for (const value of Object.values(manifest.bin ?? {})) add(value);
+  return [...required].sort();
+}
+
+/**
+ * Assert that a packed tarball really contains the build output its manifest
+ * promises. A package.json-only tarball (stale or missing dist/) fails even
+ * though dist/ is gitignored and the release check cannot inspect it via git.
+ * Entries are npm pack --json entries ({ path, size }) or plain paths.
+ */
+export function tarballViolations(manifest, entries) {
+  const files = new Map(
+    entries.map((entry) => (typeof entry === "string" ? [entry, undefined] : [entry.path, entry.size])),
+  );
+  const label = manifest.name ?? "(unnamed package)";
+  const violations = [];
+  const required = requiredTarballEntries(manifest);
+  for (const entry of required) {
+    if (!files.has(entry)) {
+      violations.push(`${label}: tarball is missing ${entry}`);
+    } else if (files.get(entry) === 0) {
+      violations.push(`${label}: ${entry} is empty`);
+    }
+  }
+  if (![...files.keys()].some((entry) => /^dist\/.+\.js$/.test(entry))) {
+    violations.push(`${label}: tarball contains no compiled dist/*.js`);
+  }
+  return violations;
 }
 
 export function sha256(bytes) {
