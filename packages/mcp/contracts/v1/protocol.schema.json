@@ -3,6 +3,22 @@
   "$id": "https://github.com/enerBydev/Nuxt-Super-Skills/packages/mcp/contracts/v1/protocol.schema.json",
   "title": "Nuxt Super Skills MCP contract v1",
   "description": "Frozen wire contract of @nuxt-skills/mcp for MCP protocol revisions 2025-06-18 and 2025-11-25: the initialize result, the tools/list inventory with every tool input schema, the structuredContent of every tool, resources/list and resources/read for every URI form, and the JSON-RPC error response. The error table lives in errors.json and the reviewed apiVersion plus inventory hash in inventory.json; the change process is packages/mcp/CONTRACT-CHANGELOG.md.",
+  "x-revision-coverage": {
+    "2025-06-18": [
+      "initialize",
+      "resources/list",
+      "resources/read",
+      "tools/call",
+      "tools/list"
+    ],
+    "2025-11-25": [
+      "initialize",
+      "resources/list",
+      "resources/read",
+      "tools/call",
+      "tools/list"
+    ]
+  },
   "$defs": {
     "snapshotId": {
       "type": "string",

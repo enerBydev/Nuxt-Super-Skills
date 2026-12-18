@@ -45,6 +45,18 @@ const CONTRACT_INVENTORY = JSON.parse(readFileSync(path.join(CONTRACTS_ROOT, "in
 const packageJson = JSON.parse(readFileSync(path.join(mcpRoot, "package.json"), "utf8"));
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-11-25"];
+
+/**
+ * Operations actually executed per protocol revision. The claim itself lives
+ * in the contract schema (`x-revision-coverage`), so the prose, the schema and
+ * the executed suite cannot drift apart: the last test asserts equality.
+ */
+const revisionCoverage = new Set();
+
+function cover(protocolVersion, operation) {
+  assert.ok(PROTOCOL_VERSIONS.includes(protocolVersion), protocolVersion);
+  revisionCoverage.add(`${protocolVersion} ${operation}`);
+}
 const TOOL_NAMES = [
   "search_docs",
   "get_doc",
@@ -176,6 +188,7 @@ test("contract: initialize negotiates both revisions with the exact capability s
         assert.deepEqual(Object.keys(result.capabilities).sort(), ["resources", "tools"]);
         assert.equal(result.serverInfo.name, "nuxt-skills");
         assert.equal(result.serverInfo.version, packageJson.version);
+        cover(protocolVersion, "initialize");
       },
       { protocolVersion },
     );
@@ -187,73 +200,83 @@ test("contract: initialize negotiates both revisions with the exact capability s
 /* ------------------------------------------------------------------ */
 
 test("contract: tools/list matches the frozen inventory and input schemas", { timeout: 60_000 }, async (t) => {
-  await withServer(t, async (client) => {
-    const response = await client.request("tools/list", {});
-    assertSchema(response, CONTRACT_SCHEMA.$defs.successResponse, "tools/list");
-    assertSchema(response.result, CONTRACT_SCHEMA.$defs.toolsListResult, "tools/list result");
-    assert.deepEqual(response.result.tools.map((tool) => tool.name), TOOL_NAMES);
-    assert.equal(new Set(response.result.tools.map((tool) => tool.name)).size, TOOL_NAMES.length);
-    for (const tool of response.result.tools) {
-      assert.ok(tool.description.length > 0, tool.name);
-      assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
-      assert.equal(tool.annotations.readOnlyHint, true, tool.name);
-      assert.equal(tool.annotations.openWorldHint, false, tool.name);
-    }
-  });
+  for (const protocolVersion of PROTOCOL_VERSIONS) {
+    await withServer(
+      t,
+      async (client) => {
+        const response = await client.request("tools/list", {});
+        assertSchema(response, CONTRACT_SCHEMA.$defs.successResponse, "tools/list");
+        assertSchema(response.result, CONTRACT_SCHEMA.$defs.toolsListResult, "tools/list result");
+        assert.deepEqual(response.result.tools.map((tool) => tool.name), TOOL_NAMES);
+        assert.equal(new Set(response.result.tools.map((tool) => tool.name)).size, TOOL_NAMES.length);
+        for (const tool of response.result.tools) {
+          assert.ok(tool.description.length > 0, tool.name);
+          assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+          assert.equal(tool.annotations.readOnlyHint, true, tool.name);
+          assert.equal(tool.annotations.openWorldHint, false, tool.name);
+        }
+        cover(protocolVersion, "tools/list");
+      },
+      { protocolVersion },
+    );
+  }
 });
 
 test("contract: every tool call validates its input and frozen structured content", { timeout: 60_000 }, async (t) => {
-  await withServer(t, async (client, box) => {
-    const listing = (await client.request("tools/list", {})).result;
-    const byName = Object.fromEntries(listing.tools.map((tool) => [tool.name, tool]));
-    const results = new Map();
-    for (const { tool, args } of TOOL_CALLS) {
-      assert.deepEqual(validateSchema(args, byName[tool].inputSchema), [], `${tool} arguments`);
-      const response = await client.callTool(tool, args);
-      assertSchema(response, CONTRACT_SCHEMA.$defs.successResponse, tool);
-      assertSchema(response.result, CONTRACT_SCHEMA.$defs.toolCallSuccess, tool);
-      assert.equal(response.result.isError, undefined, tool);
-      const data = response.result.structuredContent;
-      assertSchema(data, CONTRACT_SCHEMA.$defs[TOOL_OUTPUT_DEFS[tool]], tool);
-      assert.equal(data.snapshotId, box.snapshotId, tool);
-      results.set(tool, [...(results.get(tool) ?? []), data]);
-    }
+  for (const protocolVersion of PROTOCOL_VERSIONS) {
+    await withServer(t, async (client, box) => {
+      const listing = (await client.request("tools/list", {})).result;
+      const byName = Object.fromEntries(listing.tools.map((tool) => [tool.name, tool]));
+      const results = new Map();
+      for (const { tool, args } of TOOL_CALLS) {
+        assert.deepEqual(validateSchema(args, byName[tool].inputSchema), [], `${tool} arguments`);
+        const response = await client.callTool(tool, args);
+        assertSchema(response, CONTRACT_SCHEMA.$defs.successResponse, tool);
+        assertSchema(response.result, CONTRACT_SCHEMA.$defs.toolCallSuccess, tool);
+        assert.equal(response.result.isError, undefined, tool);
+        const data = response.result.structuredContent;
+        assertSchema(data, CONTRACT_SCHEMA.$defs[TOOL_OUTPUT_DEFS[tool]], tool);
+        assert.equal(data.snapshotId, box.snapshotId, tool);
+        results.set(tool, [...(results.get(tool) ?? []), data]);
+      }
 
-    const [packedSearch, filteredSearch] = results.get("search_docs");
-    assert.equal(packedSearch.query, "route");
-    assert.equal(packedSearch.limit, 5);
-    assert.ok(packedSearch.hits.length > 0);
-    assert.ok(packedSearch.hits.length <= packedSearch.limit);
-    assert.notEqual(packedSearch.pack, null);
-    assert.equal(packedSearch.pack.reason, "PACKED");
-    assert.equal(packedSearch.pack.usedTokens + packedSearch.pack.remainingTokens, packedSearch.pack.maxTokens);
-    assert.equal(filteredSearch.pack, null);
-    assert.deepEqual(filteredSearch.filters, { skill: "nuxt-routing", source: "nuxt-docs" });
-    for (const document of filteredSearch.hits) {
-      assert.ok(document.sourceIds.includes("nuxt-docs"));
-    }
+      const [packedSearch, filteredSearch] = results.get("search_docs");
+      assert.equal(packedSearch.query, "route");
+      assert.equal(packedSearch.limit, 5);
+      assert.ok(packedSearch.hits.length > 0);
+      assert.ok(packedSearch.hits.length <= packedSearch.limit);
+      assert.notEqual(packedSearch.pack, null);
+      assert.equal(packedSearch.pack.reason, "PACKED");
+      assert.equal(packedSearch.pack.usedTokens + packedSearch.pack.remainingTokens, packedSearch.pack.maxTokens);
+      assert.equal(filteredSearch.pack, null);
+      assert.deepEqual(filteredSearch.filters, { skill: "nuxt-routing", source: "nuxt-docs" });
+      for (const document of filteredSearch.hits) {
+        assert.ok(document.sourceIds.includes("nuxt-docs"));
+      }
 
-    const [document, chunk] = results.get("get_doc");
-    assert.equal(document.chunkId, null);
-    assert.equal(document.ordinal, null);
-    assert.equal(chunk.chunkId, "skills/nuxt-routing/SKILL.md#0");
-    assert.equal(chunk.ordinal, 0);
-    assert.equal(chunk.content, document.content);
-    assert.equal(chunk.contentSha256, document.contentSha256);
+      const [document, chunk] = results.get("get_doc");
+      assert.equal(document.chunkId, null);
+      assert.equal(document.ordinal, null);
+      assert.equal(chunk.chunkId, "skills/nuxt-routing/SKILL.md#0");
+      assert.equal(chunk.ordinal, 0);
+      assert.equal(chunk.content, document.content);
+      assert.equal(chunk.contentSha256, document.contentSha256);
 
-    const skills = results.get("list_skills")[0];
-    assert.equal(skills.total, skills.skills.length);
-    assert.ok(skills.total > 0);
-    const sources = results.get("list_sources")[0];
-    assert.equal(sources.total, sources.sources.length);
-    assert.ok(sources.total > 0);
-    const source = results.get("get_source")[0];
-    assert.equal(source.provenance.id, "nuxt-docs");
-    assert.ok(source.units.length > 0);
-    const info = results.get("snapshot_info")[0];
-    assert.equal(info.schema.name, "nuxt-skills-snapshot");
-    assert.equal(info.sourceCount, sources.total);
-  });
+      const skills = results.get("list_skills")[0];
+      assert.equal(skills.total, skills.skills.length);
+      assert.ok(skills.total > 0);
+      const sources = results.get("list_sources")[0];
+      assert.equal(sources.total, sources.sources.length);
+      assert.ok(sources.total > 0);
+      const source = results.get("get_source")[0];
+      assert.equal(source.provenance.id, "nuxt-docs");
+      assert.ok(source.units.length > 0);
+      const info = results.get("snapshot_info")[0];
+      assert.equal(info.schema.name, "nuxt-skills-snapshot");
+      assert.equal(info.sourceCount, sources.total);
+      cover(protocolVersion, "tools/call");
+    }, { protocolVersion });
+  }
 });
 
 /* ------------------------------------------------------------------ */
@@ -261,86 +284,90 @@ test("contract: every tool call validates its input and frozen structured conten
 /* ------------------------------------------------------------------ */
 
 test("contract: resources/list and resources/read cover every URI form", { timeout: 60_000 }, async (t) => {
-  await withServer(t, async (client, box) => {
-    const first = await client.request("resources/list", {});
-    const second = await client.request("resources/list", {});
-    assert.deepEqual(second.result, first.result, "the listing is deterministic");
-    assertSchema(first, CONTRACT_SCHEMA.$defs.successResponse, "resources/list");
-    assertSchema(first.result, CONTRACT_SCHEMA.$defs.resourcesListResult, "resources/list result");
-    const descriptors = first.result.resources;
-    const uris = descriptors.map((entry) => entry.uri);
-    assert.deepEqual(uris, [...uris].sort(), "sorted by URI");
-    assert.equal(new Set(uris).size, uris.length, "deduplicated");
-    for (const authority of ["skills", "references", "sources", "snapshots"]) {
-      assert.ok(
-        uris.some((uri) => uri.startsWith(`nuxt-skills://${authority}/`)),
-        `the listing covers the ${authority} authority`,
-      );
-    }
-    const fixed = [
-      "nuxt-skills://skills/SKILL.md",
-      "nuxt-skills://skills/nuxt-routing/SKILL.md",
-      "nuxt-skills://references/nuxt-routing/pages.md",
-      "nuxt-skills://sources/nuxt-docs",
-      `nuxt-skills://snapshots/${box.snapshotId}`,
-    ];
-    for (const uri of fixed) assert.ok(uris.includes(uri), `the listing contains ${uri}`);
-
-    const kinds = new Set();
-    for (const uri of new Set([...fixed, ...uris])) {
-      const response = await client.readResource(uri);
-      assertSchema(response, CONTRACT_SCHEMA.$defs.successResponse, uri);
-      assertSchema(response.result, CONTRACT_SCHEMA.$defs.resourceReadResult, uri);
-      const content = response.result.contents[0];
-      const meta = content._meta;
-      const provenance = meta["nuxt-skills/provenance"];
-      assert.equal(content.uri, uri);
-      assert.equal(meta["nuxt-skills/snapshotId"], box.snapshotId, uri);
-      assert.equal(Buffer.byteLength(content.text, "utf8"), meta["nuxt-skills/size"], uri);
-      // The snapshot manifest attributes every source but has no citation of its own.
-      if (provenance.kind !== "snapshot") {
-        assert.equal(provenance.sourceIds.length, provenance.citations.length, uri);
+  for (const protocolVersion of PROTOCOL_VERSIONS) {
+    await withServer(t, async (client, box) => {
+      const first = await client.request("resources/list", {});
+      const second = await client.request("resources/list", {});
+      assert.deepEqual(second.result, first.result, "the listing is deterministic");
+      cover(protocolVersion, "resources/list");
+      assertSchema(first, CONTRACT_SCHEMA.$defs.successResponse, "resources/list");
+      assertSchema(first.result, CONTRACT_SCHEMA.$defs.resourcesListResult, "resources/list result");
+      const descriptors = first.result.resources;
+      const uris = descriptors.map((entry) => entry.uri);
+      assert.deepEqual(uris, [...uris].sort(), "sorted by URI");
+      assert.equal(new Set(uris).size, uris.length, "deduplicated");
+      for (const authority of ["skills", "references", "sources", "snapshots"]) {
+        assert.ok(
+          uris.some((uri) => uri.startsWith(`nuxt-skills://${authority}/`)),
+          `the listing covers the ${authority} authority`,
+        );
       }
-      assert.deepEqual(provenance.sourceIds, [...new Set(provenance.sourceIds)].sort(), uri);
-      const rest = uri.slice("nuxt-skills://".length);
-      const expectedId =
-        provenance.kind === "source"
-          ? rest.replace(/^sources\//, "")
-          : provenance.kind === "snapshot"
-            ? rest.replace(/^snapshots\//, "")
-            : rest;
-      assert.equal(provenance.id, expectedId, uri);
-      const descriptor = descriptors.find((entry) => entry.uri === uri);
-      assert.ok(descriptor, `${uri} is listed`);
-      assert.equal(descriptor.mimeType, content.mimeType, uri);
+      const fixed = [
+        "nuxt-skills://skills/SKILL.md",
+        "nuxt-skills://skills/nuxt-routing/SKILL.md",
+        "nuxt-skills://references/nuxt-routing/pages.md",
+        "nuxt-skills://sources/nuxt-docs",
+        `nuxt-skills://snapshots/${box.snapshotId}`,
+      ];
+      for (const uri of fixed) assert.ok(uris.includes(uri), `the listing contains ${uri}`);
 
-      if (content.mimeType === "application/json") {
-        const parsed = JSON.parse(content.text);
-        if (provenance.kind === "source") {
-          assertSchema(parsed, CONTRACT_SCHEMA.$defs.sourceDocument, uri);
-          assert.equal(parsed.provenance.id, provenance.id, uri);
-          assert.equal(
-            meta["nuxt-skills/sha256"],
-            createHash("sha256").update(content.text, "utf8").digest("hex"),
-            uri,
-          );
-        } else {
-          assertSchema(parsed, CONTRACT_SCHEMA.$defs.snapshotManifest, uri);
-          const expected = box.snapshotId.slice("sha256:".length);
-          assert.equal(meta["nuxt-skills/sha256"], expected, uri);
-          assert.equal(createHash("sha256").update(content.text, "utf8").digest("hex"), expected, uri);
+      const kinds = new Set();
+      for (const uri of new Set([...fixed, ...uris])) {
+        const response = await client.readResource(uri);
+        assertSchema(response, CONTRACT_SCHEMA.$defs.successResponse, uri);
+        assertSchema(response.result, CONTRACT_SCHEMA.$defs.resourceReadResult, uri);
+        const content = response.result.contents[0];
+        const meta = content._meta;
+        const provenance = meta["nuxt-skills/provenance"];
+        assert.equal(content.uri, uri);
+        assert.equal(meta["nuxt-skills/snapshotId"], box.snapshotId, uri);
+        assert.equal(Buffer.byteLength(content.text, "utf8"), meta["nuxt-skills/size"], uri);
+        // The snapshot manifest attributes every source but has no citation of its own.
+        if (provenance.kind !== "snapshot") {
+          assert.equal(provenance.sourceIds.length, provenance.citations.length, uri);
         }
-      } else {
-        assert.ok(["skill", "reference"].includes(provenance.kind), uri);
-        const document = (await client.callTool("get_doc", { id: provenance.id })).result
-          .structuredContent;
-        assert.equal(meta["nuxt-skills/sha256"], document.contentSha256, uri);
-        assert.equal(meta["nuxt-skills/size"], document.bytes, uri);
+        assert.deepEqual(provenance.sourceIds, [...new Set(provenance.sourceIds)].sort(), uri);
+        const rest = uri.slice("nuxt-skills://".length);
+        const expectedId =
+          provenance.kind === "source"
+            ? rest.replace(/^sources\//, "")
+            : provenance.kind === "snapshot"
+              ? rest.replace(/^snapshots\//, "")
+              : rest;
+        assert.equal(provenance.id, expectedId, uri);
+        const descriptor = descriptors.find((entry) => entry.uri === uri);
+        assert.ok(descriptor, `${uri} is listed`);
+        assert.equal(descriptor.mimeType, content.mimeType, uri);
+
+        if (content.mimeType === "application/json") {
+          const parsed = JSON.parse(content.text);
+          if (provenance.kind === "source") {
+            assertSchema(parsed, CONTRACT_SCHEMA.$defs.sourceDocument, uri);
+            assert.equal(parsed.provenance.id, provenance.id, uri);
+            assert.equal(
+              meta["nuxt-skills/sha256"],
+              createHash("sha256").update(content.text, "utf8").digest("hex"),
+              uri,
+            );
+          } else {
+            assertSchema(parsed, CONTRACT_SCHEMA.$defs.snapshotManifest, uri);
+            const expected = box.snapshotId.slice("sha256:".length);
+            assert.equal(meta["nuxt-skills/sha256"], expected, uri);
+            assert.equal(createHash("sha256").update(content.text, "utf8").digest("hex"), expected, uri);
+          }
+        } else {
+          assert.ok(["skill", "reference"].includes(provenance.kind), uri);
+          const document = (await client.callTool("get_doc", { id: provenance.id })).result
+            .structuredContent;
+          assert.equal(meta["nuxt-skills/sha256"], document.contentSha256, uri);
+          assert.equal(meta["nuxt-skills/size"], document.bytes, uri);
+        }
+        kinds.add(provenance.kind);
       }
-      kinds.add(provenance.kind);
-    }
-    assert.deepEqual([...kinds].sort(), ["reference", "skill", "snapshot", "source"]);
-  });
+      assert.deepEqual([...kinds].sort(), ["reference", "skill", "snapshot", "source"]);
+      cover(protocolVersion, "resources/read");
+    }, { protocolVersion });
+  }
 });
 
 /* ------------------------------------------------------------------ */
@@ -572,4 +599,18 @@ test("contract: the frozen inventory hash matches the schema and error table", (
     CONTRACT_INVENTORY.sha256 = hash;
   }
   assert.equal(CONTRACT_INVENTORY.sha256, hash, "inventory hash");
+});
+/* ------------------------------------------------------------------ */
+/* revision coverage                                                   */
+/* ------------------------------------------------------------------ */
+
+test("contract: every documented revision-coverage claim is executed", () => {
+  const documented = CONTRACT_SCHEMA["x-revision-coverage"];
+  assert.deepEqual(Object.keys(documented).sort(), [...PROTOCOL_VERSIONS].sort());
+  const expected = Object.entries(documented)
+    .flatMap(([revision, operations]) =>
+      operations.map((operation) => `${revision} ${operation}`),
+    )
+    .sort();
+  assert.deepEqual([...revisionCoverage].sort(), expected);
 });

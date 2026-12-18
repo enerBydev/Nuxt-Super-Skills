@@ -63,6 +63,9 @@ export function contractHash({ apiVersion, schema, errors }) {
   return `sha256:${digest}`;
 }
 
+/** Project extensions this contract knows; any other x- keyword is a typo. */
+const KNOWN_EXTENSIONS = new Set(["x-revision-coverage"]);
+
 function unescapePointer(segment) {
   return decodeURIComponent(segment).replaceAll("~1", "/").replaceAll("~0", "~");
 }
@@ -222,6 +225,10 @@ export function unknownKeywords(schema, found = new Set()) {
   }
   if (!isObject(schema)) return [...found];
   for (const [key, value] of Object.entries(schema)) {
+    if (key.startsWith("x-")) {
+      if (!KNOWN_EXTENSIONS.has(key)) found.add(key);
+      continue;
+    }
     if (!SUPPORTED_KEYWORDS.has(key)) found.add(key);
     if (key === "$defs" || key === "properties") {
       for (const entry of Object.values(value)) unknownKeywords(entry, found);

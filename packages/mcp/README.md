@@ -73,8 +73,9 @@ six tools, the `resources/list` descriptor and every `resources/read` URI form
 `contracts/v1/errors.json` freezes the executed JSON-RPC and tool-level error
 codes and `contracts/v1/inventory.json` records the reviewed `apiVersion` and
 its SHA-256. `test/contract.test.mjs` drives the real server over stdio - no
-protocol mocks - and fails when a tool or field is removed or renamed, an
-undocumented field appears or an error code changes. The compatibility and
+protocol mocks - under both supported protocol revisions, and fails when a
+tool or field is removed or renamed, an undocumented field appears or an
+error code changes. The compatibility and
 deprecation policy and the guarded `UPDATE_MCP_CONTRACT`/`ACCEPT_MCP_CONTRACT`
 change process are in `CONTRACT-CHANGELOG.md`.
 

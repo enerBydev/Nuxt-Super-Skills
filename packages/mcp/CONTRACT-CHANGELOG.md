@@ -51,10 +51,12 @@ Supported revisions are `2025-06-18` and `2025-11-25`. The server negotiates
 per connection: `initialize` echoes the requested revision when supported and
 otherwise returns `-32001` `PROTOCOL_VERSION_UNSUPPORTED` with `data.requested`
 and `data.supported`. The two revisions share the lifecycle, capability, list
-and read methods used here, so the same contract is promised for both: the
-contract suite validates `initialize`, the tool listing, a tool call and a
-resource read under each revision, and the frozen schema lists both. Supporting
-a new revision is minor; dropping one is major. A revision-specific shape
+and read methods used here, so the same contract is promised for both: under
+each revision the contract suite executes `initialize`, `tools/list`, every
+`tools/call` (all six tools), `resources/list` and `resources/read` of every
+URI form. The schema's `x-revision-coverage` extension records that claim and
+the suite asserts its executed coverage equals it, so the prose cannot drift
+from the tests. Supporting a new revision is minor; dropping one is major. A revision-specific shape
 difference would need its own schema branch and changelog entry.
 
 ## Deprecation policy
@@ -107,6 +109,17 @@ separately verified by the documented mutation protocol (the contract suite
 fails against the mutated build).
 
 ## History
+
+### 1.0.1 - 2026-12-17
+
+- Documentation metadata only: the schema gains the `x-revision-coverage`
+  extension naming the operations the contract suite executes under each
+  supported revision (`initialize`, `tools/list`, `tools/call`,
+  `resources/list` and `resources/read`). No wire shape, tool, resource,
+  field or error code changed.
+- The suite now loops the tool and resource contract tests over both
+  revisions and asserts the executed coverage equals the extension, so the
+  documented promise cannot drift from the tests.
 
 ### 1.0.0 - 2026-12-17
 
