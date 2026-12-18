@@ -411,6 +411,32 @@ test("the verification ledger agrees with the capability matrix and never inflat
     assert.equal(HOST_VERIFICATION[host].transcript, null);
     assert.equal(HOST_VERIFICATION[host].evidenceKind, "fixture-install");
   }
+
+  // The public matrix is prose, so a machine check keeps its levels honest.
+  const harnesses = join(REPO_ROOT, "docs", "public", "HARNESSES.md");
+  if (existsSync(harnesses)) {
+    const text = readFileSync(harnesses, "utf8");
+    const start = text.indexOf("## 5. Host matrix");
+    const end = text.indexOf("### 5.1", start);
+    assert.ok(start >= 0 && end > start, "HARNESSES.md has the host matrix section");
+    const section = text.slice(start, end);
+    const labels = {
+      "Claude Code": "claude-code",
+      OpenCode: "opencode",
+      "Codex CLI": "codex",
+      "Gemini CLI": "gemini-cli",
+    };
+    for (const [label, hostId] of Object.entries(labels)) {
+      const row = section.split("\n").find((line) => line.startsWith("| " + label + " |"));
+      assert.ok(row, label + " row exists in HARNESSES.md");
+      const cells = row.split("|").map((cell) => cell.trim());
+      assert.equal(
+        cells[5],
+        HOST_VERIFICATION[hostId].level,
+        label + ": HARNESSES.md cites the level in the ledger",
+      );
+    }
+  }
 });
 
 test("an L2 claim without a transcript, version, command, date or environment is rejected", () => {
@@ -528,9 +554,61 @@ child.on("exit", (code) => {
 `;
 }
 
+/** Environment-variable prefixes owned by the four host integrations. */
+const HOST_ENV_PREFIXES = ["CLAUDE", "CODEX", "GEMINI", "OPENCODE"];
+/** Known config-locating variables, removed even when the value is relative. */
+const HOST_CONFIG_ENV_VARS = [
+  "CLAUDE_CONFIG_DIR",
+  "CODEX_HOME",
+  "GEMINI_CONFIG_DIR",
+  "GEMINI_CLI_HOME",
+  "OPENCODE_CONFIG",
+  "OPENCODE_CONFIG_DIR",
+];
+
+function pathLikeEnvValue(value) {
+  return (
+    typeof value === "string" &&
+    (value.startsWith("/") || value.startsWith("~") || value.includes("/"))
+  );
+}
+
+function resolvedEnvPath(value) {
+  return resolve(value.startsWith("~") ? join(homedir(), value.slice(1)) : value);
+}
+
+function isInside(root, target) {
+  const inside = relative(resolve(root), resolve(target));
+  return inside === "" || (!inside.startsWith("..") && !isAbsolute(inside));
+}
+
+/**
+ * Inherited host variables that would point a host at configuration outside
+ * the fixture. Only absolute/~/path-like values count: API keys and flags are
+ * not paths and are left alone.
+ */
+function escapedHostEnv(env, home) {
+  const escaped = [];
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== "string" || value === "") continue;
+    if (!HOST_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
+    if (!pathLikeEnvValue(value)) continue;
+    const target = resolvedEnvPath(value);
+    if (!isInside(home, target)) escaped.push({ name, value: target });
+  }
+  return escaped;
+}
+
+/** Copy of the process environment without host variables that escape the fixture. */
 function isolatedEnvironment(home, configHome, extra = {}) {
+  const env = { ...process.env };
+  for (const name of HOST_CONFIG_ENV_VARS) delete env[name];
+  for (const [name, value] of Object.entries(env)) {
+    if (!HOST_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
+    if (pathLikeEnvValue(value)) delete env[name];
+  }
   return {
-    ...process.env,
+    ...env,
     HOME: home,
     XDG_CONFIG_HOME: configHome,
     XDG_CACHE_HOME: join(home, "..", "cache"),
@@ -538,6 +616,27 @@ function isolatedEnvironment(home, configHome, extra = {}) {
     XDG_STATE_HOME: join(home, "..", "state"),
     ...extra,
   };
+}
+
+/** Reject any environment that lets a host read or write outside the fixture. */
+function assertIsolatedEnvironment(env, home) {
+  for (const name of ["HOME", "XDG_CONFIG_HOME"]) {
+    assert.ok(
+      typeof env[name] === "string" && isInside(home, env[name]),
+      name + " points inside the fixture home",
+    );
+  }
+  assert.deepEqual(
+    escapedHostEnv(env, home),
+    [],
+    "no inherited host config variable escapes the fixture home",
+  );
+}
+
+function isolatedHostEnv(home, configHome, extra = {}) {
+  const env = isolatedEnvironment(home, configHome, extra);
+  assertIsolatedEnvironment(env, home);
+  return env;
 }
 
 /** The host must never run against the real home or outside the sandbox. */
@@ -596,27 +695,21 @@ function realConfigFingerprint() {
   return { files, directories };
 }
 
-test("[claude-code] real host loads the installed MCP config and completes initialize + tools/list (L2)", (t) => {
-  if (process.platform === "win32") return t.skip("the MCP shim is a POSIX executable script");
-  if (!existsSync(CLI_MAIN)) return t.skip("packages/cli/dist/main.js is not built");
-
-  const root = sandbox(t, "nuxt-skills-host-l2-");
+/** Install Claude Code in a sandbox fixture; null when the binary is absent. */
+function prepareClaudeHost(t, root) {
   const home = join(root, "home");
   const configHome = join(home, ".config");
   const bin = join(root, "bin");
   mkdirSync(home, { recursive: true });
   mkdirSync(bin, { recursive: true });
-  // First line of defence: no host process may ever see the real home.
   assertIsolatedHome(home, root);
 
   const version = spawnSync("claude", ["--version"], {
-    env: isolatedEnvironment(home, configHome),
+    env: isolatedHostEnv(home, configHome),
     encoding: "utf8",
     timeout: 60000,
   });
-  if (version.error || version.status !== 0) {
-    return t.skip("the claude binary is not installed in this environment");
-  }
+  if (version.error || version.status !== 0) return null;
   t.diagnostic("claude version: " + version.stdout.trim());
 
   const fixture = fixtureFor("claude-code", home);
@@ -636,11 +729,28 @@ test("[claude-code] real host loads the installed MCP config and completes initi
   writeFileSync(shim, shimSource());
   chmodSync(shim, 0o755);
 
-  const transcriptPath = join(root, "transcript.jsonl");
+  return {
+    home,
+    configHome,
+    bin,
+    claudeJsonPath,
+    transcriptPath: join(root, "transcript.jsonl"),
+  };
+}
+
+test("[claude-code] real host loads the installed MCP config and completes initialize + tools/list (L2)", (t) => {
+  if (process.platform === "win32") return t.skip("the MCP shim is a POSIX executable script");
+  if (!existsSync(CLI_MAIN)) return t.skip("packages/cli/dist/main.js is not built");
+
+  const root = sandbox(t, "nuxt-skills-host-l2-");
+  const prepared = prepareClaudeHost(t, root);
+  if (prepared === null) return t.skip("the claude binary is not installed in this environment");
+  const { home, configHome, bin, claudeJsonPath, transcriptPath } = prepared;
+
   const realBefore = realConfigFingerprint();
   const run = spawnSync("claude", ["mcp", "list"], {
     cwd: REPO_ROOT,
-    env: isolatedEnvironment(home, configHome, {
+    env: isolatedHostEnv(home, configHome, {
       PATH: bin + ":" + (process.env.PATH ?? ""),
       NUXT_SKILLS_TRANSCRIPT: transcriptPath,
     }),
@@ -673,9 +783,10 @@ test("[claude-code] real host loads the installed MCP config and completes initi
   const initializeResult = server.find((message) => message.id === initialize.id && message.result);
   assert.ok(initializeResult, "the server answers initialize");
   assert.equal(initializeResult.result.serverInfo.name, "nuxt-skills");
-  assert.ok(
+  assert.equal(
     initializeResult.result.protocolVersion,
-    "the server negotiates a protocol version: " + initializeResult.result.protocolVersion,
+    "2025-11-25",
+    "the server negotiates the 2025-11-25 revision",
   );
 
   assert.ok(client.some((message) => message.method === "notifications/initialized"));
@@ -700,4 +811,50 @@ test("[claude-code] real host loads the installed MCP config and completes initi
     args: ["mcp"],
   });
   t.diagnostic("transcript: " + transcriptPath);
+});
+
+test("[claude-code] an inherited CLAUDE_CONFIG_DIR never redirects the host or receives a write", (t) => {
+  if (process.platform === "win32") return t.skip("the MCP shim is a POSIX executable script");
+  if (!existsSync(CLI_MAIN)) return t.skip("packages/cli/dist/main.js is not built");
+
+  const root = sandbox(t, "nuxt-skills-host-env-");
+  const hostile = join(root, "alt-claude");
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = hostile;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previous;
+  });
+
+  const prepared = prepareClaudeHost(t, root);
+  if (prepared === null) return t.skip("the claude binary is not installed in this environment");
+  const { home, configHome, bin, transcriptPath } = prepared;
+
+  const env = isolatedHostEnv(home, configHome, {
+    PATH: bin + ":" + (process.env.PATH ?? ""),
+    NUXT_SKILLS_TRANSCRIPT: transcriptPath,
+  });
+  assert.equal(env.CLAUDE_CONFIG_DIR, undefined, "the inherited CLAUDE_CONFIG_DIR is stripped");
+  // The guard, not only the stripping, rejects a hostile environment.
+  assert.throws(
+    () => assertIsolatedEnvironment({ ...env, CLAUDE_CONFIG_DIR: hostile }, home),
+    /host config variable/,
+  );
+  for (const name of HOST_CONFIG_ENV_VARS) {
+    assert.throws(
+      () => assertIsolatedEnvironment({ ...env, [name]: hostile }, home),
+      /host config variable/,
+      name + " is rejected when it points outside the fixture",
+    );
+  }
+
+  const run = spawnSync("claude", ["mcp", "list"], {
+    cwd: REPO_ROOT,
+    env,
+    encoding: "utf8",
+    timeout: 180000,
+  });
+  assert.equal(run.status, 0, "claude mcp list exits 0:\n" + run.stdout + "\n" + run.stderr);
+  assert.match(run.stdout, /Connected/);
+  assert.equal(existsSync(hostile), false, "the inherited directory is never created or written");
 });
