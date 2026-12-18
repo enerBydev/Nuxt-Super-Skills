@@ -57,6 +57,18 @@ either executed or documented as unreachable.
 
 ## History
 
+### 1.3.0 - 2026-12-17
+
+- `adapter` joins the contract (API §4.10): `adapter detect|plan|install|uninstall`
+  emits one success envelope whose data carries the action, the host, the
+  exact plan (paths, action per path, before/after SHA-256 and unified diff),
+  collisions, the capability level of every detected host and the result
+  flags. It is a new command, so this is a minor change; no existing field,
+  type, order, exit code or error code changed.
+- The adapter error table adds exit 2 (argument and collision classes), 3
+  (not installed), 4 (unsafe host state, drift) and documents 5 and 6 as
+  unreachable.
+
 ### 1.2.0 - 2026-12-17
 
 - `help.data.commands` gains the `mcp` value: `nuxt-skills mcp` is now a

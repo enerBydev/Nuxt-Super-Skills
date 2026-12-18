@@ -304,6 +304,36 @@
         "exit": 5,
         "problemId": "CONFIG_MISSING"
       }
+    ],
+    "adapter": [
+      {
+        "exit": 2,
+        "code": "USAGE_ADAPTER_HOST_REQUIRED"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_ADAPTER_UNKNOWN_HOST"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_OPTION_NOT_ALLOWED"
+      },
+      {
+        "exit": 2,
+        "code": "ADAPTER_UNMANAGED_COLLISION"
+      },
+      {
+        "exit": 3,
+        "code": "ADAPTER_NOT_INSTALLED"
+      },
+      {
+        "exit": 4,
+        "code": "ADAPTER_SYMLINK_NOT_ALLOWED"
+      },
+      {
+        "exit": 4,
+        "code": "ADAPTER_UNINSTALL_DRIFTED"
+      }
     ]
   },
   "unreachable": {
@@ -334,6 +364,8 @@
     "verify:3": "verify --all has no explicit ID and a missing pinned snapshot is exit 5.",
     "verify:6": "No CLI path throws ProtocolError in M2.",
     "doctor:3": "doctor has no lookup that returns a plain not-found; a missing resource is a 5 diagnosis.",
-    "doctor:6": "No CLI path throws ProtocolError in M2."
+    "doctor:6": "No CLI path throws ProtocolError in M2.",
+    "adapter:5": "No adapter path reports an unavailable resource: a bad configuration is exit 2 and an unsafe or altered host state is exit 4.",
+    "adapter:6": "No adapter path speaks a protocol; PROTOCOL belongs to the MCP/JSON-RPC server."
   }
 }

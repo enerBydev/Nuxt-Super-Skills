@@ -15,6 +15,7 @@
 import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ArgsError, detectJsonIntent, parseArgs, quoteForDisplay } from "./args.js";
+import { runAdapterCommand } from "./commands/adapter.js";
 import { runGetCommand } from "./commands/get.js";
 import { runInitCommand } from "./commands/init.js";
 import { runListCommand } from "./commands/list.js";
@@ -207,6 +208,14 @@ export async function runCli(argv: readonly string[], io: CliIO = processIO): Pr
         data: result.data,
         human: result.human,
         exitCode: result.exitCode,
+      };
+    } else if (parsed.command === "adapter") {
+      const result = runAdapterCommand(parsed, { toolVersion: CLI_VERSION });
+      outcome = {
+        kind: "command",
+        command: "adapter",
+        data: result.data,
+        human: result.human,
       };
     } else if (parsed.command === "mcp") {
       mcpMode = true;

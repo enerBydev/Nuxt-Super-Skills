@@ -91,6 +91,23 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       description: "Serve read-only (the only mode in the MVP and the default)",
     }),
   ]),
+  adapter: Object.freeze([
+    Object.freeze({
+      name: "--host",
+      argument: "<name>",
+      description: "Host to operate on (or to filter `adapter detect`)",
+    }),
+    Object.freeze({
+      name: "--dry-run",
+      argument: null,
+      description: "Print the exact plan without writing anything",
+    }),
+    Object.freeze({
+      name: "--force",
+      argument: null,
+      description: "Replace unmanaged conflicting content",
+    }),
+  ]),
   search: Object.freeze([
     Object.freeze({ name: "--limit", argument: "<n>", description: "Maximum ranked hits, 1-50 (default 10)" }),
     Object.freeze({
@@ -137,6 +154,10 @@ export interface GlobalOptions {
   readonly all: boolean;
   /** `mcp --read-only` flag; the only MCP mode and the default. */
   readonly readOnly: boolean;
+  /** `adapter --host` value; validated by the command. */
+  readonly host: string | null;
+  /** `adapter install --dry-run` flag; command-scoped. */
+  readonly dryRun: boolean;
   /** `update --bundle` value; validated by the command. */
   readonly bundle: string | null;
   /** `update --activate` flag; command-scoped. */
@@ -321,6 +342,8 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     force: flags.has("--force"),
     all: flags.has("--all"),
     readOnly: flags.has("--read-only"),
+    host: optionValues.get("--host") ?? null,
+    dryRun: flags.has("--dry-run"),
     bundle: optionValues.get("--bundle") ?? null,
     activate: flags.has("--activate"),
     kind: optionValues.get("--kind") ?? null,

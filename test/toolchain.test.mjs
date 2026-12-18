@@ -17,6 +17,7 @@ const packageJson = readJson("package.json");
 const corePackageJson = readJson("packages/core/package.json");
 const cliPackageJson = readJson("packages/cli/package.json");
 const mcpPackageJson = readJson("packages/mcp/package.json");
+const adaptersPackageJson = readJson("packages/adapters/package.json");
 const lockfile = readJson("package-lock.json");
 const baseTsconfig = readJson("tsconfig.base.json");
 
@@ -160,17 +161,25 @@ test("the mcp workspace test script builds and runs bare node --test", () => {
   assert.deepEqual(workspaceTestScriptViolations(mcpPackageJson.scripts?.test, "mcp"), []);
 });
 
+test("the adapters workspace test script builds and runs bare node --test", () => {
+  assert.deepEqual(workspaceTestScriptViolations(adaptersPackageJson.scripts?.test, "adapters"), []);
+});
+
 test("the workspace test policy rejects the old directory argument", () => {
   const violations = workspaceTestScriptViolations("node --test test/", "core");
   assert.ok(violations.some((violation) => /directory argument/.test(violation)), violations.join("; "));
 });
 
-test("the cli package depends only on the workspace core and MCP packages and ships the nuxt-skills bin", () => {
+test("the cli package depends only on the workspace core, MCP and adapters packages and ships the nuxt-skills bin", () => {
   assert.deepEqual(
-    productionDependencyViolations(cliPackageJson, new Set(["@nuxt-skills/core", "@nuxt-skills/mcp"])),
+    productionDependencyViolations(
+      cliPackageJson,
+      new Set(["@nuxt-skills/core", "@nuxt-skills/mcp", "@nuxt-skills/adapters"]),
+    ),
     [],
   );
   assert.deepEqual(cliPackageJson.dependencies, {
+    "@nuxt-skills/adapters": adaptersPackageJson.version,
     "@nuxt-skills/core": corePackageJson.version,
     "@nuxt-skills/mcp": mcpPackageJson.version,
   });
@@ -189,6 +198,15 @@ test("the mcp package has no external runtime dependency and ships built output"
   assert.equal(mcpPackageJson.type, "module");
   assert.match(mcpPackageJson.exports?.["."]?.import ?? "", /^\.\/dist\//);
   assert.ok(mcpPackageJson.files?.includes("dist"));
+});
+
+test("the adapters package has no runtime dependency and ships built output", () => {
+  assert.deepEqual(productionDependencyViolations(adaptersPackageJson), []);
+  assert.equal(adaptersPackageJson.engines?.node, ">=22");
+  assert.equal(adaptersPackageJson.type, "module");
+  assert.match(adaptersPackageJson.exports?.["."]?.import ?? "", /^\.\/dist\//);
+  assert.ok(adaptersPackageJson.files?.includes("dist"));
+  assert.equal(adaptersPackageJson.devDependencies, undefined);
 });
 
 test("the shared TypeScript config is strict", () => {
