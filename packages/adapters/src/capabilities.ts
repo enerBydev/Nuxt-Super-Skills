@@ -111,11 +111,11 @@ const CODEX = "codex";
 const GEMINI_CLI = "gemini-cli";
 
 /**
- * The matrix. Levels are deliberately low: no real host has been exercised in
- * this issue, so only the two hosts with a verified Agent Skills directory are
- * L1 (skills installed in a fixture home). Codex CLI and Gemini CLI stay L0
- * because their skills surface is unverified and the adapter only writes the
- * instruction and MCP surfaces.
+ * The matrix. Levels stay low and are backed by HOST_VERIFICATION in
+ * verification.ts: OpenCode is L1 (fixture-home install), Claude Code is L2
+ * (the real host loaded the installed MCP entry and completed initialize +
+ * tools/list), and Codex CLI and Gemini CLI stay L0 because their skills
+ * surface is unverified and no host MCP client was exercised.
  */
 export const HOST_CAPABILITIES: Readonly<Record<AdapterHost, HostCapability>> = Object.freeze({
   [OPENCODE]: Object.freeze({
@@ -144,7 +144,7 @@ export const HOST_CAPABILITIES: Readonly<Record<AdapterHost, HostCapability>> = 
   [CLAUDE_CODE]: Object.freeze({
     host: CLAUDE_CODE,
     displayName: "Claude Code",
-    level: "L1",
+    level: "L2",
     skills: Object.freeze({
       supported: true,
       path: HOME(".claude/skills"),

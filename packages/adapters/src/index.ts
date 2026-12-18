@@ -54,6 +54,18 @@ export {
   type PathKind,
 } from "./detect.js";
 export {
+  HOST_VERIFICATION,
+  HostVerificationError,
+  assertHostVerification,
+  assertVerificationMatrix,
+  demoteOnHostUpgrade,
+  type HostEvidenceKind,
+  type HostRiskEntry,
+  type HostUpgradeCheck,
+  type HostUpgradeOutcome,
+  type HostVerificationEvidence,
+} from "./verification.js";
+export {
   MANAGED_BEGIN_PREFIX,
   MANAGED_BLOCK_VERSION,
   MANAGED_END_MARKER,
