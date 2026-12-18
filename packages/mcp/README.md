@@ -47,6 +47,23 @@ not a connection. Known limits: one snapshot per server (restart to switch),
 the stdio loop dispatches one frame at a time (four-in-flight concurrency is a
 programmatic-API property), and the search index is built per call.
 
+M3-005 hardens the protocol against adversarial input and bounds its
+echoes. The byte bound is checked first, then the nesting depth is scanned on
+the raw line so an over-deep line is rejected before `JSON.parse` allocates
+anything (the parsed value is measured again as defense in depth). A
+request-controlled unknown member name - of the request or of a tool's
+`arguments` - is echoed back in an error at most 128 code units (`…` marks
+truncation) instead of verbatim, and a bounded resource URI or stderr
+diagnostic never splits a surrogate pair. `test/security.test.mjs` is
+the adversarial suite: oversized request lines, nesting depth, query, resource
+URI, tool output and resource bytes each return their documented error and the
+stream resynchronizes; a timed-out handler is aborted with no late response
+written; a concurrent flood is `BUSY` for each request's own id while the
+server stays responsive; hostile skill content (fake instructions, HTML and
+scripts, `data:` URLs, template syntax, control characters) is returned as
+inert, byte-identical structured data with global, fetch, file and environment
+canaries; and no error carries a stack trace, host path or environment value.
+
 Supported MCP protocol revisions: `2025-06-18` and `2025-11-25`. An
 `initialize` for any other revision receives a stable JSON-RPC error
 (`-32001`, `PROTOCOL_VERSION_UNSUPPORTED`) instead of an exception.

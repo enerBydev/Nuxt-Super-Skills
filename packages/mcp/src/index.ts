@@ -13,8 +13,10 @@ import { runMcpServer } from "./server.js";
 export {
   JSONRPC_VERSION,
   JSON_RPC_ERROR_CODES,
+  MAX_ECHOED_NAME_LENGTH,
   PROTOCOL_ERROR_DATA,
   SERVER_ERROR_RANGE,
+  boundEchoName,
   classifyMessage,
   errorResponse,
   internalError,

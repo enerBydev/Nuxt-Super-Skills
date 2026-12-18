@@ -27,6 +27,7 @@ import {
 import {
   JSON_RPC_ERROR_CODES,
   PROTOCOL_ERROR_DATA,
+  boundEchoName,
   classifyMessage,
   errorResponse,
   internalError,
@@ -40,6 +41,7 @@ import {
   serializeMessage,
   serverError,
   successResponse,
+  truncateText,
   type IncomingNotification,
   type IncomingRequest,
   type JsonRpcResponse,
@@ -332,10 +334,12 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
       }
       for (const key of Object.keys(params).sort(compareStrings)) {
         if (key !== "name" && key !== "arguments" && key !== "_meta") {
+          // The key is request-controlled and unbounded: echo it bounded.
+          const echoed = boundEchoName(key);
           throw new ToolParamsFailure(
             TOOL_PARAMS_ERROR_CODES.TOOL_ARGUMENT_INVALID,
-            `unknown field ${JSON.stringify(key)}`,
-            key,
+            `unknown field ${JSON.stringify(echoed)}`,
+            echoed,
             null,
           );
         }
@@ -394,7 +398,9 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
       }
       for (const key of Object.keys(params).sort(compareStrings)) {
         if (key !== "uri" && key !== "_meta") {
-          throw new InvalidParamsFailure(`unknown field ${JSON.stringify(key)}`, key);
+          // The key is request-controlled and unbounded: echo it bounded.
+          const echoed = boundEchoName(key);
+          throw new InvalidParamsFailure(`unknown field ${JSON.stringify(echoed)}`, echoed);
         }
       }
       if (params["_meta"] !== undefined && !isJsonObject(params["_meta"])) {
@@ -472,7 +478,9 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
           detail: error.message,
         };
         if (error.tool !== null) data["tool"] = error.tool;
-        if (error.field !== null) data["field"] = error.field;
+        // The field can be a request-controlled member name (of params or of a
+        // tool's arguments): echo it bounded, never verbatim.
+        if (error.field !== null) data["field"] = boundEchoName(error.field);
         return errorResponse(
           request.id,
           JSON_RPC_ERROR_CODES.INVALID_PARAMS,
@@ -592,9 +600,9 @@ export function boundDiagnostic(text: string): string {
       isUnsafeDiagnosticCodePoint(character.codePointAt(0) ?? 0) ? " " : character,
     )
     .join("");
-  return oneLine.length <= MAX_DIAGNOSTIC_LENGTH
-    ? oneLine
-    : `${oneLine.slice(0, MAX_DIAGNOSTIC_LENGTH - 1)}…`;
+  if (oneLine.length <= MAX_DIAGNOSTIC_LENGTH) return oneLine;
+  // Truncate on a code point boundary so stderr never receives a lone surrogate.
+  return `${truncateText(oneLine, MAX_DIAGNOSTIC_LENGTH - 1)}…`;
 }
 
 export interface McpServerIo {
