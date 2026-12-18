@@ -1,0 +1,206 @@
+name: release
+
+# Manual release packaging for the public repository. The default path is a
+# dry run: validate the version, build, pack, checksum and attest, but never
+# publish. A real publish needs dry_run=false, publish=true, a main checkout
+# and the protected npm-release environment.
+#
+# Authentication is npm trusted publishing (GitHub Actions OIDC): the publish
+# job requests an id-token and never reads a stored npm token or a secret.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer version to package; must match the root and every publishable package.json"
+        required: true
+        type: string
+      dry_run:
+        description: "Package, checksum and attest without publishing"
+        required: true
+        default: true
+        type: boolean
+      publish:
+        description: "Publish the verified tarballs (requires dry_run=false, main and the npm-release environment)"
+        required: true
+        default: false
+        type: boolean
+
+# Least privilege at the workflow level; each job repeats and narrows its grant.
+permissions:
+  contents: read
+
+# A release is never cancelled by a newer run: an interrupted publish could
+# leave the registry half-updated.
+concurrency:
+  group: release-${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    name: package (${{ inputs.version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # OIDC and attestation storage for the SLSA build provenance below.
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout without submodules or persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Refuse contradictory inputs
+        run: |
+          if [ "${{ inputs.publish }}" = "true" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "::error::publish=true requires dry_run=false"
+            exit 1
+          fi
+
+      - name: Abort on a dirty tree
+        run: |
+          status="$(git status --porcelain)"
+          if [ -n "$status" ]; then
+            echo "::error::The worktree is dirty; release artifacts must come from a clean checkout."
+            printf '%s\n' "$status"
+            exit 1
+          fi
+
+      - name: Install locked development dependencies
+        run: npm ci
+
+      - name: Build workspace packages
+        run: npm run build
+
+      - name: Validate, pack and checksum the release
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: node scripts/release-check.mjs --version "$RELEASE_VERSION" --artifacts-dir "$RUNNER_TEMP/release-artifacts"
+
+      - name: Attest build provenance for the tarballs
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          # The tarballs and the checksum file that names them.
+          subject-path: |
+            ${{ runner.temp }}/release-artifacts/*.tgz
+            ${{ runner.temp }}/release-artifacts/SHA256SUMS
+          show-summary: false
+
+      - name: Keep the provenance bundle with the artifacts
+        run: |
+          bundle="${{ steps.attest.outputs.bundle-path }}"
+          test -s "$bundle"
+          cp "$bundle" "$RUNNER_TEMP/release-artifacts/provenance.intoto.jsonl"
+
+      - name: Upload tarballs, checksums, publish order and provenance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ inputs.version }}
+          path: ${{ runner.temp }}/release-artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: publish (${{ inputs.version }})
+    needs: package
+    # Explicit inputs only: a dry run never reaches this job even if publish
+    # was requested. The environment adds the remote reviewer protection.
+    if: ${{ !inputs.dry_run && inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm-release
+    permissions:
+      contents: read
+      # npm trusted publishing exchanges this OIDC token for a short-lived
+      # registry credential; no npm token is stored anywhere.
+      id-token: write
+    steps:
+      - name: Refuse to publish from anything but main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Publishing is only allowed from main, got $GITHUB_REF"
+            exit 1
+          fi
+
+      - name: Checkout without submodules or persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Require the release tag at the published commit
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          tag="v$RELEASE_VERSION"
+          if [ "$(git rev-parse "$tag^{commit}" 2>/dev/null)" != "$GITHUB_SHA" ]; then
+            echo "::error::$tag must be an annotated tag pointing at $GITHUB_SHA"
+            exit 1
+          fi
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Require npm >= 11.5.1 for trusted publishing
+        run: |
+          required=11.5.1
+          current="$(npm --version)"
+          if [ "$(printf '%s\n%s\n' "$required" "$current" | sort -V | head -n1)" != "$required" ]; then
+            echo "::error::npm $current is too old for trusted publishing; need >= $required"
+            exit 1
+          fi
+
+      - name: Download the verified artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-${{ inputs.version }}
+          path: ${{ runner.temp }}/release-artifacts
+
+      - name: Verify SHA256SUMS, the tarball versions and the publish order
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/release-artifacts"
+          sha256sum --check --strict SHA256SUMS
+          if [ "$(sort PUBLISH-ORDER)" != "$(printf '%s\n' *.tgz | sort)" ]; then
+            echo "::error::PUBLISH-ORDER does not list exactly the downloaded tarballs"
+            exit 1
+          fi
+          for tarball in *.tgz; do
+            case "$tarball" in
+              *-"$RELEASE_VERSION".tgz) ;;
+              *) echo "::error::unexpected tarball $tarball for version $RELEASE_VERSION"; exit 1 ;;
+            esac
+            packed="$(tar -xzOf "$tarball" package/package.json | node -e 'let s=""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s).version))')"
+            if [ "$packed" != "$RELEASE_VERSION" ]; then
+              echo "::error::$tarball contains version $packed, expected $RELEASE_VERSION"
+              exit 1
+            fi
+            gh attestation verify "$tarball" --repo "$GITHUB_REPOSITORY" > /dev/null
+          done
+
+      - name: Publish with npm trusted publishing (OIDC, no stored token)
+        run: |
+          artifacts="$RUNNER_TEMP/release-artifacts"
+          while IFS= read -r tarball; do
+            test -f "$artifacts/$tarball"
+            npm publish "$artifacts/$tarball" --access public --provenance
+          done < "$artifacts/PUBLISH-ORDER"

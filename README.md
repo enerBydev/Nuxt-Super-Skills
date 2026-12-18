@@ -72,7 +72,7 @@ Every command documented in API §4 is implemented.
 | MCP wire contract (`apiVersion` 1.0.1, revisions 2025-06-18 and 2025-11-25) | Available (`packages/mcp/contracts/v1/`, change process in `packages/mcp/CONTRACT-CHANGELOG.md`) |
 | Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
 | Host adapters | Available (M3-007: `@nuxt-skills/adapters` and `nuxt-skills adapter detect/plan/install/uninstall` for OpenCode, Claude Code, Codex CLI and Gemini CLI; user-level configuration only. M3-008 records Claude Code at L2 after a real MCP handshake; every other host stays L0/L1 and no host is claimed at L3) |
-| Distribution and `v0.1.0` release | Planned (M4) |
+| Release packaging and provenance | Manual dry-run workflow available (`.github/workflows/release.yml`, M4-002); the `v0.1.0` publication is still planned (M4-008) |
 
 Nothing in the "planned" rows can be installed or executed today.
 
@@ -97,6 +97,7 @@ The full design is in the public documentation:
 ├── FILE-MANIFEST.md     every file with purpose and verification
 ├── package.json         npm workspace, scripts and pinned dev dependencies
 ├── package-lock.json    reproducible dependency tree (no runtime dependencies)
+├── CHANGELOG.md         release history: versions, snapshot ID, limits, rollback
 ├── tsconfig.base.json   shared strict TypeScript options
 ├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
 ├── skills/              router and six Nuxt domain skills (canonical content)
@@ -128,7 +129,8 @@ The full design is in the public documentation:
 │   ├── audit-docs.mjs        Node-stdlib documentation audit
 │   ├── build-snapshot.mjs    Build an immutable fixture snapshot
 │   ├── verify-snapshot.mjs   Verify a stored snapshot (exit 4 on tampering)
-│   └── verify-engines.mjs    Check the Node engine policy
+│   ├── verify-engines.mjs    Check the Node engine policy
+│   └── release-check.mjs    Validate, pack, checksum and verify a release offline
 └── test/                node:test suites and fixture builder
 ```
 
@@ -138,8 +140,8 @@ The three goldens (`search-routing.json`, `pack-routing.json` and `determinism-r
 
 ## Continuous integration
 
-Two GitHub Actions workflows guard the repository. Every third-party action is
-pinned to a full commit SHA with a version comment, and
+Three GitHub Actions workflows guard the repository. Every third-party
+action is pinned to a full commit SHA with a version comment, and
 `.github/dependabot.yml` updates npm and Actions weekly in groups.
 
 - `docs`: the public documentation audit and the Node 22 toolchain on Ubuntu.
@@ -149,10 +151,21 @@ pinned to a full commit SHA with a version comment, and
   audit. The Linux legs are blocking; the Node 22 leg publishes a coverage
   artifact. The macOS and Windows legs are advisory until their first run is
   triaged, and only Linux is a support claim today.
+- `release`: manual (`workflow_dispatch`) release packaging. The default is
+  a dry run that validates the SemVer version against every publishable
+  package, refuses a dirty tree, builds, packs, writes `SHA256SUMS` and
+  `PUBLISH-ORDER`, attests SLSA build provenance and uploads the artifact. A
+  real publish needs `dry_run=false`, `publish=true`, a `main` checkout with
+  the annotated `v<version>` tag and the protected `npm-release`
+  environment; it uses npm trusted publishing (OIDC) and never a stored
+  token. [`CHANGELOG.md`](CHANGELOG.md) records the snapshot ID,
+  limitations and rollback procedure.
 
-Neither workflow clones `docs/internal`: `actions/checkout` fetches no
-submodule, only `docs/public` is initialized over HTTPS, and the workflow
-asserts that the private documentation is absent.
+The `ci` and `docs` workflows never clone `docs/internal`:
+`actions/checkout` fetches no submodule, only `docs/public` is initialized
+over HTTPS, and the workflow asserts that the private documentation is absent.
+The `release` workflow also checks out without submodules because packaging
+does not read documentation.
 
 ## Working with the documentation
 
@@ -174,6 +187,10 @@ npm run lint
 
 # Documentation audit
 npm run docs:audit
+
+# Release packaging check (offline; requires a clean worktree and a build)
+npm run build
+npm run release:check
 ```
 
 `docs/public` is cloned over HTTPS. `docs/internal` uses SSH and is optional

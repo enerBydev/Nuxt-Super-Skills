@@ -1,10 +1,25 @@
 {
   "name": "@nuxt-skills/core",
   "version": "0.0.0",
-  "private": true,
   "type": "module",
   "description": "Portable Nuxt Skills knowledge core: strict content, registry, snapshot, session, retrieval and provenance API",
+  "keywords": [
+    "nuxt",
+    "skills",
+    "ai-agents",
+    "documentation",
+    "knowledge-base"
+  ],
   "license": "MIT",
+  "homepage": "https://github.com/enerBydev/Nuxt-Super-Skills#readme",
+  "bugs": {
+    "url": "https://github.com/enerBydev/Nuxt-Super-Skills/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enerBydev/Nuxt-Super-Skills.git",
+    "directory": "packages/core"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -24,6 +39,9 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p .",
     "typecheck": "tsc -p . --noEmit",
