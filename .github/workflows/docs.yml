@@ -19,6 +19,10 @@ jobs:
     name: docs
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Same least-privilege grant as the workflow level, repeated per job so a
+    # future job cannot inherit more than it needs.
+    permissions:
+      contents: read
     steps:
       - name: Checkout without submodules or persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

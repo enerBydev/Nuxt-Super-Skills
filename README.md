@@ -136,6 +136,24 @@ The content-model fixture corpus is [the router skill](packages/core/test/fixtur
 
 The three goldens (`search-routing.json`, `pack-routing.json` and `determinism-routing.json`) are never rewritten silently: `UPDATE_GOLDEN=1` writes a review diff under `reports/golden-review/` and fails, and `UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1` rewrites only after the diff is accepted.
 
+## Continuous integration
+
+Two GitHub Actions workflows guard the repository. Every third-party action is
+pinned to a full commit SHA with a version comment, and
+`.github/dependabot.yml` updates npm and Actions weekly in groups.
+
+- `docs`: the public documentation audit and the Node 22 toolchain on Ubuntu.
+- `ci`: the quality matrix on Linux, macOS and Windows with Node 22, plus
+  Node 24 on Linux. Each leg runs typecheck, lint, unit/integration,
+  contract, determinism and security suites and the public documentation
+  audit. The Linux legs are blocking; the Node 22 leg publishes a coverage
+  artifact. The macOS and Windows legs are advisory until their first run is
+  triaged, and only Linux is a support claim today.
+
+Neither workflow clones `docs/internal`: `actions/checkout` fetches no
+submodule, only `docs/public` is initialized over HTTPS, and the workflow
+asserts that the private documentation is absent.
+
 ## Working with the documentation
 
 ```bash

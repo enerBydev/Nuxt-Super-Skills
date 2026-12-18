@@ -1,0 +1,150 @@
+name: ci
+
+# Quality pipeline for the public repository. It never checks out docs/internal:
+# the checkout fetches no submodule and only docs/public is initialized, over HTTPS.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+# Least privilege at the workflow level; every job repeats its own grant.
+permissions:
+  contents: read
+
+# Superseded runs on the same ref are cancelled, so a force-push never leaves
+# two matrices competing for runners.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# All run steps use bash: Ubuntu and macOS natively, Git Bash on the Windows runner.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  quality:
+    # The suffix keeps the bootstrap status visible in the check list: only
+    # Linux is a support claim today. macOS and Windows run the same suite
+    # evidence-first and stay advisory until the first matrix run is triaged.
+    name: quality (${{ matrix.os }}, Node ${{ matrix.node }}${{ matrix.advisory && ', advisory' || '' }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    # A red leg never hides the other legs; superseded runs are cancelled by
+    # the concurrency group instead of by fail-fast.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: 22
+            coverage: true
+            advisory: false
+          - os: ubuntu-latest
+            node: 24
+            coverage: false
+            advisory: false
+          - os: macos-latest
+            node: 22
+            coverage: false
+            advisory: true
+          - os: windows-latest
+            node: 22
+            coverage: false
+            advisory: true
+    continue-on-error: ${{ matrix.advisory }}
+    steps:
+      - name: Checkout without submodules or persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Initialize docs/public only over HTTPS
+        run: |
+          test "$(git config -f .gitmodules submodule.docs/public.url)" = "https://github.com/enerBydev/Nuxt-Super-Skills-docs.git"
+          git submodule update --init docs/public
+          test -f docs/public/README.md
+
+      - name: Assert private documentation is absent
+        run: |
+          test ! -f docs/internal/README.md
+          test ! -e docs/internal/.git
+
+      - name: Install locked development dependencies
+        run: npm ci
+
+      - name: Verify the Node.js engine contract
+        run: |
+          node scripts/verify-engines.mjs
+          test "$(npm config get engine-strict)" = "true"
+
+      - name: Build workspace packages
+        run: npm run build
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit and integration suites
+        timeout-minutes: 30
+        run: npm test
+
+      - name: Contract suites
+        timeout-minutes: 15
+        run: node --test packages/cli/test/contract.test.mjs packages/mcp/test/contract.test.mjs
+
+      - name: Determinism suites
+        timeout-minutes: 15
+        run: node --test packages/core/test/determinism.test.mjs packages/mcp/test/determinism.test.mjs
+
+      - name: Security suites
+        timeout-minutes: 15
+        run: node --test packages/core/test/security.test.mjs packages/mcp/test/security.test.mjs
+
+      - name: Audit public documentation
+        timeout-minutes: 10
+        run: npm run docs:audit:public
+
+      - name: Probe Node.js test coverage support
+        if: matrix.coverage
+        id: coverage
+        run: |
+          if node --help | grep -q -- "--experimental-test-coverage"; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::This runner's Node.js has no --experimental-test-coverage; the artifact is skipped."
+          fi
+
+      - name: Collect coverage
+        if: matrix.coverage && steps.coverage.outputs.supported == 'true'
+        timeout-minutes: 30
+        run: |
+          mkdir -p coverage
+          set +e
+          node --test --experimental-test-coverage > coverage/coverage.txt 2>&1
+          status=$?
+          cat coverage/coverage.txt
+          exit $status
+
+      - name: Upload coverage artifact
+        if: always() && matrix.coverage && steps.coverage.outputs.supported == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-node-${{ matrix.node }}-${{ matrix.os }}
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14

@@ -323,7 +323,8 @@ test("update refuses every corrupt bundle shape with exit 4 and touches nothing"
       "meta-invalid",
       (directory) => writeFileSync(path.join(directory, "meta.json"), '{"schemaVersion":1}\n'),
     ],
-  ];
+  ].filter(([label]) => label !== "unit-fifo" || process.platform !== "win32");
+  // Windows has no FIFOs; every other corrupt shape still runs there.
 
   for (const [label, mutate] of corruptions) {
     const directory = copyBundle(good.bundle, box.root, label);

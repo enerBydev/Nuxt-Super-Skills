@@ -14,6 +14,8 @@ or an entry does not exist. Submodule contents are inventoried by their own
 | `.npmrc` | Reproducible, engine-strict, script-free installs | `test/toolchain.test.mjs`; `npm ci` |
 | `.github/ISSUE_TEMPLATE/issue.md` | Issue template: canonical ID, scope, dependencies, acceptance, evidence, risks and out-of-scope | Governance-template tests in `test/repo-docs.test.mjs`; issue creation reviewed |
 | `.github/pull_request_template.md` | PR template: linked issue, scope, repos, manifests, exact commands, functional evidence, limits, handoffs, gitlink order, privacy, rollback | Governance-template tests in `test/repo-docs.test.mjs`; checklist reviewed by the orchestrator |
+| `.github/dependabot.yml` | Weekly grouped dependency updates for npm and GitHub Actions, with a capped open-PR queue and Conventional Commit prefixes | `test/ci-policy.test.mjs`; a reviewed Dependabot PR |
+| `.github/workflows/ci.yml` | Quality CI: Linux, macOS and Windows matrix on Node 22 (plus Node 24 on Linux), public submodule only, typecheck, lint, unit/integration, contract, determinism and security suites, public docs audit and a coverage artifact on Linux | `test/ci-policy.test.mjs`; the first remote matrix run is recorded in the internal evaluation log |
 | `.github/workflows/docs.yml` | Documentation and toolchain CI: Node 22, public submodule only, `npm ci`, build, test, typecheck, lint and the public audit | Workflow-policy tests in `test/repo-docs.test.mjs`; remote `docs` check after rollout |
 | `AGENTS.md` | Development rules for agents: canonical vs generated, commands, workflow, DoD | Audit: link and reachability; reviewed with each workflow change |
 | `CODEOWNERS` | Default code owner for every path | GitHub review routing; static test in `test/repo-docs.test.mjs` |
@@ -196,5 +198,6 @@ or an entry does not exist. Submodule contents are inventoried by their own
 | `scripts/verify-snapshot.mjs` | Verifies one or every stored snapshot and exits 4 on any integrity failure | Executed by `packages/core/test/snapshot.test.mjs`; `node scripts/verify-snapshot.mjs --help` |
 | `test/audit-docs.test.mjs` | Unit tests that mutate a valid fixture and assert each audit error code | `npm test` |
 | `test/repo-docs.test.mjs` | Integration tests against the real repository, the audit CLI, the CI policy and the governance documents/templates | `npm test` |
+| `test/ci-policy.test.mjs` | Static policy for `ci.yml`, `docs.yml` and `dependabot.yml`: SHA-pinned actions with version comments, the three-OS Node 22 matrix, advisory-only non-Linux legs, required suites, public-only checkout, least privilege, timeouts, coverage artifact and grouped weekly updates | `npm test` |
 | `test/toolchain.test.mjs` | Workspace, lockfile, strict-config, npm-policy and ESLint-coverage policy tests with mutations | `npm test` |
 | `test-support/fixture.mjs` | Builds a valid three-repository fixture and manifest mutation helpers | Exercised by `test/audit-docs.test.mjs` |
