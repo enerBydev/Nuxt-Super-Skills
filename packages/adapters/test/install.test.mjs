@@ -1065,3 +1065,51 @@ test("a new file keeps umask semantics while a restored file keeps its mode", (t
     process.umask(previous);
   }
 });
+
+test("an unclosed multi-line TOML value is refused and never merged into", (t) => {
+  const forms = [
+    ["array", "foo = [\n  1,\n"],
+    ["inline table", "foo = {\n  a = 1,\n"],
+    ["basic string", 'note = """\nabc\n'],
+    ["literal string", "note = '''\nabc\n"],
+  ];
+  for (const [label, tail] of forms) {
+    const root = sandbox(t);
+    const home = makeHome(root);
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    const config = join(home, ".codex", "config.toml");
+    const original = `model = "gpt"\n\n${tail}`;
+    writeFileSync(config, original);
+    const options = baseOptions(root, { host: "codex" });
+    for (const attempt of [1, 2]) {
+      assert.throws(
+        () => installAdapter(options),
+        (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+        `${label} attempt ${attempt} must be refused`,
+      );
+      assert.equal(readFileSync(config, "utf8"), original, `${label} attempt ${attempt} leaves the file untouched`);
+    }
+    assert.equal(existsSync(join(root, "nuxt-home", "adapters", "codex", "manifest.json")), false);
+  }
+});
+
+test("a force replacement keeps a leading BOM in the TOML configuration", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  const config = join(home, ".codex", "config.toml");
+  const original = Buffer.concat([
+    Buffer.from([0xef, 0xbb, 0xbf]),
+    Buffer.from('[mcp_servers.nuxt-skills]\ncommand = "other"\n', "utf8"),
+  ]);
+  writeFileSync(config, original);
+  const options = baseOptions(root, { host: "codex", force: true });
+  installAdapter(options);
+  const installed = readFileSync(config);
+  assert.deepEqual([...installed.subarray(0, 3)], [0xef, 0xbb, 0xbf], "the BOM is kept");
+  const installedText = installed.toString("utf8");
+  assert.equal(installedText.split("[mcp_servers.nuxt-skills]").length - 1, 1);
+  assert.match(installedText, /command = "nuxt-skills"/);
+  uninstallAdapter(options);
+  assert.deepEqual(readFileSync(config), original);
+});

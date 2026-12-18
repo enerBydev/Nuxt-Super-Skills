@@ -1058,6 +1058,7 @@ function scanToml(text: string): TomlScan {
   const errors: string[] = [];
   let table: string[] = [];
   let continuation: TomlValueState | null = null;
+  let continuationStart = 0;
   splitLines(text).forEach((line, index) => {
     if (continuation !== null) {
       const next = scanTomlValue(line.content, continuation);
@@ -1097,8 +1098,14 @@ function scanToml(text: string): TomlScan {
       errors.push(`line ${index + 1}: invalid value`);
     } else if (isOpenValue(valueState)) {
       continuation = valueState;
+      continuationStart = index;
     }
   });
+  // An array, inline table or multi-line string left open at EOF is invalid
+  // TOML; merging into it would make the appended table part of the value.
+  if (continuation !== null) {
+    errors.push(`line ${continuationStart + 1}: unterminated multi-line value`);
+  }
   return { declarations: Object.freeze(declarations), errors: Object.freeze(errors) };
 }
 /** True when a declaration defines `target`, a child of it or a value above it. */
@@ -1147,7 +1154,10 @@ export function mergeTomlMcp(
 ): MergeResult {
   const original = text ?? "";
   const eol = dominantTerminator(original);
-  const lines = splitLines(original);
+  // A leading UTF-8 BOM is not TOML content: keep it outside the scan and
+  // write it back, so a force replacement never drops it.
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const lines = splitLines(original.slice(bom.length));
   const collisions: MergeCollision[] = [];
   const header = `[${tablePath.join(".")}]`;
   const target = tablePath.join(".");
@@ -1257,7 +1267,7 @@ export function mergeTomlMcp(
       ...bodyLines.map((content) => ({ content, terminator })),
     ];
     lines.splice(headerIndex, lastContent - headerIndex + 1, ...replacement);
-    merged = joinLines(lines);
+    merged = bom + joinLines(lines);
   } else {
     if (original !== "" && !original.endsWith("\n") && !original.endsWith("\r")) {
       (lines[lines.length - 1] as Line).terminator = eol;
@@ -1268,7 +1278,7 @@ export function mergeTomlMcp(
     }
     lines.push({ content: header, terminator: eol });
     for (const content of bodyLines) lines.push({ content, terminator: eol });
-    merged = joinLines(lines);
+    merged = bom + joinLines(lines);
   }
 
   const mergedScan = scanToml(merged);
