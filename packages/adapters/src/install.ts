@@ -412,9 +412,9 @@ function writeAtomic(
       fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW,
       mode,
     );
-    // openSync's mode is masked by the process umask; the requested mode is
-    // part of the contract (uninstall restores the original mode exactly).
-    fchmodSync(descriptor, mode);
+    // openSync's mode is masked by the process umask. A replacement must keep
+    // the recorded mode exactly; a new file keeps the umask semantics.
+    if (expectedBeforeSha256 !== null) fchmodSync(descriptor, mode);
     writeAll(descriptor, text);
     fsyncSync(descriptor);
     closeSync(descriptor);

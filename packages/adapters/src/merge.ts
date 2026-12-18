@@ -822,6 +822,45 @@ function indexOfTomlEquals(content: string): number {
  * Split a TOML key into its segments. Quoted segments are unquoted and may
  * contain any character; bare segments must be `[A-Za-z0-9_-]+`.
  */
+/** Decode one TOML basic-string escape at `index` (which points at the backslash). */
+function decodeBasicEscape(raw: string, index: number): { value: string; next: number } | null {
+  const escape = raw[index + 1];
+  switch (escape) {
+    case "b":
+      return { value: "\b", next: index + 2 };
+    case "t":
+      return { value: "\t", next: index + 2 };
+    case "n":
+      return { value: "\n", next: index + 2 };
+    case "f":
+      return { value: "\f", next: index + 2 };
+    case "r":
+      return { value: "\r", next: index + 2 };
+    case '"':
+      return { value: '"', next: index + 2 };
+    case "\\":
+      return { value: "\\", next: index + 2 };
+    case "u":
+    case "U": {
+      const length = escape === "u" ? 4 : 8;
+      const hex = raw.slice(index + 2, index + 2 + length);
+      if (!new RegExp(`^[0-9a-fA-F]{${length}}$`).test(hex)) return null;
+      const code = Number.parseInt(hex, 16);
+      if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
+      return { value: String.fromCodePoint(code), next: index + 2 + length };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Split a TOML key into its segments. Quoted segments are unquoted and, for
+ * basic strings, their escapes are decoded (`\u002D` is `-`), so an escaped
+ * spelling is attributed to the real path. Bare segments must be
+ * `[A-Za-z0-9_-]+`; a control character or an invalid escape makes the key
+ * invalid.
+ */
 function tomlKeySegments(raw: string): string[] | null {
   const segments: { value: string; quoted: boolean }[] = [];
   let current = "";
@@ -831,8 +870,10 @@ function tomlKeySegments(raw: string): string[] | null {
     const character = raw[index] as string;
     if (quote !== null) {
       if (character === "\\" && quote === '"') {
-        current += raw[index + 1] ?? "";
-        index += 1;
+        const decoded = decodeBasicEscape(raw, index);
+        if (decoded === null) return null;
+        current += decoded.value;
+        index = decoded.next - 1;
         continue;
       }
       if (character === quote) {
@@ -861,11 +902,15 @@ function tomlKeySegments(raw: string): string[] | null {
   for (const segment of segments) {
     if (segment.value === "") return null;
     if (!segment.quoted && !/^[A-Za-z0-9_-]+$/.test(segment.value)) return null;
+    const hasControl = [...segment.value].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code < 0x20 || code === 0x7f;
+    });
+    if (hasControl) return null;
     output.push(segment.value);
   }
   return output;
 }
-
 /** Parse a table header line (`[a.b]`, `[[a.b]]`, quoted segments, trailing comment). */
 function tomlHeaderSegments(content: string): { path: string[]; array: boolean } | null {
   const trimmed = stripTomlComment(content).trim();
@@ -909,11 +954,121 @@ function tomlHeaderSegments(content: string): { path: string[]; array: boolean }
  * attributed to their real path. It is a structural scan, not a full TOML
  * parser: values are not validated, only table headers and key assignments.
  */
+/** State of a TOML value that may span lines. */
+interface TomlValueState {
+  readonly brackets: number;
+  readonly braces: number;
+  readonly multiline: '"' | "'" | null;
+}
+
+const CLOSED_VALUE: TomlValueState = Object.freeze({ brackets: 0, braces: 0, multiline: null });
+
+/**
+ * Advance a multi-line value over one line of TOML. Arrays and (leniently)
+ * inline tables may span lines, and basic/literal strings have a multi-line
+ * form; a single-line string must close on its line. Returns the new state,
+ * the closed state, or null for an invalid value.
+ */
+function scanTomlValue(text: string, initial: TomlValueState): TomlValueState | null {
+  let state = initial;
+  let index = 0;
+  while (index < text.length) {
+    const character = text[index] as string;
+    if (state.multiline === '"') {
+      if (character === "\\") {
+        index += 2;
+        continue;
+      }
+      if (text.startsWith('"""', index)) {
+        state = { ...state, multiline: null };
+        index += 3;
+        continue;
+      }
+      index += 1;
+      continue;
+    }
+    if (state.multiline === "'") {
+      if (text.startsWith("'''", index)) {
+        state = { ...state, multiline: null };
+        index += 3;
+        continue;
+      }
+      index += 1;
+      continue;
+    }
+    if (character === "#") break;
+    if (character === '"') {
+      if (text.startsWith('"""', index)) {
+        state = { ...state, multiline: '"' };
+        index += 3;
+        continue;
+      }
+      index += 1;
+      let closed = false;
+      while (index < text.length) {
+        const inner = text[index];
+        if (inner === "\\") {
+          index += 2;
+          continue;
+        }
+        index += 1;
+        if (inner === '"') {
+          closed = true;
+          break;
+        }
+      }
+      if (!closed) return null;
+      continue;
+    }
+    if (character === "'") {
+      if (text.startsWith("'''", index)) {
+        state = { ...state, multiline: "'" };
+        index += 3;
+        continue;
+      }
+      const close = text.indexOf("'", index + 1);
+      if (close < 0) return null;
+      index = close + 1;
+      continue;
+    }
+    if (character === "[") state = { ...state, brackets: state.brackets + 1 };
+    else if (character === "]") state = { ...state, brackets: state.brackets - 1 };
+    else if (character === "{") state = { ...state, braces: state.braces + 1 };
+    else if (character === "}") state = { ...state, braces: state.braces - 1 };
+    if (state.brackets < 0 || state.braces < 0) return null;
+    index += 1;
+  }
+  return state;
+}
+
+function isOpenValue(state: TomlValueState): boolean {
+  return state.brackets > 0 || state.braces > 0 || state.multiline !== null;
+}
+
+/**
+ * Scan a TOML document for the fully-qualified paths it declares. The scan
+ * tracks the current table context (so dotted keys and inline tables are
+ * attributed to their real path) and open multi-line arrays, inline tables
+ * and strings (so their continuation lines are never mistaken for headers or
+ * assignments). It is a structural scan, not a full TOML parser: values are
+ * not validated beyond bracket/string balance.
+ */
 function scanToml(text: string): TomlScan {
   const declarations: TomlDeclaration[] = [];
   const errors: string[] = [];
   let table: string[] = [];
+  let continuation: TomlValueState | null = null;
   splitLines(text).forEach((line, index) => {
+    if (continuation !== null) {
+      const next = scanTomlValue(line.content, continuation);
+      if (next === null) {
+        errors.push(`line ${index + 1}: invalid multi-line value`);
+        continuation = null;
+      } else {
+        continuation = isOpenValue(next) ? next : null;
+      }
+      return;
+    }
     const content = stripTomlComment(line.content).trim();
     if (content === "") return;
     if (content.startsWith("[")) {
@@ -937,10 +1092,15 @@ function scanToml(text: string): TomlScan {
       return;
     }
     declarations.push({ path: [...table, ...segments].join("."), kind: "key", line: index });
+    const valueState = scanTomlValue(content.slice(equals + 1), CLOSED_VALUE);
+    if (valueState === null) {
+      errors.push(`line ${index + 1}: invalid value`);
+    } else if (isOpenValue(valueState)) {
+      continuation = valueState;
+    }
   });
   return { declarations: Object.freeze(declarations), errors: Object.freeze(errors) };
 }
-
 /** True when a declaration defines `target`, a child of it or a value above it. */
 function definesTomlPath(declaration: TomlDeclaration, target: string): boolean {
   if (declaration.path === target) return true;
@@ -1021,12 +1181,14 @@ export function mergeTomlMcp(
   const headerIndex = canonical.length > 0 ? (canonical[0] as TomlDeclaration).line : -1;
   let tableEnd = lines.length;
   if (headerIndex >= 0) {
-    for (let index = headerIndex + 1; index < lines.length; index += 1) {
-      if (tomlHeaderSegments((lines[index] as Line).content) !== null) {
-        tableEnd = index;
-        break;
-      }
-    }
+    // The scanner already knows which lines are real headers: a line that
+    // looks like one inside a multi-line value is not.
+    const nextTable = scan.declarations.find(
+      (declaration) =>
+        declaration.line > headerIndex &&
+        (declaration.kind === "table" || declaration.kind === "array"),
+    );
+    if (nextTable !== undefined) tableEnd = nextTable.line;
   }
   const foreign = scan.declarations.filter(
     (declaration) =>

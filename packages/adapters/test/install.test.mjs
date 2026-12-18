@@ -465,8 +465,17 @@ test("every foreign TOML declaration of the server is refused, with and without 
       const config = join(home, ".codex", "config.toml");
       const original = `model = "gpt"\n\n${declaration}`;
       writeFileSync(config, original);
+      const options = baseOptions(root, { host: "codex", force });
+      const plan = planAdapterInstall(options);
+      assert.ok(
+        plan.collisions.some(
+          (collision) =>
+            collision.kind === "toml-unsupported" && collision.detail.includes("mcp_servers.nuxt-skills"),
+        ),
+        `${label} (force ${force}) is attributed to the real path: ${JSON.stringify(plan.collisions)}`,
+      );
       assert.throws(
-        () => installAdapter(baseOptions(root, { host: "codex", force })),
+        () => installAdapter(options),
         (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
         `${label} (force ${force}) must be refused`,
       );
@@ -942,5 +951,117 @@ test("the diff of text without a final newline is valid and applicable", () => {
     const diff = unifiedDiff(before, after, "probe.md");
     assert.notEqual(diff, "", `${JSON.stringify(before)} differs from ${JSON.stringify(after)}`);
     assert.equal(applyDiff(diff, before), after, `the diff applies for ${JSON.stringify(before)}`);
+  }
+});
+test("escaped TOML key segments are attributed to the real path and refused", (t) => {
+  const forms = [
+    ["escaped dash in the child", '[mcp_servers."nuxt\\u002Dskills"]\n'],
+    ["escaped underscore in the parent", '["mcp\\u005Fservers".nuxt-skills]\n'],
+    ["escaped uppercase code point", '[mcp_servers."nuxt\\U0000002Dskills"]\n'],
+    ["escaped dotted key", '[mcp_servers]\n"nuxt\\u002Dskills".command = "other"\n'],
+    [
+      "escaped header next to the canonical table",
+      '[mcp_servers."nuxt\\u002Dskills"]\n[mcp_servers.nuxt-skills]\ncommand = "x"\n',
+    ],
+  ];
+  for (const [label, declaration] of forms) {
+    for (const force of [false, true]) {
+      const root = sandbox(t);
+      const home = makeHome(root);
+      mkdirSync(join(home, ".codex"), { recursive: true });
+      const config = join(home, ".codex", "config.toml");
+      const original = `model = "gpt"\n\n${declaration}`;
+      writeFileSync(config, original);
+      const options = baseOptions(root, { host: "codex", force });
+      const plan = planAdapterInstall(options);
+      assert.ok(
+        plan.collisions.some(
+          (collision) =>
+            collision.kind === "toml-unsupported" && collision.detail.includes("mcp_servers.nuxt-skills"),
+        ),
+        `${label} (force ${force}) is attributed to the real path: ${JSON.stringify(plan.collisions)}`,
+      );
+      assert.throws(
+        () => installAdapter(options),
+        (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+        `${label} (force ${force}) must be refused`,
+      );
+      assert.equal(readFileSync(config, "utf8"), original, `${label} (force ${force}) leaves the file untouched`);
+    }
+  }
+});
+
+test("a literal-quoted backslash is a different key, not a collision", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  const config = join(home, ".codex", "config.toml");
+  // Literal strings do not decode escapes: this table is nuxt\u002Dskills.
+  const original = "model = \"gpt\"\n\n[mcp_servers.'nuxt\\u002Dskills']\nkey = 1\n";
+  writeFileSync(config, original);
+  const options = baseOptions(root, { host: "codex" });
+  installAdapter(options);
+  const installed = readFileSync(config, "utf8");
+  assert.ok(installed.startsWith(original), "the literal table is preserved");
+  assert.equal(installed.split("[mcp_servers.nuxt-skills]").length - 1, 1);
+  uninstallAdapter(options);
+  assert.equal(readFileSync(config, "utf8"), original);
+});
+
+test("multi-line TOML values are preserved and do not hide the managed table", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  const config = join(home, ".codex", "config.toml");
+  const original = [
+    "approval = [",
+    '  "a",',
+    '  "b",',
+    "]",
+    'note = """line # one',
+    "[not-a-header]",
+    '"""',
+    "literal = '''raw [text]",
+    "second'''",
+    "",
+  ].join("\n");
+  writeFileSync(config, original);
+  const options = baseOptions(root, { host: "codex" });
+  installAdapter(options);
+  const installed = readFileSync(config, "utf8");
+  assert.ok(installed.startsWith(original), "multi-line values are preserved verbatim");
+  assert.equal(installed.split("[mcp_servers.nuxt-skills]").length - 1, 1);
+  assert.equal(installAdapter(options).alreadyInstalled, true);
+  uninstallAdapter(options);
+  assert.equal(readFileSync(config, "utf8"), original);
+});
+
+test("a new file keeps umask semantics while a restored file keeps its mode", (t) => {
+  const fresh = sandbox(t);
+  const freshHome = makeHome(fresh);
+  const existing = sandbox(t);
+  const existingHome = makeHome(existing);
+  mkdirSync(join(existingHome, ".config", "opencode"), { recursive: true });
+  const instruction = join(existingHome, ".config", "opencode", "AGENTS.md");
+  writeFileSync(instruction, "# mode\n");
+  chmodSync(instruction, 0o664);
+  const previous = process.umask(0o077);
+  try {
+    installAdapter(baseOptions(fresh));
+    assert.equal(
+      statSync(join(freshHome, ".config", "opencode", "AGENTS.md")).mode & 0o777,
+      0o600,
+      "a new 0o644 file is masked by umask 0o077",
+    );
+    assert.equal(
+      statSync(join(fresh, "nuxt-home", "adapters", "opencode", "manifest.json")).mode & 0o777,
+      0o600,
+    );
+    installAdapter(baseOptions(existing));
+    assert.equal(statSync(instruction).mode & 0o777, 0o664, "an existing mode is kept exactly");
+    uninstallAdapter(baseOptions(existing));
+    assert.equal(statSync(instruction).mode & 0o777, 0o664, "a recorded mode is restored exactly");
+  } finally {
+    process.umask(previous);
   }
 });
