@@ -142,7 +142,7 @@ The three goldens (`search-routing.json`, `pack-routing.json` and `determinism-r
 
 ## Continuous integration
 
-Three GitHub Actions workflows guard the repository. Every third-party
+Four GitHub Actions workflows guard the repository. Every third-party
 action is pinned to a full commit SHA with a version comment, and
 `.github/dependabot.yml` updates npm and Actions weekly in groups.
 
@@ -162,12 +162,21 @@ action is pinned to a full commit SHA with a version comment, and
   environment; it uses npm trusted publishing (OIDC) and never a stored
   token. [`CHANGELOG.md`](CHANGELOG.md) records the snapshot ID,
   limitations and rollback procedure.
+- `staging`: manual (`workflow_dispatch`) lifecycle for a release candidate,
+  which must be a full 40-hex commit SHA or an existing release tag already in
+  `main`/`develop` history. `create` pushes the temporary branch
+  `staging/<12-hex-sha>`, `smoke` runs the MCP `initialize`/`tools/list`
+  handshake, adapter detection in a fixture HOME and the fast policy tests,
+  and `teardown` records the promote/reject decision and deletes the branch.
+  There is no permanent `staging` branch, and the workflow refuses to write
+  to `main` or `develop`. See [`docs/public/RELEASE.md`](docs/public/RELEASE.md)
+  §3.2.
 
 The `ci` and `docs` workflows never clone `docs/internal`:
 `actions/checkout` fetches no submodule, only `docs/public` is initialized
 over HTTPS, and the workflow asserts that the private documentation is absent.
-The `release` workflow also checks out without submodules because packaging
-does not read documentation.
+The `release` and `staging` workflows also check out without submodules
+because packaging and host smoke tests do not read documentation.
 
 ## Working with the documentation
 
