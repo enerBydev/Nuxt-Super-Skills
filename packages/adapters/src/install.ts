@@ -19,6 +19,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
   constants as fsConstants,
+  fchmodSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -411,6 +412,9 @@ function writeAtomic(
       fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW,
       mode,
     );
+    // openSync's mode is masked by the process umask; the requested mode is
+    // part of the contract (uninstall restores the original mode exactly).
+    fchmodSync(descriptor, mode);
     writeAll(descriptor, text);
     fsyncSync(descriptor);
     closeSync(descriptor);
@@ -1096,16 +1100,26 @@ function collisionError(path: string, detail: string): AdapterError {
   return new AdapterError("ADAPTER_UNMANAGED_COLLISION", detail, path);
 }
 
-function recoverPending(internals: {
-  readonly manifestFile: string;
-  readonly pendingFile: string;
-}): void {
+function recoverPending(
+  internals: {
+    readonly manifestFile: string;
+    readonly pendingFile: string;
+  },
+  host: AdapterHost,
+  location: HostLocation,
+): void {
   const pendingTextValue = readStateText(internals.pendingFile);
   if (pendingTextValue === null) return;
   const pending = parsePendingFile(internals.pendingFile, pendingTextValue);
+  if (pending.host !== host) {
+    throw new AdapterError("ADAPTER_STATE_INVALID", "pending journal belongs to another host", internals.pendingFile);
+  }
+  // A journal is as untrusted as the manifest: it may only name host paths.
+  assertManifestPaths(pending, host, location);
   const manifestTextValue = readStateText(internals.manifestFile);
   if (manifestTextValue !== null) {
     const manifest = parseManifestFile(internals.manifestFile, manifestTextValue);
+    assertManifestPaths(manifest, host, location);
     const completed = pending.files.every((file) =>
       manifest.files.some(
         (entry) => entry.path === file.path && entry.installedSha256 === file.installedSha256,
@@ -1152,7 +1166,7 @@ function recoverPending(internals: {
 export function installAdapter(options: AdapterInstallOptions): AdapterInstallResult {
   const state = statePathsFor(options.nuxtHome, options.host);
   if (options.dryRun !== true) {
-    recoverPending({ manifestFile: state.manifestFile, pendingFile: state.pendingFile });
+    recoverPending({ manifestFile: state.manifestFile, pendingFile: state.pendingFile }, options.host, options.location);
   }
   const internals = planInstall(options);
   const dryRun = options.dryRun === true;
@@ -1162,7 +1176,15 @@ export function installAdapter(options: AdapterInstallOptions): AdapterInstallRe
   if (dryRun) {
     return Object.freeze({ plan, installed: false, alreadyInstalled: internals.plan.upToDate });
   }
-  if (internals.blocking || (internals.plan.requiresForce && options.force !== true)) {
+  if (internals.blocking) {
+    const first = internals.plan.collisions[0];
+    throw collisionError(first?.path ?? "", first?.detail ?? "unmanaged collision");
+  }
+  if (internals.plan.requiresForce && options.force !== true) {
+    const drift = internals.plan.collisions.find((collision) => collision.kind === "install-drift");
+    if (drift !== undefined) {
+      throw new AdapterError("ADAPTER_INSTALL_DRIFTED", drift.detail, drift.path);
+    }
     const first = internals.plan.collisions[0];
     throw collisionError(first?.path ?? "", first?.detail ?? "unmanaged collision");
   }
@@ -1452,7 +1474,7 @@ function planUninstall(options: AdapterOptions): UninstallInternals {
 /** Uninstall the managed surfaces of one host, restoring the original bytes. */
 export function uninstallAdapter(options: AdapterOptions): AdapterUninstallResult {
   const state = statePathsFor(options.nuxtHome, options.host);
-  recoverPending({ manifestFile: state.manifestFile, pendingFile: state.pendingFile });
+  recoverPending({ manifestFile: state.manifestFile, pendingFile: state.pendingFile }, options.host, options.location);
   const internals = planUninstall(options);
   if (internals.blocked) {
     const first = internals.plan.collisions[0];

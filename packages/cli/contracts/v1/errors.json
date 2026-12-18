@@ -328,6 +328,10 @@
       },
       {
         "exit": 4,
+        "code": "ADAPTER_INSTALL_DRIFTED"
+      },
+      {
+        "exit": 4,
         "code": "ADAPTER_SYMLINK_NOT_ALLOWED"
       },
       {

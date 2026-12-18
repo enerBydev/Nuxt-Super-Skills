@@ -38,6 +38,7 @@ import {
   planAdapterUninstall,
   renderInstructionBlock,
   uninstallAdapter,
+  unifiedDiff,
   MAX_HOST_FILE_BYTES,
 } from "../dist/index.js";
 
@@ -110,10 +111,18 @@ function applyDiff(diff, before) {
   const oldStart = Number(match[1]) - 1;
   const output = beforeLines.slice(0, oldStart);
   let oldIndex = oldStart;
+  let beforeUnterminated = false;
+  let afterUnterminated = false;
+  let lastMarker = " ";
   for (const line of diffLines.slice(headerIndex + 1)) {
-    assert.notEqual(line, "\\ No newline at end of file", "this applier expects newline-terminated text");
+    if (line === "\\ No newline at end of file") {
+      if (lastMarker === "-" || lastMarker === " ") beforeUnterminated = true;
+      if (lastMarker === "+" || lastMarker === " ") afterUnterminated = true;
+      continue;
+    }
     const marker = line[0];
     const content = line.slice(1);
+    lastMarker = marker;
     if (marker === " ") {
       assert.equal(beforeLines[oldIndex], content, "context line matches the original");
       output.push(content);
@@ -130,7 +139,8 @@ function applyDiff(diff, before) {
     output.push(beforeLines[oldIndex]);
     oldIndex += 1;
   }
-  return output.join("\n") + "\n";
+  assert.equal(beforeUnterminated, before !== "" && !before.endsWith("\n"), "the marker matches the original");
+  return output.join("\n") + (afterUnterminated ? "" : "\n");
 }
 
 function assertJsonSafe(value, path = "$") {
@@ -435,19 +445,46 @@ test("a conflicting Codex TOML table is refused and replaced with force", (t) =>
   assert.equal(readFileSync(config, "utf8"), original);
 });
 
-test("dotted TOML declarations are refused even with force", (t) => {
+test("every foreign TOML declaration of the server is refused, with and without force", (t) => {
+  const forms = [
+    ["header with a trailing comment", "[mcp_servers.nuxt-skills] # managed elsewhere\n"],
+    ["header with extra spaces", "[ mcp_servers . nuxt-skills ]\n"],
+    ["double-quoted segment", '[mcp_servers."nuxt-skills"]\n'],
+    ["single-quoted segment", "[mcp_servers.'nuxt-skills']\n"],
+    ["dotted key under the parent table", '[mcp_servers]\nnuxt-skills.command = "other"\n'],
+    ["inline table under the parent table", '[mcp_servers]\nnuxt-skills = { command = "other" }\n'],
+    ["child table", "[mcp_servers.nuxt-skills.extra]\n"],
+    ["root inline table", 'mcp_servers = { nuxt-skills = { command = "other" } }\n'],
+    ["array of tables", "[[mcp_servers]]\n"],
+  ];
+  for (const [label, declaration] of forms) {
+    for (const force of [false, true]) {
+      const root = sandbox(t);
+      const home = makeHome(root);
+      mkdirSync(join(home, ".codex"), { recursive: true });
+      const config = join(home, ".codex", "config.toml");
+      const original = `model = "gpt"\n\n${declaration}`;
+      writeFileSync(config, original);
+      assert.throws(
+        () => installAdapter(baseOptions(root, { host: "codex", force })),
+        (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+        `${label} (force ${force}) must be refused`,
+      );
+      assert.equal(readFileSync(config, "utf8"), original, `${label} (force ${force}) leaves the file untouched`);
+    }
+  }
+});
+
+test("the canonical Codex table is merged once and stays valid TOML", (t) => {
   const root = sandbox(t);
   const home = makeHome(root);
-  mkdirSync(join(home, ".codex"), { recursive: true });
+  installAdapter(baseOptions(root, { host: "codex" }));
   const config = join(home, ".codex", "config.toml");
-  const original = "mcp_servers.nuxt-skills.command = \"other\"\n";
-  writeFileSync(config, original);
-  const options = baseOptions(root, { host: "codex", force: true });
-  assert.throws(
-    () => installAdapter(options),
-    (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
-  );
-  assert.equal(readFileSync(config, "utf8"), original);
+  const first = readFileSync(config, "utf8");
+  assert.equal(first.split("[mcp_servers.nuxt-skills]").length - 1, 1);
+  const second = installAdapter(baseOptions(root, { host: "codex" }));
+  assert.equal(second.alreadyInstalled, true);
+  assert.equal(readFileSync(config, "utf8"), first);
 });
 
 /* ------------------------------------------------------------------ */
@@ -691,7 +728,7 @@ test("install drift is reported and force keeps the original backup", (t) => {
   assert.ok(plan.collisions.some((collision) => collision.kind === "install-drift"));
   assert.throws(
     () => installAdapter(options),
-    (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+    (error) => error.code === "ADAPTER_INSTALL_DRIFTED",
   );
   installAdapter({ ...options, force: true });
   uninstallAdapter(options);
@@ -796,4 +833,114 @@ test("the TOML merge preserves unrelated tables and comments", () => {
   assert.match(result.text, /\[mcp_servers\.nuxt-skills\]\ncommand = "nuxt-skills"\nargs = \["mcp"\]\n/);
   const second = mergeTomlMcp(result.text, ["mcp_servers", "nuxt-skills"], ['command = "nuxt-skills"', 'args = ["mcp"]']);
   assert.equal(second.changed, false);
+});
+/* ------------------------------------------------------------------ */
+/* Review round 1 regressions                                          */
+/* ------------------------------------------------------------------ */
+
+test("a tampered pending journal cannot delete a file outside the host paths", (t) => {
+  const root = sandbox(t);
+  makeHome(root);
+  const options = baseOptions(root);
+  installAdapter(options);
+  const victim = join(root, "victim.txt");
+  writeFileSync(victim, "victim\n");
+  const pendingPath = join(root, "nuxt-home", "adapters", "opencode", "pending.json");
+  const journal = (host, path) => ({
+    schemaVersion: 1,
+    host,
+    toolVersion: "0.0.0",
+    files: [
+      {
+        path,
+        role: "instructions",
+        created: true,
+        originalSha256: null,
+        originalMode: null,
+        installedSha256: sha256("victim\n"),
+        backup: null,
+      },
+    ],
+    directories: [],
+  });
+  writeFileSync(pendingPath, `${JSON.stringify(journal("opencode", victim), null, 2)}\n`);
+  assert.throws(
+    () => installAdapter(options),
+    (error) => error.code === "ADAPTER_STATE_INVALID",
+  );
+  assert.equal(readFileSync(victim, "utf8"), "victim\n", "the victim is untouched");
+  assert.ok(existsSync(pendingPath), "the journal is kept for manual inspection");
+
+  writeFileSync(pendingPath, `${JSON.stringify(journal("codex", victim), null, 2)}\n`);
+  assert.throws(
+    () => installAdapter(options),
+    (error) => error.code === "ADAPTER_STATE_INVALID",
+  );
+  assert.equal(readFileSync(victim, "utf8"), "victim\n");
+});
+
+test("the original file mode is restored under a restrictive umask", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+  const instruction = join(home, ".config", "opencode", "AGENTS.md");
+  writeFileSync(instruction, "# mode\\n");
+  const options = baseOptions(root);
+  const previous = process.umask(0o022);
+  try {
+    for (const mode of [0o600, 0o640, 0o664, 0o755]) {
+      chmodSync(instruction, mode);
+      installAdapter(options);
+      assert.equal(statSync(instruction).mode & 0o777, mode, `install keeps ${mode.toString(8)}`);
+      uninstallAdapter(options);
+      assert.equal(statSync(instruction).mode & 0o777, mode, `uninstall restores ${mode.toString(8)}`);
+    }
+  } finally {
+    process.umask(previous);
+  }
+});
+
+test("a comma inside a JSONC comment does not confuse the merge", () => {
+  const original = '{\n  "theme": "dark" // keep, this comma\n}\n';
+  const result = mergeJsonMcp(original, ["mcp", "nuxt-skills"], { command: "nuxt-skills" });
+  assert.equal(result.changed, true);
+  assert.equal(result.collisions.length, 0);
+  assert.ok(result.text.includes("// keep, this comma"), "the comment survives");
+  assert.doesNotThrow(() => parseJsonc(result.text));
+  const second = mergeJsonMcp(result.text, ["mcp", "nuxt-skills"], { command: "nuxt-skills" });
+  assert.equal(second.changed, false);
+});
+
+test("a BOM-prefixed MCP configuration is merged and restored exactly", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+  const file = join(home, ".config", "opencode", "opencode.json");
+  const original = Buffer.concat([
+    Buffer.from([0xef, 0xbb, 0xbf]),
+    Buffer.from('{\n  "theme": "dark"\n}\n', "utf8"),
+  ]);
+  writeFileSync(file, original);
+  const options = baseOptions(root);
+  installAdapter(options);
+  const installed = readFileSync(file);
+  assert.deepEqual([...installed.subarray(0, 3)], [0xef, 0xbb, 0xbf], "the BOM is preserved");
+  assert.doesNotThrow(() => parseJsonc(installed.toString("utf8")));
+  uninstallAdapter(options);
+  assert.deepEqual(readFileSync(file), original);
+});
+
+test("the diff of text without a final newline is valid and applicable", () => {
+  const cases = [
+    ["# title\nbody", "# title\nbody\n\nmore"],
+    ["a\n", "a"],
+    ["a", "a\n"],
+    ["x\na", "y\na"],
+    ["x\na\n", "y\na"],
+  ];
+  for (const [before, after] of cases) {
+    const diff = unifiedDiff(before, after, "probe.md");
+    assert.notEqual(diff, "", `${JSON.stringify(before)} differs from ${JSON.stringify(after)}`);
+    assert.equal(applyDiff(diff, before), after, `the diff applies for ${JSON.stringify(before)}`);
+  }
 });

@@ -66,8 +66,8 @@ either executed or documented as unreachable.
   flags. It is a new command, so this is a minor change; no existing field,
   type, order, exit code or error code changed.
 - The adapter error table adds exit 2 (argument and collision classes), 3
-  (not installed), 4 (unsafe host state, drift) and documents 5 and 6 as
-  unreachable.
+  (not installed), 4 (install drift, uninstall drift, unsafe host state) and
+  documents 5 and 6 as unreachable.
 
 ### 1.2.0 - 2026-12-17
 

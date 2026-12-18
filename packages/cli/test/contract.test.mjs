@@ -361,7 +361,9 @@ function contractSandbox(t, prefix = "nuxt-skills-contract-") {
 }
 
 function contractEnv(home, extra = {}) {
-  return { HOME: home, NUXT_SKILLS_HOME: home, ...CONTRACT_ENV, ...extra };
+  // Pin XDG_CONFIG_HOME: a CI runner that exports it would move OpenCode's
+  // configuration out of the fixture home.
+  return { HOME: home, NUXT_SKILLS_HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), ...CONTRACT_ENV, ...extra };
 }
 
 function contractRun(box, argv, extraEnv = {}) {
@@ -747,6 +749,13 @@ test("contract: adapter detect, plan, install and uninstall success envelopes", 
   assert.ok(plan.data.files.length > 0);
   assert.ok(plan.data.files.every((file) => file.path.startsWith("/")));
 
+  const dryRun = contractJson(box, ["adapter", "install", "opencode", "--dry-run"]);
+  assertSuccessEnvelope(dryRun, { command: "adapter" });
+  assert.equal(dryRun.data.action, "install");
+  assert.equal(dryRun.data.dryRun, true);
+  assert.equal(dryRun.data.installed, false);
+  assert.equal(dryRun.data.alreadyInstalled, false);
+
   const install = contractJson(box, ["adapter", "install", "opencode"]);
   assertSuccessEnvelope(install, { command: "adapter" });
   assert.equal(install.data.installed, true);
@@ -756,6 +765,10 @@ test("contract: adapter detect, plan, install and uninstall success envelopes", 
   assertSuccessEnvelope(again, { command: "adapter" });
   assert.equal(again.data.installed, false);
   assert.equal(again.data.alreadyInstalled, true);
+
+  const dryRunAgain = contractJson(box, ["adapter", "install", "opencode", "--dry-run"]);
+  assert.equal(dryRunAgain.data.installed, false);
+  assert.equal(dryRunAgain.data.alreadyInstalled, true);
 
   const uninstall = contractJson(box, ["adapter", "uninstall", "opencode"]);
   assertSuccessEnvelope(uninstall, { command: "adapter" });
@@ -1370,6 +1383,19 @@ const CONTRACT_ERROR_CASES = [
       mkdirSync(path.join(box.home, ".config", "opencode"), { recursive: true });
       writeFileSync(path.join(box.root, "outside.md"), "outside\n");
       symlinkSync(path.join(box.root, "outside.md"), path.join(box.home, ".config", "opencode", "AGENTS.md"));
+    },
+    argv: () => ["adapter", "install", "opencode"],
+  },
+  {
+    section: "adapter",
+    exit: 4,
+    code: "ADAPTER_INSTALL_DRIFTED",
+    command: "adapter",
+    prepare: (box) => {
+      const installed = contractRun(box, ["adapter", "install", "opencode"]);
+      assert.equal(installed.status, 0, installed.stderr);
+      const instruction = path.join(box.home, ".config", "opencode", "AGENTS.md");
+      writeFileSync(instruction, readFileSync(instruction, "utf8") + "user edit\n");
     },
     argv: () => ["adapter", "install", "opencode"],
   },

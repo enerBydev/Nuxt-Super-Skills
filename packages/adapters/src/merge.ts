@@ -332,6 +332,7 @@ class JsoncParser {
   }
 
   parseDocument(): JsoncNode {
+    if (this.text.startsWith("\uFEFF")) this.index = 1;
     this.skipTrivia();
     const node = this.parseValue(0);
     this.skipTrivia();
@@ -565,6 +566,27 @@ function indentationUnit(text: string, node: JsoncNode, closeIndent: string): st
   return "  ";
 }
 
+/** Index of the first structural comma between `from` and `to`, skipping comments. */
+function structuralComma(text: string, from: number, to: number): number {
+  let index = from;
+  while (index < to) {
+    const character = text[index];
+    if (character === ",") return index;
+    if (character === "/" && text[index + 1] === "/") {
+      const newline = text.indexOf("\n", index + 2);
+      index = newline < 0 || newline > to ? to : newline + 1;
+      continue;
+    }
+    if (character === "/" && text[index + 1] === "*") {
+      const close = text.indexOf("*/", index + 2);
+      index = close < 0 || close + 2 > to ? to : close + 2;
+      continue;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
 /**
  * Insert one member into an existing object node, preserving the document's
  * line endings, indentation and (JSONC) trailing commas.
@@ -590,11 +612,10 @@ function insertMember(text: string, node: JsoncNode, key: string, value: unknown
   }
 
   const last = node.members[node.members.length - 1] as JsoncMember;
-  const between = text.slice(last.value.end, close);
-  const comma = between.indexOf(",");
+  const comma = structuralComma(text, last.value.end, close);
   const memberIndent = lineIndentAt(text, last.keyStart) || closeIndent + unit;
   if (comma >= 0) {
-    const position = last.value.end + comma + 1;
+    const position = comma + 1;
     return { start: position, end: position, replacement: `${eol}${memberIndent}${keyText}: ${valueText},` };
   }
   return {
@@ -622,12 +643,13 @@ export function mergeJsonMcp(
   const collisions: MergeCollision[] = [];
   if (keyPath.length === 0) throw new Error("keyPath must not be empty");
 
-  if (original.trim() === "") {
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  if (original.slice(bom.length).trim() === "") {
     let nested: unknown = value;
     for (let index = keyPath.length - 1; index >= 0; index -= 1) {
       nested = { [keyPath[index] as string]: nested };
     }
-    const merged = `${JSON.stringify(nested, null, 2)}\n`;
+    const merged = `${bom}${JSON.stringify(nested, null, 2)}\n`;
     return Object.freeze({ text: merged, changed: merged !== original, collisions: Object.freeze(collisions) });
   }
 
@@ -739,42 +761,223 @@ export function mergeJsonMcp(
 /* TOML MCP table                                                      */
 /* ------------------------------------------------------------------ */
 
-function normalizeTomlHeader(content: string): string | null {
-  const match = /^\[\s*([^[\]]+?)\s*\]$/.exec(content.trim());
-  if (match === null) return null;
-  const name = match[1] as string;
-  if (!/^[A-Za-z0-9_.\-\s]+$/.test(name)) return null;
-  return name
-    .split(".")
-    .map((part) => part.trim())
-    .join(".");
+interface TomlDeclaration {
+  /** Fully-qualified, dot-joined path with quoted segments unquoted. */
+  readonly path: string;
+  readonly kind: "table" | "array" | "key";
+  /** Zero-based source line. */
+  readonly line: number;
+}
+
+interface TomlScan {
+  readonly declarations: readonly TomlDeclaration[];
+  readonly errors: readonly string[];
+}
+
+/** Remove a TOML comment, respecting single- and double-quoted strings. */
+function stripTomlComment(content: string): string {
+  let quote: '"' | "'" | null = null;
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index] as string;
+    if (quote !== null) {
+      if (character === "\\" && quote === '"') {
+        index += 1;
+        continue;
+      }
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === "#") return content.slice(0, index);
+  }
+  return content;
+}
+
+/** Index of the first `=` outside quotes, or -1. */
+function indexOfTomlEquals(content: string): number {
+  let quote: '"' | "'" | null = null;
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index] as string;
+    if (quote !== null) {
+      if (character === "\\" && quote === '"') {
+        index += 1;
+        continue;
+      }
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === "=") return index;
+  }
+  return -1;
+}
+
+/**
+ * Split a TOML key into its segments. Quoted segments are unquoted and may
+ * contain any character; bare segments must be `[A-Za-z0-9_-]+`.
+ */
+function tomlKeySegments(raw: string): string[] | null {
+  const segments: { value: string; quoted: boolean }[] = [];
+  let current = "";
+  let quoted = false;
+  let quote: '"' | "'" | null = null;
+  for (let index = 0; index < raw.length; index += 1) {
+    const character = raw[index] as string;
+    if (quote !== null) {
+      if (character === "\\" && quote === '"') {
+        current += raw[index + 1] ?? "";
+        index += 1;
+        continue;
+      }
+      if (character === quote) {
+        quote = null;
+      } else {
+        current += character;
+      }
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      quoted = true;
+      continue;
+    }
+    if (character === ".") {
+      segments.push({ value: current.trim(), quoted });
+      current = "";
+      quoted = false;
+      continue;
+    }
+    current += character;
+  }
+  if (quote !== null) return null;
+  segments.push({ value: current.trim(), quoted });
+  const output: string[] = [];
+  for (const segment of segments) {
+    if (segment.value === "") return null;
+    if (!segment.quoted && !/^[A-Za-z0-9_-]+$/.test(segment.value)) return null;
+    output.push(segment.value);
+  }
+  return output;
+}
+
+/** Parse a table header line (`[a.b]`, `[[a.b]]`, quoted segments, trailing comment). */
+function tomlHeaderSegments(content: string): { path: string[]; array: boolean } | null {
+  const trimmed = stripTomlComment(content).trim();
+  if (!trimmed.startsWith("[")) return null;
+  const array = trimmed.startsWith("[[");
+  const open = array ? 2 : 1;
+  let quote: '"' | "'" | null = null;
+  let close = -1;
+  for (let index = open; index < trimmed.length; index += 1) {
+    const character = trimmed[index] as string;
+    if (quote !== null) {
+      if (character === "\\" && quote === '"') {
+        index += 1;
+        continue;
+      }
+      if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === "]") {
+      if (!array || trimmed[index + 1] === "]") {
+        close = index;
+        break;
+      }
+    }
+  }
+  if (close < 0) return null;
+  const rest = trimmed.slice(close + (array ? 2 : 1)).trim();
+  if (rest !== "") return null;
+  const segments = tomlKeySegments(trimmed.slice(open, close));
+  if (segments === null) return null;
+  return { path: segments, array };
+}
+
+/**
+ * Scan a TOML document for the fully-qualified paths it declares. The scan
+ * tracks the current table context, so dotted keys and inline tables are
+ * attributed to their real path. It is a structural scan, not a full TOML
+ * parser: values are not validated, only table headers and key assignments.
+ */
+function scanToml(text: string): TomlScan {
+  const declarations: TomlDeclaration[] = [];
+  const errors: string[] = [];
+  let table: string[] = [];
+  splitLines(text).forEach((line, index) => {
+    const content = stripTomlComment(line.content).trim();
+    if (content === "") return;
+    if (content.startsWith("[")) {
+      const header = tomlHeaderSegments(line.content);
+      if (header === null) {
+        errors.push(`line ${index + 1}: invalid table header`);
+        return;
+      }
+      table = header.path;
+      declarations.push({ path: header.path.join("."), kind: header.array ? "array" : "table", line: index });
+      return;
+    }
+    const equals = indexOfTomlEquals(content);
+    if (equals <= 0) {
+      errors.push(`line ${index + 1}: expected key = value`);
+      return;
+    }
+    const segments = tomlKeySegments(content.slice(0, equals));
+    if (segments === null) {
+      errors.push(`line ${index + 1}: invalid key`);
+      return;
+    }
+    declarations.push({ path: [...table, ...segments].join("."), kind: "key", line: index });
+  });
+  return { declarations: Object.freeze(declarations), errors: Object.freeze(errors) };
+}
+
+/** True when a declaration defines `target`, a child of it or a value above it. */
+function definesTomlPath(declaration: TomlDeclaration, target: string): boolean {
+  if (declaration.path === target) return true;
+  if (declaration.path.startsWith(`${target}.`)) return true;
+  if (declaration.kind === "key" && target.startsWith(`${declaration.path}.`)) return true;
+  if (declaration.kind === "array" && target.startsWith(`${declaration.path}.`)) return true;
+  return false;
+}
+
+/** First path declared twice in a document, or null. Arrays of tables may repeat. */
+function duplicateTomlDeclaration(scan: TomlScan): string | null {
+  const seen = new Map<string, TomlDeclaration>();
+  for (const declaration of scan.declarations) {
+    if (declaration.kind === "array") continue;
+    const previous = seen.get(declaration.path);
+    if (previous !== undefined && previous.kind !== "array") {
+      return `${declaration.path} declared at lines ${previous.line + 1} and ${declaration.line + 1}`;
+    }
+    seen.set(declaration.path, declaration);
+  }
+  return null;
 }
 
 function tomlValueOf(content: string): string {
-  let inString = false;
-  for (let index = 0; index < content.length; index += 1) {
-    const character = content[index];
-    if (inString) {
-      if (character === "\\") index += 1;
-      else if (character === '"') inString = false;
-      continue;
-    }
-    if (character === '"') {
-      inString = true;
-      continue;
-    }
-    if (character === "#") return content.slice(0, index).trim();
-  }
-  return content.trim();
+  return stripTomlComment(content).trim();
 }
 
 /**
  * Merge an MCP server table into a TOML host configuration (Codex CLI).
  *
- * The table is identified by its exact header. Mismatched keys, unknown keys
- * or a conflicting value are collisions; `force` replaces the whole table.
- * Dotted-key and inline-table declarations of the same server are refused
- * even with `force` because replacing them safely is not possible.
+ * Any declaration that defines `mcp_servers.nuxt-skills` in another form
+ * (quoted segments, a trailing comment on the header, dotted keys, inline
+ * tables, a child table) is a non-forceable collision: appending or replacing
+ * a table next to it would make TOML declare the same path twice. The exact
+ * `[mcp_servers.nuxt-skills]` table is managed: matching content is a no-op,
+ * different content is a forceable collision. Every changed result is scanned
+ * again and refused if it repeats a declaration.
  */
 export function mergeTomlMcp(
   text: string | null,
@@ -787,54 +990,63 @@ export function mergeTomlMcp(
   const lines = splitLines(original);
   const collisions: MergeCollision[] = [];
   const header = `[${tablePath.join(".")}]`;
-  const dotted = `${tablePath.join(".")}.`;
+  const target = tablePath.join(".");
   const expected = new Map<string, string>();
   for (const line of bodyLines) {
     const equals = line.indexOf("=");
     expected.set(line.slice(0, equals).trim(), line.slice(equals + 1).trim());
   }
 
-  let headerIndex = -1;
-  for (let index = 0; index < lines.length; index += 1) {
-    const content = (lines[index] as Line).content;
-    if (normalizeTomlHeader(content) === tablePath.join(".")) {
-      headerIndex = index;
-      break;
-    }
-    const trimmed = content.trim();
-    if (trimmed.startsWith(dotted)) {
-      collisions.push(
-        Object.freeze({
-          kind: "toml-unsupported",
-          detail: `${tablePath.join(".")} is declared as dotted keys, not a table`,
-          forceable: false,
-        }),
-      );
-    } else if (/^[A-Za-z0-9_-]+\s*=/.test(trimmed)) {
-      const key = trimmed.slice(0, trimmed.indexOf("=")).trim();
-      if (key === (tablePath[0] as string)) {
-        collisions.push(
-          Object.freeze({
-            kind: "toml-unsupported",
-            detail: `${key} is assigned as a value, not a table`,
-            forceable: false,
-          }),
-        );
-      }
-    }
-  }
-  if (collisions.length > 0) {
+  const scan = scanToml(original);
+  if (scan.errors.length > 0) {
+    collisions.push(
+      Object.freeze({
+        kind: "toml-invalid",
+        detail: scan.errors[0] as string,
+        forceable: false,
+      }),
+    );
     return Object.freeze({ text: original, changed: false, collisions: Object.freeze(collisions) });
   }
 
+  // Only the exact header line is managed. Any other spelling that declares
+  // the same path (quoting, extra spaces, a trailing comment) is refused even
+  // with force: replacing it would rewrite a line the user did not mark.
+  const canonical = scan.declarations.filter(
+    (declaration) =>
+      declaration.kind === "table" &&
+      declaration.path === target &&
+      (lines[declaration.line] as Line).content.trim() === header,
+  );
+  const headerIndex = canonical.length > 0 ? (canonical[0] as TomlDeclaration).line : -1;
+  let tableEnd = lines.length;
   if (headerIndex >= 0) {
-    let tableEnd = lines.length;
     for (let index = headerIndex + 1; index < lines.length; index += 1) {
-      if ((lines[index] as Line).content.trim().startsWith("[")) {
+      if (tomlHeaderSegments((lines[index] as Line).content) !== null) {
         tableEnd = index;
         break;
       }
     }
+  }
+  const foreign = scan.declarations.filter(
+    (declaration) =>
+      definesTomlPath(declaration, target) &&
+      declaration.line !== headerIndex &&
+      !(headerIndex >= 0 && declaration.line > headerIndex && declaration.line < tableEnd),
+  );
+  if (foreign.length > 0) {
+    collisions.push(
+      Object.freeze({
+        kind: "toml-unsupported",
+        detail: `${target} is already declared at line ${(foreign[0] as TomlDeclaration).line + 1} in a form the adapter cannot manage`,
+        forceable: false,
+      }),
+    );
+    return Object.freeze({ text: original, changed: false, collisions: Object.freeze(collisions) });
+  }
+
+  let merged: string;
+  if (headerIndex >= 0) {
     let lastContent = headerIndex;
     for (let index = tableEnd - 1; index > headerIndex; index -= 1) {
       if ((lines[index] as Line).content.trim() !== "") {
@@ -846,9 +1058,9 @@ export function mergeTomlMcp(
     let parseable = true;
     for (let index = headerIndex + 1; index <= lastContent; index += 1) {
       const content = (lines[index] as Line).content;
-      const trimmed = content.trim();
-      if (trimmed === "" || trimmed.startsWith("#")) continue;
-      const equals = content.indexOf("=");
+      const trimmed = stripTomlComment(content).trim();
+      if (trimmed === "") continue;
+      const equals = indexOfTomlEquals(content);
       if (equals < 0) {
         parseable = false;
         break;
@@ -870,7 +1082,7 @@ export function mergeTomlMcp(
     collisions.push(
       Object.freeze({
         kind: "toml-entry",
-        detail: `${tablePath.join(".")} already exists with different content`,
+        detail: `${target} already exists with different content`,
         forceable: true,
       }),
     );
@@ -883,90 +1095,121 @@ export function mergeTomlMcp(
       ...bodyLines.map((content) => ({ content, terminator })),
     ];
     lines.splice(headerIndex, lastContent - headerIndex + 1, ...replacement);
-    const merged = joinLines(lines);
-    return Object.freeze({ text: merged, changed: merged !== original, collisions: Object.freeze(collisions) });
+    merged = joinLines(lines);
+  } else {
+    if (original !== "" && !original.endsWith("\n") && !original.endsWith("\r")) {
+      (lines[lines.length - 1] as Line).terminator = eol;
+    }
+    if (lines.length > 0) {
+      const last = lines[lines.length - 1] as Line;
+      if (last.content !== "") lines.push({ content: "", terminator: eol });
+    }
+    lines.push({ content: header, terminator: eol });
+    for (const content of bodyLines) lines.push({ content, terminator: eol });
+    merged = joinLines(lines);
   }
 
-  if (original !== "" && !original.endsWith("\n") && !original.endsWith("\r")) {
-    (lines[lines.length - 1] as Line).terminator = eol;
+  const mergedScan = scanToml(merged);
+  const duplicate = duplicateTomlDeclaration(mergedScan);
+  if (mergedScan.errors.length > 0 || duplicate !== null) {
+    collisions.push(
+      Object.freeze({
+        kind: "merge-invalid",
+        detail: duplicate ?? (mergedScan.errors[0] as string),
+        forceable: false,
+      }),
+    );
+    return Object.freeze({ text: original, changed: false, collisions: Object.freeze(collisions) });
   }
-  if (lines.length > 0) {
-    const last = lines[lines.length - 1] as Line;
-    if (last.content !== "") lines.push({ content: "", terminator: eol });
-  }
-  lines.push({ content: header, terminator: eol });
-  for (const content of bodyLines) lines.push({ content, terminator: eol });
-  const merged = joinLines(lines);
   return Object.freeze({ text: merged, changed: merged !== original, collisions: Object.freeze(collisions) });
 }
-
 /* ------------------------------------------------------------------ */
 /* Unified diff                                                        */
 /* ------------------------------------------------------------------ */
 
 const CONTEXT_LINES = 3;
 
-function diffLines(text: string): { lines: string[]; finalNewline: boolean } {
-  if (text === "") return { lines: [], finalNewline: false };
-  const finalNewline = text.endsWith("\n");
-  const lines = text.split("\n");
-  if (finalNewline) lines.pop();
-  return { lines, finalNewline };
+interface DiffLine {
+  readonly text: string;
+  readonly terminated: boolean;
 }
 
+function diffLines(text: string): DiffLine[] {
+  const lines: DiffLine[] = [];
+  let index = 0;
+  while (index < text.length) {
+    const newline = text.indexOf("\n", index);
+    if (newline < 0) {
+      lines.push({ text: text.slice(index), terminated: false });
+      break;
+    }
+    lines.push({ text: text.slice(index, newline), terminated: true });
+    index = newline + 1;
+  }
+  return lines;
+}
+
+function sameLine(left: DiffLine, right: DiffLine): boolean {
+  return left.text === right.text && left.terminated === right.terminated;
+}
+
+const NO_NEWLINE_MARKER = "\\ No newline at end of file";
+
 /**
- * Deterministic unified diff: common prefix and suffix are trimmed and the
- * remaining change is emitted as one hunk with three context lines. It is a
- * valid unified diff and is stable across platforms; it is not a minimal edit
- * script.
+ * Deterministic unified diff: the common prefix and suffix are trimmed and the
+ * remaining change is emitted as one hunk with three context lines. Lines are
+ * compared with their terminator, and a missing final newline is reported with
+ * the standard marker right after the line it belongs to. It is a valid
+ * unified diff and is stable across platforms; it is not a minimal edit script.
  */
 export function unifiedDiff(before: string, after: string, label: string): string {
   if (before === after) return "";
   const left = diffLines(before);
   const right = diffLines(after);
   let prefix = 0;
-  while (
-    prefix < left.lines.length &&
-    prefix < right.lines.length &&
-    left.lines[prefix] === right.lines[prefix]
-  ) {
+  while (prefix < left.length && prefix < right.length && sameLine(left[prefix] as DiffLine, right[prefix] as DiffLine)) {
     prefix += 1;
   }
   let suffix = 0;
   while (
-    suffix < left.lines.length - prefix &&
-    suffix < right.lines.length - prefix &&
-    left.lines[left.lines.length - 1 - suffix] === right.lines[right.lines.length - 1 - suffix]
+    suffix < left.length - prefix &&
+    suffix < right.length - prefix &&
+    sameLine(left[left.length - 1 - suffix] as DiffLine, right[right.length - 1 - suffix] as DiffLine)
   ) {
     suffix += 1;
   }
   const hunkStart = Math.max(0, prefix - CONTEXT_LINES);
-  const leftEnd = Math.min(left.lines.length, left.lines.length - suffix + CONTEXT_LINES);
-  const rightEnd = Math.min(right.lines.length, right.lines.length - suffix + CONTEXT_LINES);
-  const contextBefore = prefix - hunkStart;
-  const contextAfter = Math.min(suffix, CONTEXT_LINES);
+  const leftChangeEnd = left.length - suffix;
+  const rightChangeEnd = right.length - suffix;
+  const leftEnd = Math.min(left.length, leftChangeEnd + CONTEXT_LINES);
+  const rightEnd = Math.min(right.length, rightChangeEnd + CONTEXT_LINES);
+  const oldCount = leftEnd - hunkStart;
+  const newCount = rightEnd - hunkStart;
 
   const output: string[] = [
     label.startsWith("/") ? `--- ${label}` : `--- a/${label}`,
     label.startsWith("/") ? `+++ ${label}` : `+++ b/${label}`,
+    `@@ -${oldCount === 0 ? 0 : hunkStart + 1},${oldCount} +${newCount === 0 ? 0 : hunkStart + 1},${newCount} @@`,
   ];
-  const leftCount = leftEnd - hunkStart;
-  const rightCount = rightEnd - hunkStart;
-  output.push(`@@ -${hunkStart + 1},${leftCount} +${hunkStart + 1},${rightCount} @@`);
-  for (let index = hunkStart; index < hunkStart + contextBefore; index += 1) {
-    output.push(` ${left.lines[index]}`);
+  for (let index = hunkStart; index < prefix; index += 1) {
+    const line = left[index] as DiffLine;
+    output.push(` ${line.text}`);
+    if (!line.terminated) output.push(NO_NEWLINE_MARKER);
   }
-  for (let index = prefix; index < left.lines.length - suffix; index += 1) {
-    output.push(`-${left.lines[index]}`);
+  for (let index = prefix; index < leftChangeEnd; index += 1) {
+    const line = left[index] as DiffLine;
+    output.push(`-${line.text}`);
+    if (!line.terminated) output.push(NO_NEWLINE_MARKER);
   }
-  for (let index = prefix; index < right.lines.length - suffix; index += 1) {
-    output.push(`+${right.lines[index]}`);
+  for (let index = prefix; index < rightChangeEnd; index += 1) {
+    const line = right[index] as DiffLine;
+    output.push(`+${line.text}`);
+    if (!line.terminated) output.push(NO_NEWLINE_MARKER);
   }
-  for (let index = 0; index < contextAfter; index += 1) {
-    const line = left.lines[left.lines.length - suffix + index] ?? "";
-    output.push(` ${line}`);
+  for (let index = leftChangeEnd; index < leftEnd; index += 1) {
+    const line = left[index] as DiffLine;
+    output.push(` ${line.text}`);
+    if (!line.terminated) output.push(NO_NEWLINE_MARKER);
   }
-  if (!left.finalNewline && before !== "") output.push("\\ No newline at end of file");
-  if (!right.finalNewline && after !== "") output.push("\\ No newline at end of file");
   return `${output.join("\n")}\n`;
 }
