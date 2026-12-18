@@ -1,0 +1,2056 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/enerBydev/Nuxt-Super-Skills/packages/mcp/contracts/v1/protocol.schema.json",
+  "title": "Nuxt Super Skills MCP contract v1",
+  "description": "Frozen wire contract of @nuxt-skills/mcp for MCP protocol revisions 2025-06-18 and 2025-11-25: the initialize result, the tools/list inventory with every tool input schema, the structuredContent of every tool, resources/list and resources/read for every URI form, and the JSON-RPC error response. The error table lives in errors.json and the reviewed apiVersion plus inventory hash in inventory.json; the change process is packages/mcp/CONTRACT-CHANGELOG.md.",
+  "x-revision-coverage": {
+    "2025-06-18": [
+      "initialize",
+      "resources/list",
+      "resources/read",
+      "tools/call",
+      "tools/list"
+    ],
+    "2025-11-25": [
+      "initialize",
+      "resources/list",
+      "resources/read",
+      "tools/call",
+      "tools/list"
+    ]
+  },
+  "$defs": {
+    "snapshotId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "sourceId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "citation": {
+      "type": "string",
+      "pattern": "^nuxt-skills-source-v1 \\| id="
+    },
+    "textContent": {
+      "type": "object",
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "annotations": {
+      "type": "object",
+      "required": [
+        "readOnlyHint",
+        "destructiveHint",
+        "idempotentHint",
+        "openWorldHint"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "readOnlyHint": {
+          "const": true
+        },
+        "destructiveHint": {
+          "const": false
+        },
+        "idempotentHint": {
+          "const": true
+        },
+        "openWorldHint": {
+          "const": false
+        }
+      }
+    },
+    "searchDocsInput": {
+      "type": "object",
+      "required": [
+        "type",
+        "properties",
+        "required",
+        "additionalProperties"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "object"
+        },
+        "properties": {
+          "type": "object",
+          "required": [
+            "query",
+            "limit",
+            "maxTokens",
+            "skill",
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "type": "object",
+              "required": [
+                "type",
+                "maxLength",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "string"
+                },
+                "maxLength": {
+                  "const": 512
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "limit": {
+              "type": "object",
+              "required": [
+                "type",
+                "minimum",
+                "maximum",
+                "default",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "integer"
+                },
+                "minimum": {
+                  "const": 1
+                },
+                "maximum": {
+                  "const": 50
+                },
+                "default": {
+                  "const": 10
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "maxTokens": {
+              "type": "object",
+              "required": [
+                "type",
+                "minimum",
+                "maximum",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "integer"
+                },
+                "minimum": {
+                  "const": 64
+                },
+                "maximum": {
+                  "const": 32000
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "skill": {
+              "type": "object",
+              "required": [
+                "type",
+                "minLength",
+                "maxLength",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "string"
+                },
+                "minLength": {
+                  "const": 1
+                },
+                "maxLength": {
+                  "const": 512
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "source": {
+              "type": "object",
+              "required": [
+                "type",
+                "minLength",
+                "maxLength",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "string"
+                },
+                "minLength": {
+                  "const": 1
+                },
+                "maxLength": {
+                  "const": 512
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "required": {
+          "const": [
+            "query"
+          ]
+        },
+        "additionalProperties": {
+          "const": false
+        }
+      }
+    },
+    "getDocInput": {
+      "type": "object",
+      "required": [
+        "type",
+        "properties",
+        "required",
+        "additionalProperties"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "object"
+        },
+        "properties": {
+          "type": "object",
+          "required": [
+            "id",
+            "maxTokens"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "object",
+              "required": [
+                "type",
+                "minLength",
+                "maxLength",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "string"
+                },
+                "minLength": {
+                  "const": 1
+                },
+                "maxLength": {
+                  "const": 529
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "maxTokens": {
+              "type": "object",
+              "required": [
+                "type",
+                "minimum",
+                "maximum",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "integer"
+                },
+                "minimum": {
+                  "const": 64
+                },
+                "maximum": {
+                  "const": 32000
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "required": {
+          "const": [
+            "id"
+          ]
+        },
+        "additionalProperties": {
+          "const": false
+        }
+      }
+    },
+    "getSourceInput": {
+      "type": "object",
+      "required": [
+        "type",
+        "properties",
+        "required",
+        "additionalProperties"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "object"
+        },
+        "properties": {
+          "type": "object",
+          "required": [
+            "sourceId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "sourceId": {
+              "type": "object",
+              "required": [
+                "type",
+                "minLength",
+                "maxLength",
+                "pattern",
+                "description"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "string"
+                },
+                "minLength": {
+                  "const": 1
+                },
+                "maxLength": {
+                  "const": 64
+                },
+                "pattern": {
+                  "const": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "required": {
+          "const": [
+            "sourceId"
+          ]
+        },
+        "additionalProperties": {
+          "const": false
+        }
+      }
+    },
+    "noArgumentsInput": {
+      "type": "object",
+      "required": [
+        "type",
+        "properties",
+        "additionalProperties"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "object"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "additionalProperties": {
+          "const": false
+        }
+      }
+    },
+    "toolCommon": {
+      "type": "object",
+      "required": [
+        "name",
+        "title",
+        "description",
+        "inputSchema",
+        "annotations"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputSchema": {
+          "type": "object"
+        },
+        "annotations": {
+          "$ref": "#/$defs/annotations"
+        }
+      }
+    },
+    "search-docsTool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/toolCommon"
+        },
+        {
+          "properties": {
+            "name": {
+              "const": "search_docs"
+            },
+            "inputSchema": {
+              "$ref": "#/$defs/searchDocsInput"
+            }
+          }
+        }
+      ]
+    },
+    "get-docTool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/toolCommon"
+        },
+        {
+          "properties": {
+            "name": {
+              "const": "get_doc"
+            },
+            "inputSchema": {
+              "$ref": "#/$defs/getDocInput"
+            }
+          }
+        }
+      ]
+    },
+    "list-skillsTool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/toolCommon"
+        },
+        {
+          "properties": {
+            "name": {
+              "const": "list_skills"
+            },
+            "inputSchema": {
+              "$ref": "#/$defs/noArgumentsInput"
+            }
+          }
+        }
+      ]
+    },
+    "list-sourcesTool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/toolCommon"
+        },
+        {
+          "properties": {
+            "name": {
+              "const": "list_sources"
+            },
+            "inputSchema": {
+              "$ref": "#/$defs/noArgumentsInput"
+            }
+          }
+        }
+      ]
+    },
+    "get-sourceTool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/toolCommon"
+        },
+        {
+          "properties": {
+            "name": {
+              "const": "get_source"
+            },
+            "inputSchema": {
+              "$ref": "#/$defs/getSourceInput"
+            }
+          }
+        }
+      ]
+    },
+    "snapshot-infoTool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/toolCommon"
+        },
+        {
+          "properties": {
+            "name": {
+              "const": "snapshot_info"
+            },
+            "inputSchema": {
+              "$ref": "#/$defs/noArgumentsInput"
+            }
+          }
+        }
+      ]
+    },
+    "initializeResult": {
+      "type": "object",
+      "required": [
+        "protocolVersion",
+        "capabilities",
+        "serverInfo"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "protocolVersion": {
+          "enum": [
+            "2025-06-18",
+            "2025-11-25"
+          ]
+        },
+        "capabilities": {
+          "type": "object",
+          "required": [
+            "resources",
+            "tools"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tools": {
+              "type": "object",
+              "required": [
+                "listChanged"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "listChanged": {
+                  "const": false
+                }
+              }
+            },
+            "resources": {
+              "type": "object",
+              "required": [
+                "listChanged",
+                "subscribe"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "listChanged": {
+                  "const": false
+                },
+                "subscribe": {
+                  "const": false
+                }
+              }
+            }
+          }
+        },
+        "serverInfo": {
+          "type": "object",
+          "required": [
+            "name",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "const": "nuxt-skills"
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+            }
+          }
+        }
+      }
+    },
+    "toolsListResult": {
+      "type": "object",
+      "required": [
+        "tools"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/search-docsTool"
+              },
+              {
+                "$ref": "#/$defs/get-docTool"
+              },
+              {
+                "$ref": "#/$defs/list-skillsTool"
+              },
+              {
+                "$ref": "#/$defs/list-sourcesTool"
+              },
+              {
+                "$ref": "#/$defs/get-sourceTool"
+              },
+              {
+                "$ref": "#/$defs/snapshot-infoTool"
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "search_docs"
+                  }
+                }
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "get_doc"
+                  }
+                }
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "list_skills"
+                  }
+                }
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "list_sources"
+                  }
+                }
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "get_source"
+                  }
+                }
+              }
+            },
+            {
+              "contains": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "snapshot_info"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "url",
+        "version",
+        "commit",
+        "licence",
+        "retrievedAt",
+        "contentSha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/sourceId"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retrievedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "contentSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "unit": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "bytes",
+        "sha256",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "skill",
+            "reference",
+            "source"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "text": {
+          "type": "boolean"
+        }
+      }
+    },
+    "sourceDocument": {
+      "type": "object",
+      "required": [
+        "snapshotId",
+        "provenance",
+        "citation",
+        "units"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "citation": {
+          "$ref": "#/$defs/citation"
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unit"
+          }
+        }
+      }
+    },
+    "snapshotManifest": {
+      "type": "object",
+      "required": [
+        "schema",
+        "sources",
+        "units"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "const": "nuxt-skills-snapshot"
+            },
+            "version": {
+              "const": 1
+            }
+          }
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "version",
+              "commit",
+              "retrievedAt",
+              "contentSha256",
+              "snapshotPath",
+              "url",
+              "license"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/sourceId"
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "commit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "retrievedAt": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "contentSha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "snapshotPath": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https?://"
+              },
+              "license": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "units": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind",
+              "sha256",
+              "bytes",
+              "text",
+              "sourceIds",
+              "license"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "skill",
+                  "reference",
+                  "source",
+                  "registry",
+                  "lock"
+                ]
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "text": {
+                "type": "boolean"
+              },
+              "sourceIds": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/sourceId"
+                }
+              },
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "hit": {
+      "type": "object",
+      "required": [
+        "chunkId",
+        "documentId",
+        "ordinal",
+        "score",
+        "skill",
+        "source",
+        "sourcePriority",
+        "sourceIds",
+        "licence",
+        "citations"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "score": {
+          "type": "number"
+        },
+        "skill": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sourceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourcePriority": {
+          "type": "integer"
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceId"
+          }
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          }
+        }
+      }
+    },
+    "packedChunk": {
+      "type": "object",
+      "required": [
+        "chunkId",
+        "documentId",
+        "ordinal",
+        "score",
+        "skill",
+        "source",
+        "sourcePriority",
+        "sourceIds",
+        "licence",
+        "contentTokens",
+        "overheadTokens",
+        "totalTokens",
+        "overhead",
+        "text",
+        "citations"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "score": {
+          "type": "number"
+        },
+        "skill": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sourceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourcePriority": {
+          "type": "integer"
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceId"
+          }
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contentTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overheadTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overhead": {
+          "type": "object",
+          "required": [
+            "chunkId",
+            "licence",
+            "sourceIds",
+            "separators"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "chunkId": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "licence": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sourceIds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "separators": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          }
+        }
+      }
+    },
+    "pack": {
+      "type": "object",
+      "required": [
+        "packVersion",
+        "maxTokens",
+        "usedTokens",
+        "remainingTokens",
+        "totalHits",
+        "packedCount",
+        "reason",
+        "packed",
+        "skipped"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "packVersion": {
+          "const": "pack-v1"
+        },
+        "maxTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32000
+        },
+        "usedTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remainingTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalHits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "packedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "enum": [
+            "PACKED",
+            "NO_HITS",
+            "BUDGET_INSUFFICIENT"
+          ]
+        },
+        "packed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/packedChunk"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "chunkId",
+              "totalTokens",
+              "remainingTokens",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "chunkId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "totalTokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "remainingTokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "enum": [
+                  "CHUNK_TOO_LARGE",
+                  "BUDGET_EXHAUSTED"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "searchDocsOutput": {
+      "type": "object",
+      "required": [
+        "snapshotId",
+        "query",
+        "filters",
+        "rankingVersion",
+        "limit",
+        "maxTokens",
+        "totalHits",
+        "hits",
+        "pack"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "query": {
+          "type": "string"
+        },
+        "filters": {
+          "type": "object",
+          "required": [
+            "skill",
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "skill": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "rankingVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "maxTokens": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 32000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "totalHits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hit"
+          }
+        },
+        "pack": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/pack"
+            }
+          ]
+        }
+      }
+    },
+    "getDocOutput": {
+      "type": "object",
+      "required": [
+        "snapshotId",
+        "id",
+        "documentId",
+        "chunkId",
+        "ordinal",
+        "kind",
+        "skill",
+        "sourceIds",
+        "licence",
+        "citations",
+        "contentSha256",
+        "bytes",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "chunkId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ordinal": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "skill",
+            "reference",
+            "source"
+          ]
+        },
+        "skill": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceId"
+          }
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/citation"
+          }
+        },
+        "contentSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "content": {
+          "type": "string"
+        }
+      }
+    },
+    "listSkillsOutput": {
+      "type": "object",
+      "required": [
+        "snapshotId",
+        "total",
+        "skills"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "description",
+              "role",
+              "sourceIds",
+              "licence",
+              "citations"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^skills/"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "role": {
+                "enum": [
+                  "router",
+                  "domain"
+                ]
+              },
+              "sourceIds": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/sourceId"
+                }
+              },
+              "licence": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "citations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/citation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "listSourcesOutput": {
+      "type": "object",
+      "required": [
+        "snapshotId",
+        "total",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "url",
+              "version",
+              "commit",
+              "licence",
+              "retrievedAt",
+              "contentSha256",
+              "units",
+              "citation"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/sourceId"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https?://"
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "commit": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "licence": {
+                "type": "string",
+                "minLength": 1
+              },
+              "retrievedAt": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "contentSha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "units": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "citation": {
+                "$ref": "#/$defs/citation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "getSourceOutput": {
+      "type": "object",
+      "required": [
+        "snapshotId",
+        "provenance",
+        "citation",
+        "units"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "citation": {
+          "$ref": "#/$defs/citation"
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unit"
+          }
+        }
+      }
+    },
+    "snapshotInfoOutput": {
+      "type": "object",
+      "required": [
+        "snapshotId",
+        "schema",
+        "sourceCount",
+        "unitCount",
+        "byteCount",
+        "documentCount"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "sourceCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unitCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "byteCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "documentCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "successResponse": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "result": {}
+      }
+    },
+    "errorResponse": {
+      "type": "object",
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "integer",
+              "minimum": -32768,
+              "maximum": -32000
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            },
+            "data": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "toolCallSuccess": {
+      "type": "object",
+      "required": [
+        "content",
+        "structuredContent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/textContent"
+          }
+        },
+        "structuredContent": {
+          "type": "object"
+        }
+      }
+    },
+    "toolCallError": {
+      "type": "object",
+      "required": [
+        "content",
+        "structuredContent",
+        "isError"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/textContent"
+          }
+        },
+        "isError": {
+          "const": true
+        },
+        "structuredContent": {
+          "type": "object",
+          "required": [
+            "error"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]*$"
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string"
+                },
+                "cause": {
+                  "type": "string"
+                },
+                "maxTokens": {
+                  "type": "integer"
+                },
+                "contentTokens": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "size": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "resourcesListResult": {
+      "type": "object",
+      "required": [
+        "resources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "uri",
+              "name",
+              "mimeType",
+              "description"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "uri": {
+                "type": "string",
+                "pattern": "^nuxt-skills://(skills|references|sources|snapshots)/"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "mimeType": {
+                "enum": [
+                  "text/markdown",
+                  "application/json"
+                ]
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "resourceMeta": {
+      "type": "object",
+      "required": [
+        "nuxt-skills/snapshotId",
+        "nuxt-skills/size",
+        "nuxt-skills/sha256",
+        "nuxt-skills/provenance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "nuxt-skills/snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "nuxt-skills/size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nuxt-skills/sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "nuxt-skills/provenance": {
+          "type": "object",
+          "required": [
+            "kind",
+            "id",
+            "sourceIds",
+            "licence",
+            "citations"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "skill",
+                "reference",
+                "source",
+                "snapshot"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sourceIds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/sourceId"
+              }
+            },
+            "licence": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "citations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/citation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "resourceContentBase": {
+      "type": "object",
+      "required": [
+        "uri",
+        "mimeType",
+        "text",
+        "_meta"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "uri": {
+          "type": "string",
+          "pattern": "^nuxt-skills://(skills|references|sources|snapshots)/"
+        },
+        "mimeType": {
+          "enum": [
+            "text/markdown",
+            "application/json"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "_meta": {
+          "$ref": "#/$defs/resourceMeta"
+        }
+      }
+    },
+    "markdownResourceContent": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/resourceContentBase"
+        },
+        {
+          "properties": {
+            "mimeType": {
+              "const": "text/markdown"
+            },
+            "_meta": {
+              "properties": {
+                "nuxt-skills/provenance": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "skill",
+                        "reference"
+                      ]
+                    },
+                    "licence": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "sourceResourceContent": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/resourceContentBase"
+        },
+        {
+          "properties": {
+            "mimeType": {
+              "const": "application/json"
+            },
+            "_meta": {
+              "properties": {
+                "nuxt-skills/provenance": {
+                  "properties": {
+                    "kind": {
+                      "const": "source"
+                    },
+                    "licence": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "citations": {
+                      "minItems": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "snapshotResourceContent": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/resourceContentBase"
+        },
+        {
+          "properties": {
+            "mimeType": {
+              "const": "application/json"
+            },
+            "_meta": {
+              "properties": {
+                "nuxt-skills/provenance": {
+                  "properties": {
+                    "kind": {
+                      "const": "snapshot"
+                    },
+                    "licence": {
+                      "const": null
+                    },
+                    "citations": {
+                      "maxItems": 0
+                    },
+                    "sourceIds": {
+                      "minItems": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "resourceReadResult": {
+      "type": "object",
+      "required": [
+        "contents"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contents": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/markdownResourceContent"
+              },
+              {
+                "$ref": "#/$defs/sourceResourceContent"
+              },
+              {
+                "$ref": "#/$defs/snapshotResourceContent"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

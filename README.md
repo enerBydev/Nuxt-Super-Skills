@@ -68,7 +68,8 @@ The remaining CLI commands are not implemented yet.
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
 | `nuxt-skills` CLI | Skeleton and nine commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`); remaining commands planned (M2) |
 | `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
-| Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite) |
+| MCP wire contract (`apiVersion` 1.0.1, revisions 2025-06-18 and 2025-11-25) | Available (`packages/mcp/contracts/v1/`, change process in `packages/mcp/CONTRACT-CHANGELOG.md`) |
+| Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
 | Host adapters | Planned (M3) |
 | Distribution and `v0.1.0` release | Planned (M4) |
 
@@ -114,7 +115,8 @@ The full design is in the public documentation:
 │   │   └── dist/        generated build output (never committed)
 │   └── mcp/             @nuxt-skills/mcp: read-only MCP stdio server, JSON-RPC framing, limits, version negotiation and the six snapshot tools
 │       ├── src/         canonical TypeScript source
-│       ├── test/        real subprocess protocol tests
+│       ├── contracts/   frozen MCP wire contract: v1 JSON Schema, error table and inventory
+│       ├── test/        real subprocess protocol and contract tests
 │       └── dist/        generated build output (never committed)
 ├── docs/
 │   ├── README.md        submodule setup, access and ownership
@@ -190,6 +192,7 @@ every locked hash.
 - MCP package: [packages/mcp/README.md](packages/mcp/README.md)
 - Core public API changelog and change process: [packages/core/API-CHANGELOG.md](packages/core/API-CHANGELOG.md)
 - CLI contract changelog and change process: [packages/cli/CONTRACT-CHANGELOG.md](packages/cli/CONTRACT-CHANGELOG.md)
+- MCP contract changelog and change process: [packages/mcp/CONTRACT-CHANGELOG.md](packages/mcp/CONTRACT-CHANGELOG.md)
 - Development rules for agents: [AGENTS.md](AGENTS.md)
 - Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security policy and private reporting: [SECURITY.md](SECURITY.md)

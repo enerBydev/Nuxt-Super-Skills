@@ -64,6 +64,21 @@ scripts, `data:` URLs, template syntax, control characters) is returned as
 inert, byte-identical structured data with global, fetch, file and environment
 canaries; and no error carries a stack trace, host path or environment value.
 
+M3-006 freezes the MCP wire contract. `contracts/v1/protocol.schema.json`
+is a real JSON Schema (draft 2020-12) for the `initialize` result (server
+name/version, negotiated revision and the exact capability surface), the
+`tools/list` inventory with every input schema, the `structuredContent` of all
+six tools, the `resources/list` descriptor and every `resources/read` URI form
+(MIME type, size, hash and provenance), and the JSON-RPC error response;
+`contracts/v1/errors.json` freezes the executed JSON-RPC and tool-level error
+codes and `contracts/v1/inventory.json` records the reviewed `apiVersion` and
+its SHA-256. `test/contract.test.mjs` drives the real server over stdio - no
+protocol mocks - under both supported protocol revisions, and fails when a
+tool or field is removed or renamed, an undocumented field appears or an
+error code changes. The compatibility and
+deprecation policy and the guarded `UPDATE_MCP_CONTRACT`/`ACCEPT_MCP_CONTRACT`
+change process are in `CONTRACT-CHANGELOG.md`.
+
 Supported MCP protocol revisions: `2025-06-18` and `2025-11-25`. An
 `initialize` for any other revision receives a stable JSON-RPC error
 (`-32001`, `PROTOCOL_VERSION_UNSUPPORTED`) instead of an exception.
@@ -90,6 +105,7 @@ command. One JSON-RPC message per line, UTF-8, LF terminated.
 
 - Protocol contract, versions, error mapping and limits: <https://github.com/enerBydev/Nuxt-Super-Skills-docs/blob/main/API.md>
 - Architecture and trust boundaries: <https://github.com/enerBydev/Nuxt-Super-Skills-docs/blob/main/ARCHITECTURE.md>
+- Contract changelog and change process: `CONTRACT-CHANGELOG.md`
 - Testing: <https://github.com/enerBydev/Nuxt-Super-Skills-docs/blob/main/TESTING.md>
 - Repository: <https://github.com/enerBydev/Nuxt-Super-Skills>
 
