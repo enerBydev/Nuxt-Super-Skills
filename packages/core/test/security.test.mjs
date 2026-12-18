@@ -1287,13 +1287,16 @@ test("limits: config resolution rejects symlinked, special and oversized config 
     "CONFIG_NOT_REGULAR_FILE",
   );
   rmSync(configPath, { recursive: true });
-  execFileSync("mkfifo", [configPath]);
-  expectError(
-    () => resolveConfig({ cwd: project, homeDirectory: fakeHome, env: {} }),
-    ConfigError,
-    "CONFIG_NOT_REGULAR_FILE",
-  );
-  rmSync(configPath);
+  if (process.platform !== "win32") {
+    // Windows has no FIFOs; the directory above already covers a non-regular entry there.
+    execFileSync("mkfifo", [configPath]);
+    expectError(
+      () => resolveConfig({ cwd: project, homeDirectory: fakeHome, env: {} }),
+      ConfigError,
+      "CONFIG_NOT_REGULAR_FILE",
+    );
+    rmSync(configPath);
+  }
   writeFileSync(configPath, `# ${"a".repeat(CONFIG_LIMITS.maxConfigBytes)}`);
   expectError(
     () => resolveConfig({ cwd: project, homeDirectory: fakeHome, env: {} }),
