@@ -16,6 +16,7 @@
     "test": "npm run build && node --test",
     "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/mcp --noEmit && tsc -p packages/adapters --noEmit && tsc -p packages/cli --noEmit",
     "lint": "eslint .",
+    "release:check": "node scripts/release-check.mjs",
     "docs:audit": "node scripts/audit-docs.mjs",
     "docs:audit:public": "node scripts/audit-docs.mjs --scope public",
     "docs:audit:strict": "node scripts/audit-docs.mjs --require-internal"
