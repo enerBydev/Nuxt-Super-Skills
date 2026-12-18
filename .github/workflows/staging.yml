@@ -282,6 +282,11 @@ jobs:
 
       - name: MCP initialize and tools/list handshake over stdio
         timeout-minutes: 5
+        env:
+          # Same fixture as the CLI step: the server never sees a real HOME.
+          HOME: ${{ runner.temp }}/staging-home
+          NUXT_SKILLS_HOME: ${{ runner.temp }}/staging-home
+          XDG_CONFIG_HOME: ${{ runner.temp }}/staging-home/.config
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'

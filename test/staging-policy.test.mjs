@@ -173,6 +173,7 @@ test("smoke binds the branch to the candidate and runs CLI, adapter and MCP chec
     'export HOME="$fixture"',
     'export NUXT_SKILLS_HOME="$fixture"',
     'export XDG_CONFIG_HOME="$fixture/.config"',
+    "HOME: ${{ runner.temp }}/staging-home",
     '"mcp", "--read-only"',
     '"initialize"',
     '"tools/list"',
