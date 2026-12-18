@@ -46,6 +46,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@nuxt-skills/adapters": "0.0.0",
     "@nuxt-skills/core": "0.0.0",
     "@nuxt-skills/mcp": "0.0.0"
   },

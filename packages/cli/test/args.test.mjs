@@ -33,6 +33,8 @@ test("an empty argv yields defaults", () => {
     bundle: null,
     activate: false,
     kind: null,
+    host: null,
+    dryRun: false,
     limit: null,
     maxTokens: null,
     skill: null,

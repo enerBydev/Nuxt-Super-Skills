@@ -1,0 +1,50 @@
+{
+  "name": "@nuxt-skills/adapters",
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Host installation adapters for Nuxt Super Skills: capability matrix, read-only detection, idempotent managed-block merging, reversible install and uninstall for OpenCode, Claude Code, Codex CLI and Gemini CLI",
+  "keywords": [
+    "nuxt",
+    "skills",
+    "ai-agents",
+    "adapters",
+    "opencode",
+    "claude-code",
+    "codex",
+    "gemini-cli"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/enerBydev/Nuxt-Super-Skills#readme",
+  "bugs": {
+    "url": "https://github.com/enerBydev/Nuxt-Super-Skills/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enerBydev/Nuxt-Super-Skills.git",
+    "directory": "packages/adapters"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "npm run build && node --test"
+  }
+}

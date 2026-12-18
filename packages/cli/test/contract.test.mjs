@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,7 +79,7 @@ function importSpecifiers(source) {
 
 // The CLI may consume the public core entry point; it may not reach into core
 // internals, and it never implements retrieval itself.
-const ALLOWED_EXTERNAL = new Set(["@nuxt-skills/core", "@nuxt-skills/mcp"]);
+const ALLOWED_EXTERNAL = new Set(["@nuxt-skills/core", "@nuxt-skills/mcp", "@nuxt-skills/adapters"]);
 
 function importPolicyViolations(files) {
   const violations = [];
@@ -308,8 +309,9 @@ test("init imports only configuration and session symbols from the core", () => 
   }
 });
 
-test("the CLI depends only on the workspace core and MCP packages and has exact dev pins", () => {
+test("the CLI depends only on the workspace core, MCP and adapters packages and has exact dev pins", () => {
   assert.deepEqual(cliPackage.dependencies, {
+    "@nuxt-skills/adapters": "0.0.0",
     "@nuxt-skills/core": "0.0.0",
     "@nuxt-skills/mcp": "0.0.0",
   });
@@ -359,7 +361,9 @@ function contractSandbox(t, prefix = "nuxt-skills-contract-") {
 }
 
 function contractEnv(home, extra = {}) {
-  return { HOME: home, NUXT_SKILLS_HOME: home, ...CONTRACT_ENV, ...extra };
+  // Pin XDG_CONFIG_HOME: a CI runner that exports it would move OpenCode's
+  // configuration out of the fixture home.
+  return { HOME: home, NUXT_SKILLS_HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), ...CONTRACT_ENV, ...extra };
 }
 
 function contractRun(box, argv, extraEnv = {}) {
@@ -494,6 +498,7 @@ test("contract: help and version success envelopes", (t) => {
     "update",
     "verify",
     "doctor",
+    "adapter",
     "mcp",
   ]);
   assert.deepEqual(help.data.exitCodes.map((entry) => entry.code), [0, 1, 2, 3, 4, 5, 6]);
@@ -725,6 +730,50 @@ test("contract: doctor success envelope with its diagnosis exit codes", (t) => {
   assertSuccessEnvelope(missing, { command: "doctor" });
   assert.equal(missing.ok, true);
   assert.ok(missing.data.problems.some((problem) => problem.id === "CONFIG_MISSING"));
+});
+
+test("contract: adapter detect, plan, install and uninstall success envelopes", (t) => {
+  const box = contractSandbox(t);
+  const detect = contractJson(box, ["adapter", "detect"]);
+  assertSuccessEnvelope(detect, { command: "adapter" });
+  assert.equal(detect.data.action, "detect");
+  assert.equal(detect.data.hosts.length, 4);
+  assert.deepEqual(detect.data.files, []);
+  assert.equal(detect.data.host, null);
+
+  const plan = contractJson(box, ["adapter", "plan", "opencode"]);
+  assertSuccessEnvelope(plan, { command: "adapter" });
+  assert.equal(plan.data.action, "plan");
+  assert.equal(plan.data.host, "opencode");
+  assert.equal(plan.data.operation, "install");
+  assert.ok(plan.data.files.length > 0);
+  assert.ok(plan.data.files.every((file) => file.path.startsWith("/")));
+
+  const dryRun = contractJson(box, ["adapter", "install", "opencode", "--dry-run"]);
+  assertSuccessEnvelope(dryRun, { command: "adapter" });
+  assert.equal(dryRun.data.action, "install");
+  assert.equal(dryRun.data.dryRun, true);
+  assert.equal(dryRun.data.installed, false);
+  assert.equal(dryRun.data.alreadyInstalled, false);
+
+  const install = contractJson(box, ["adapter", "install", "opencode"]);
+  assertSuccessEnvelope(install, { command: "adapter" });
+  assert.equal(install.data.installed, true);
+  assert.equal(install.data.alreadyInstalled, false);
+
+  const again = contractJson(box, ["adapter", "install", "opencode"]);
+  assertSuccessEnvelope(again, { command: "adapter" });
+  assert.equal(again.data.installed, false);
+  assert.equal(again.data.alreadyInstalled, true);
+
+  const dryRunAgain = contractJson(box, ["adapter", "install", "opencode", "--dry-run"]);
+  assert.equal(dryRunAgain.data.installed, false);
+  assert.equal(dryRunAgain.data.alreadyInstalled, true);
+
+  const uninstall = contractJson(box, ["adapter", "uninstall", "opencode"]);
+  assertSuccessEnvelope(uninstall, { command: "adapter" });
+  assert.equal(uninstall.data.uninstalled, true);
+  assert.equal(uninstall.data.operation, "uninstall");
 });
 
 /* ---------------------------- error table ------------------------ */
@@ -1300,6 +1349,69 @@ const CONTRACT_ERROR_CASES = [
     argv: () => ["doctor"],
   },
   { section: "doctor", exit: 5, problemId: "CONFIG_MISSING", command: "doctor", argv: () => ["doctor"] },
+  // adapter
+  { section: "adapter", exit: 2, code: "USAGE_ADAPTER_HOST_REQUIRED", command: "adapter", argv: () => ["adapter", "plan"] },
+  { section: "adapter", exit: 2, code: "USAGE_ADAPTER_UNKNOWN_HOST", command: "adapter", argv: () => ["adapter", "plan", "not-a-host"] },
+  {
+    section: "adapter",
+    exit: 2,
+    code: "USAGE_OPTION_NOT_ALLOWED",
+    command: "adapter",
+    argv: () => ["adapter", "plan", "opencode", "--force"],
+  },
+  {
+    section: "adapter",
+    exit: 2,
+    code: "ADAPTER_UNMANAGED_COLLISION",
+    command: "adapter",
+    prepare: (box) => {
+      mkdirSync(path.join(box.home, ".config", "opencode"), { recursive: true });
+      writeFileSync(
+        path.join(box.home, ".config", "opencode", "opencode.json"),
+        "{\n  \"mcp\": {\n    \"nuxt-skills\": { \"command\": \"other\" }\n  }\n}\n",
+      );
+    },
+    argv: () => ["adapter", "install", "opencode"],
+  },
+  { section: "adapter", exit: 3, code: "ADAPTER_NOT_INSTALLED", command: "adapter", argv: () => ["adapter", "uninstall", "opencode"] },
+  {
+    section: "adapter",
+    exit: 4,
+    code: "ADAPTER_SYMLINK_NOT_ALLOWED",
+    command: "adapter",
+    prepare: (box) => {
+      mkdirSync(path.join(box.home, ".config", "opencode"), { recursive: true });
+      writeFileSync(path.join(box.root, "outside.md"), "outside\n");
+      symlinkSync(path.join(box.root, "outside.md"), path.join(box.home, ".config", "opencode", "AGENTS.md"));
+    },
+    argv: () => ["adapter", "install", "opencode"],
+  },
+  {
+    section: "adapter",
+    exit: 4,
+    code: "ADAPTER_INSTALL_DRIFTED",
+    command: "adapter",
+    prepare: (box) => {
+      const installed = contractRun(box, ["adapter", "install", "opencode"]);
+      assert.equal(installed.status, 0, installed.stderr);
+      const instruction = path.join(box.home, ".config", "opencode", "AGENTS.md");
+      writeFileSync(instruction, readFileSync(instruction, "utf8") + "user edit\n");
+    },
+    argv: () => ["adapter", "install", "opencode"],
+  },
+  {
+    section: "adapter",
+    exit: 4,
+    code: "ADAPTER_UNINSTALL_DRIFTED",
+    command: "adapter",
+    prepare: (box) => {
+      const installed = contractRun(box, ["adapter", "install", "opencode"]);
+      assert.equal(installed.status, 0, installed.stderr);
+      const instruction = path.join(box.home, ".config", "opencode", "AGENTS.md");
+      writeFileSync(instruction, readFileSync(instruction, "utf8") + "user edit\n");
+    },
+    argv: () => ["adapter", "uninstall", "opencode"],
+  },
 ];
 
 test("contract: every documented error class has its exact exit code and code", (t) => {

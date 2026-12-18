@@ -20,14 +20,15 @@ canonical record and a stable citation, and a determinism suite that runs the
 full offline pipeline in separate processes under different locales, time
 zones and file creation orders and compares raw output bytes. The initial Nuxt skill package (router, six domain skills, six references,
 source registry and lockfile) is canonical content in this repository. The
-runtime CLI has its M2 skeleton and nine commands: `init` (create the
+runtime CLI has its M2 skeleton and ten commands: `init` (create the
 project configuration and session pin offline), `list`, `get` and `search`
 (consume the session-pinned snapshot), `source` (the pinned provenance
 record and its derived units), `snapshot` (`list`, `show`, `verify` and
 `activate`), `update` (install a verified snapshot from a local bundle,
 optionally activating it), `verify` (check the pinned snapshot or every
-installed one) and `doctor` (read-only environment diagnosis with exact
-remediation commands), all with human and `--json` output. The CLI output
+installed one), `doctor` (read-only environment diagnosis with exact
+remediation commands) and `adapter` (detect, plan, install and uninstall the
+host integration surfaces), all with human and `--json` output. The CLI output
 contract (envelope, per-command data shapes, field order and error classes)
 is frozen and tested against checked-in JSON Schema documents. M3-001 adds
 the read-only MCP server (`@nuxt-skills/mcp`, started by
@@ -44,7 +45,7 @@ without mixing and JSON-RPC correlation by id. M3-005 hardens the protocol
 against adversarial input: depth is scanned before parsing, request-controlled
 names are echoed bounded, and an adversarial suite covers oversized lines,
 queries, URIs and resources, timeouts, concurrent floods and prompt injection.
-The remaining CLI commands are not implemented yet.
+Every command documented in API §4 is implemented.
 
 | Capability | State |
 | --- | --- |
@@ -66,11 +67,11 @@ The remaining CLI commands are not implemented yet.
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
 | Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
-| `nuxt-skills` CLI | Skeleton and nine commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`); remaining commands planned (M2) |
+| `nuxt-skills` CLI | Skeleton and ten commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`; M3-007: `adapter detect/plan/install/uninstall`) |
 | `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
 | MCP wire contract (`apiVersion` 1.0.1, revisions 2025-06-18 and 2025-11-25) | Available (`packages/mcp/contracts/v1/`, change process in `packages/mcp/CONTRACT-CHANGELOG.md`) |
 | Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
-| Host adapters | Planned (M3) |
+| Host adapters | Available (M3-007: `@nuxt-skills/adapters` and `nuxt-skills adapter detect/plan/install/uninstall` for OpenCode, Claude Code, Codex CLI and Gemini CLI; user-level configuration only, claims capped at L1) |
 | Distribution and `v0.1.0` release | Planned (M4) |
 
 Nothing in the "planned" rows can be installed or executed today.
@@ -107,12 +108,13 @@ The full design is in the public documentation:
 │   │   ├── test/        node:test suite against the built package
 │   │   ├── test-support/ shared pipeline and golden-review helpers
 │   │   └── dist/        generated build output (never committed)
-│   ├── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init/list/get/search/source/snapshot/update/verify/doctor/mcp
+│   ├── cli/             @nuxt-skills/cli: nuxt-skills bin, argument parser, JSON envelope, human rendering, exit codes, init/list/get/search/source/snapshot/update/verify/doctor/adapter/mcp
 │   │   ├── src/         canonical TypeScript source
 │   │   ├── contracts/   frozen output contract: v1 JSON Schema, error table and inventory
 │   │   ├── test/        subprocess and contract tests against the built binary
 │   │   ├── test-support/ shared subprocess and contract-schema helpers
 │   │   └── dist/        generated build output (never committed)
+│   ├── adapters/       @nuxt-skills/adapters: host capability matrix, read-only detection, managed-block/JSON/TOML merge, reversible install
 │   └── mcp/             @nuxt-skills/mcp: read-only MCP stdio server, JSON-RPC framing, limits, version negotiation and the six snapshot tools
 │       ├── src/         canonical TypeScript source
 │       ├── contracts/   frozen MCP wire contract: v1 JSON Schema, error table and inventory

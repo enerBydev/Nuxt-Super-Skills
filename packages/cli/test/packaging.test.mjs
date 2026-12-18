@@ -22,6 +22,7 @@ import { validateEnvelope } from "../dist/index.js";
 const cliPackage = JSON.parse(readFileSync(path.join(cliRoot, "package.json"), "utf8"));
 const corePackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "core", "package.json"), "utf8"));
 const mcpPackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "mcp", "package.json"), "utf8"));
+const adaptersPackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "adapters", "package.json"), "utf8"));
 const FIXTURE_CORPUS = path.join(repoRoot, "packages", "core", "test", "fixtures", "corpus");
 
 const compareStrings = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
@@ -85,6 +86,7 @@ test("--json --help emits a valid help envelope on stdout", () => {
     "update",
     "verify",
     "doctor",
+    "adapter",
     "mcp",
   ]);
   assert.equal(envelope.data.globalOptions.length, 8);
@@ -265,6 +267,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
   const cliTarball = packWorkspace(cliRoot, packDir);
   const coreTarball = packWorkspace(path.join(repoRoot, "packages", "core"), packDir);
   const mcpTarball = packWorkspace(path.join(repoRoot, "packages", "mcp"), packDir);
+  const adaptersTarball = packWorkspace(path.join(repoRoot, "packages", "adapters"), packDir);
 
   await t.test("contains exactly the intended files", () => {
     const entries = tarballEntries(cliTarball);
@@ -305,6 +308,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     assert.equal(packed.license, "MIT");
     assert.equal(packed.repository?.directory, "packages/cli");
     assert.deepEqual(packed.dependencies, {
+      "@nuxt-skills/adapters": adaptersPackage.version,
       "@nuxt-skills/core": corePackage.version,
       "@nuxt-skills/mcp": mcpPackage.version,
     });
@@ -329,6 +333,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
         "--offline",
         coreTarball,
         mcpTarball,
+        adaptersTarball,
         cliTarball,
       ],
       { cwd: root, env: { ...process.env, HOME: home } },
@@ -344,6 +349,8 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     assert.ok(realCore.startsWith(realPrefix + path.sep), `the core escapes the prefix: ${realCore}`);
     const realMcp = realpathSync(path.join(prefix, "node_modules", "@nuxt-skills", "mcp"));
     assert.ok(realMcp.startsWith(realPrefix + path.sep), `the mcp escapes the prefix: ${realMcp}`);
+    const realAdapters = realpathSync(path.join(prefix, "node_modules", "@nuxt-skills", "adapters"));
+    assert.ok(realAdapters.startsWith(realPrefix + path.sep), `the adapters escape the prefix: ${realAdapters}`);
 
     const env = {
       ...process.env,

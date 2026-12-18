@@ -36,6 +36,7 @@ export const CLI_COMMANDS: readonly string[] = Object.freeze([
   "update",
   "verify",
   "doctor",
+  "adapter",
   "mcp",
 ]);
 export const SCHEMA_VERSION = "1";

@@ -55,6 +55,10 @@
       "doctor": {
         "data": "#/$defs/doctor",
         "snapshotId": "forbidden"
+      },
+      "adapter": {
+        "data": "#/$defs/adapter",
+        "snapshotId": "forbidden"
       }
     }
   },
@@ -291,6 +295,7 @@
               "update",
               "verify",
               "doctor",
+              "adapter",
               "mcp"
             ]
           }
@@ -2039,6 +2044,399 @@
         "docs",
         "paths",
         "problems"
+      ]
+    },
+    "adapterFile": {
+      "type": "object",
+      "required": [
+        "path",
+        "role",
+        "action",
+        "beforeSha256",
+        "afterSha256",
+        "diff",
+        "note"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "enum": [
+            "instructions",
+            "mcp",
+            "skill",
+            "state",
+            "backup",
+            "directory"
+          ]
+        },
+        "action": {
+          "enum": [
+            "create",
+            "update",
+            "unchanged",
+            "delete",
+            "restore"
+          ]
+        },
+        "beforeSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256Hex"
+            }
+          ]
+        },
+        "afterSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256Hex"
+            }
+          ]
+        },
+        "diff": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "path",
+        "role",
+        "action",
+        "beforeSha256",
+        "afterSha256",
+        "diff",
+        "note"
+      ]
+    },
+    "adapterCollision": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "detail",
+        "forceable"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "forceable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "path",
+        "kind",
+        "detail",
+        "forceable"
+      ]
+    },
+    "adapterSkills": {
+      "type": "object",
+      "required": [
+        "status",
+        "reason",
+        "files"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "planned",
+            "installed",
+            "unsupported",
+            "skipped",
+            "removed"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "status",
+        "reason",
+        "files"
+      ]
+    },
+    "adapterHostDetection": {
+      "type": "object",
+      "required": [
+        "host",
+        "displayName",
+        "level",
+        "detected",
+        "installed",
+        "skillsDirectory",
+        "instructionFile",
+        "mcpFile",
+        "mcpFormat",
+        "evidence"
+      ],
+      "properties": {
+        "host": {
+          "enum": [
+            "opencode",
+            "claude-code",
+            "codex",
+            "gemini-cli"
+          ]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "level": {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3"
+          ]
+        },
+        "detected": {
+          "type": "boolean"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "skillsDirectory": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "instructionFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mcpFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mcpFormat": {
+          "enum": [
+            "json",
+            "toml"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "missing",
+                  "file",
+                  "directory",
+                  "symlink",
+                  "other"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "x-field-order": [
+              "path",
+              "kind"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "host",
+        "displayName",
+        "level",
+        "detected",
+        "installed",
+        "skillsDirectory",
+        "instructionFile",
+        "mcpFile",
+        "mcpFormat",
+        "evidence"
+      ]
+    },
+    "adapter": {
+      "type": "object",
+      "required": [
+        "action",
+        "host",
+        "operation",
+        "dryRun",
+        "force",
+        "stateDirectory",
+        "requiresForce",
+        "blocked",
+        "upToDate",
+        "skills",
+        "files",
+        "collisions",
+        "hosts",
+        "installed",
+        "alreadyInstalled",
+        "uninstalled"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "detect",
+            "plan",
+            "install",
+            "uninstall"
+          ]
+        },
+        "host": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "opencode",
+                "claude-code",
+                "codex",
+                "gemini-cli"
+              ]
+            }
+          ]
+        },
+        "operation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "install",
+                "uninstall"
+              ]
+            }
+          ]
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "force": {
+          "type": "boolean"
+        },
+        "stateDirectory": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "requiresForce": {
+          "type": "boolean"
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "upToDate": {
+          "type": "boolean"
+        },
+        "skills": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/adapterSkills"
+            }
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adapterFile"
+          }
+        },
+        "collisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adapterCollision"
+          }
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adapterHostDetection"
+          }
+        },
+        "installed": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        },
+        "alreadyInstalled": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        },
+        "uninstalled": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "host",
+        "operation",
+        "dryRun",
+        "force",
+        "stateDirectory",
+        "requiresForce",
+        "blocked",
+        "upToDate",
+        "skills",
+        "files",
+        "collisions",
+        "hosts",
+        "installed",
+        "alreadyInstalled",
+        "uninstalled"
       ]
     }
   }
