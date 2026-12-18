@@ -29,10 +29,10 @@ on:
 permissions:
   contents: read
 
-# A release is never cancelled by a newer run: an interrupted publish could
-# leave the registry half-updated.
+# Releases are serialized repository-wide and never cancelled by a newer run:
+# an interrupted or interleaved publish could leave the registry half-updated.
 concurrency:
-  group: release-${{ github.workflow }}-${{ inputs.version }}
+  group: release-${{ github.workflow }}
   cancel-in-progress: false
 
 defaults:
