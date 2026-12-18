@@ -232,8 +232,9 @@ function renderDetection(detections: readonly AdapterHostDetection[]): string {
   return detections
     .map((detection) => {
       const state = detection.detected ? "detected" : "not detected";
+      const level = detection.detected ? detection.level : `${detection.level} when installed`;
       const installed = detection.installed ? ", nuxt-skills installed" : "";
-      return `${detection.host}: ${state} (${detection.level}${installed})`;
+      return `${detection.host}: ${state} (${level}${installed})`;
     })
     .join("\n") + "\n";
 }

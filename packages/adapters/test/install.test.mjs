@@ -205,7 +205,7 @@ test("the capability matrix is complete, frozen and honest about levels", () => 
     assert.ok(capability.detectionPaths.length > 0);
   }
   assert.equal(capabilityFor("opencode").level, "L1");
-  assert.equal(capabilityFor("claude-code").level, "L1");
+  assert.equal(capabilityFor("claude-code").level, "L2");
   assert.equal(capabilityFor("codex").level, "L0");
   assert.equal(capabilityFor("gemini-cli").level, "L0");
   assert.equal(capabilityFor("codex").skills.supported, false);

@@ -71,7 +71,7 @@ Every command documented in API §4 is implemented.
 | `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
 | MCP wire contract (`apiVersion` 1.0.1, revisions 2025-06-18 and 2025-11-25) | Available (`packages/mcp/contracts/v1/`, change process in `packages/mcp/CONTRACT-CHANGELOG.md`) |
 | Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
-| Host adapters | Available (M3-007: `@nuxt-skills/adapters` and `nuxt-skills adapter detect/plan/install/uninstall` for OpenCode, Claude Code, Codex CLI and Gemini CLI; user-level configuration only, claims capped at L1) |
+| Host adapters | Available (M3-007: `@nuxt-skills/adapters` and `nuxt-skills adapter detect/plan/install/uninstall` for OpenCode, Claude Code, Codex CLI and Gemini CLI; user-level configuration only. M3-008 records Claude Code at L2 after a real MCP handshake; every other host stays L0/L1 and no host is claimed at L3) |
 | Distribution and `v0.1.0` release | Planned (M4) |
 
 Nothing in the "planned" rows can be installed or executed today.
@@ -114,7 +114,7 @@ The full design is in the public documentation:
 │   │   ├── test/        subprocess and contract tests against the built binary
 │   │   ├── test-support/ shared subprocess and contract-schema helpers
 │   │   └── dist/        generated build output (never committed)
-│   ├── adapters/       @nuxt-skills/adapters: host capability matrix, read-only detection, managed-block/JSON/TOML merge, reversible install
+│   ├── adapters/       @nuxt-skills/adapters: host capability matrix, read-only detection, managed-block/JSON/TOML merge, reversible install and the host verification ledger
 │   └── mcp/             @nuxt-skills/mcp: read-only MCP stdio server, JSON-RPC framing, limits, version negotiation and the six snapshot tools
 │       ├── src/         canonical TypeScript source
 │       ├── contracts/   frozen MCP wire contract: v1 JSON Schema, error table and inventory
