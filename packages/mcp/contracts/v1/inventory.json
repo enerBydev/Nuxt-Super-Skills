@@ -1,0 +1,10 @@
+{
+  "contractVersion": 1,
+  "apiVersion": "1.0.0",
+  "schema": "protocol.schema.json",
+  "errors": "errors.json",
+  "sha256": "sha256:1db5cb6049211419ea0130027aaa195e3b4b8362a3595308ad5e2df7b7e4c35c",
+  "updated": "2026-12-17",
+  "process": "../CONTRACT-CHANGELOG.md",
+  "note": "sha256 covers the canonical JSON of {apiVersion, schema, errors}. Regenerate only with UPDATE_MCP_CONTRACT=1 after reviewing reports/contract-review/mcp-contract-v1.diff."
+}
