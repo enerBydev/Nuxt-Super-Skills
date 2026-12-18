@@ -325,6 +325,8 @@ jobs:
               child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
             });
           }
+          // Registered before stdin closes so a fast exit is never missed.
+          const exited = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
 
           const initialize = await request(1, "initialize", {
             protocolVersion: "2025-11-25",
@@ -343,7 +345,7 @@ jobs:
             throw new Error("tools/list returned no tools");
           }
           child.stdin.end();
-          const exit = await new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
+          const exit = await exited;
           if (exit.code !== 0) throw new Error("MCP server exited with " + JSON.stringify(exit) + ". " + diagnostics());
           console.log("MCP handshake ok: initialize + tools/list (" + toolNames.length + " tools).");
           NODE
