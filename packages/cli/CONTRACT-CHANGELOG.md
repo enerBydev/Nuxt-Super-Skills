@@ -57,6 +57,18 @@ either executed or documented as unreachable.
 
 ## History
 
+### 1.4.0 - 2026-12-19
+
+- `init` accepts `--bundle <path>` and, when no snapshot is pinned, installs
+  the bundled `@nuxt-skills/content` snapshot before pinning it. `update`
+  uses the same bundled snapshot when `--bundle` is omitted. Both are
+  backward-compatible additions: the envelope data shape and field order do
+  not change.
+- The `init` error table adds exit 2 `USAGE_BUNDLE_INVALID` and
+  `USAGE_SNAPSHOT_CONFLICT`, and exit 3 `NOT_FOUND_BUNDLE`; `init:3` is no
+  longer documented as unreachable. No existing error code or exit code
+  changed.
+
 ### 1.3.1 - 2026-12-19
 
 - Wording only: the `global:6` unreachable reason now states that no CLI

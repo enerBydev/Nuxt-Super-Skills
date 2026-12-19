@@ -139,6 +139,18 @@ export {
   type UpdateOptions,
   type UpdateOutcome,
 } from "./commands/update.js";
+export {
+  bundleDirectory,
+  installBundle,
+  type BundleInstallOptions,
+  type BundleInstallResult,
+} from "./commands/bundle.js";
+export {
+  CONTENT_DIRECTORY_ENV,
+  CONTENT_PACKAGE_NAME,
+  bundledContentDirectory,
+  installedContentDirectory,
+} from "./commands/content-bundle.js";
 export { runDoctorCommand, renderDoctorHuman, shellQuote, DOCTOR_DOCS_PATHS, DOCTOR_PATH_ROLES, DOCTOR_PROBLEM_IDS, DOCTOR_REQUIRED_NODE, type DoctorConfigData, type DoctorData, type DoctorDocsData, type DoctorIndexData, type DoctorNodeData, type DoctorOriginsData, type DoctorOutcome, type DoctorPathData, type DoctorPathKind, type DoctorPathRole, type DoctorProblem, type DoctorProblemId, type DoctorSessionData, type DoctorSnapshotData, type DoctorStoreData } from "./commands/doctor.js";
 export { runVerifyCommand, type VerifyOutcome } from "./commands/verify.js";
 export {

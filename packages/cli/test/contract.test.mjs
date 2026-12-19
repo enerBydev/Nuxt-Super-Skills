@@ -79,7 +79,12 @@ function importSpecifiers(source) {
 
 // The CLI may consume the public core entry point; it may not reach into core
 // internals, and it never implements retrieval itself.
-const ALLOWED_EXTERNAL = new Set(["@nuxt-skills/core", "@nuxt-skills/mcp", "@nuxt-skills/adapters"]);
+const ALLOWED_EXTERNAL = new Set([
+  "@nuxt-skills/core",
+  "@nuxt-skills/mcp",
+  "@nuxt-skills/adapters",
+  "@nuxt-skills/content",
+]);
 
 function importPolicyViolations(files) {
   const violations = [];
@@ -309,9 +314,10 @@ test("init imports only configuration and session symbols from the core", () => 
   }
 });
 
-test("the CLI depends only on the workspace core, MCP and adapters packages and has exact dev pins", () => {
+test("the CLI depends only on the workspace core, content, MCP and adapters packages and has exact dev pins", () => {
   assert.deepEqual(cliPackage.dependencies, {
     "@nuxt-skills/adapters": cliPackage.version,
+    "@nuxt-skills/content": cliPackage.version,
     "@nuxt-skills/core": cliPackage.version,
     "@nuxt-skills/mcp": cliPackage.version,
   });
@@ -347,7 +353,7 @@ const CONTRACT_ERRORS = JSON.parse(readFileSync(path.join(CONTRACTS_ROOT, "error
 const CONTRACT_INVENTORY = JSON.parse(readFileSync(path.join(CONTRACTS_ROOT, "inventory.json"), "utf8"));
 const CONTRACT_COMMANDS = CONTRACT_SCHEMA["x-contract"].commands;
 const CONTRACT_CORPUS = path.join(repoRoot, "packages/core/test/fixtures/corpus");
-const CONTRACT_ENV = { NUXT_SKILLS_SNAPSHOT: "", NUXT_SKILLS_DEBUG: "" };
+const CONTRACT_ENV = { NUXT_SKILLS_SNAPSHOT: "", NUXT_SKILLS_DEBUG: "", NUXT_SKILLS_CONTENT_DIR: "" };
 const ZERO_SNAPSHOT = `sha256:${"0".repeat(64)}`;
 
 function contractSandbox(t, prefix = "nuxt-skills-contract-") {
@@ -828,6 +834,29 @@ const CONTRACT_ERROR_CASES = [
     code: "CONFIG_NOT_FOUND",
     command: "init",
     argv: () => ["init", "--config", "missing.toml", "--snapshot", ZERO_SNAPSHOT],
+  },
+  {
+    section: "init",
+    exit: 2,
+    code: "USAGE_BUNDLE_INVALID",
+    command: "init",
+    prepare: (box) => writeFileSync(path.join(box.project, "bundle-file"), "x"),
+    argv: () => ["init", "--bundle", "bundle-file"],
+  },
+  {
+    section: "init",
+    exit: 2,
+    code: "USAGE_SNAPSHOT_CONFLICT",
+    command: "init",
+    prepare: (box) => contractBundle(box.root, "init-conflict"),
+    argv: ({ bundle }) => ["init", "--bundle", bundle, "--snapshot", ZERO_SNAPSHOT],
+  },
+  {
+    section: "init",
+    exit: 3,
+    code: "NOT_FOUND_BUNDLE",
+    command: "init",
+    argv: () => ["init", "--bundle", "absent-bundle"],
   },
   {
     section: "init",

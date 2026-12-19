@@ -24,6 +24,10 @@ export const EXPECTED_SUBMODULES = Object.freeze({
 });
 
 const MANIFEST = "FILE-MANIFEST.md";
+// Canonical issue IDs: milestones M0-M5 plus post-readiness hardening H1, H2, ...
+const ISSUE_ID = "ISS-(?:M[0-5]|H[0-9]+)-\\d{3}";
+// Generated content bundle: built from the canonical corpus, ignored by git.
+const GENERATED_SKIP_PATHS = ["packages/content/snapshot"];
 const IGNORED_DIRS = new Set([
   ".git",
   "node_modules",
@@ -651,11 +655,11 @@ async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes
   const maskedCatalog = maskFencedCode(catalog);
   for (const [index, line] of maskedCatalog.split("\n").entries()) {
     if (!/^#{1,6}\s+ISS-/.test(line)) continue;
-    if (!/^### ISS-M[0-5]-\d{3} · .+$/.test(line)) {
-      pushError(result, "ISSUE_HEADING_INVALID", "ISSUE-CATALOG.md", `line ${index + 1}: expected '### ISS-M<0-5>-<NNN> · Title'`);
+    if (!new RegExp(`^### ${ISSUE_ID} · .+$`).test(line)) {
+      pushError(result, "ISSUE_HEADING_INVALID", "ISSUE-CATALOG.md", `line ${index + 1}: expected '### <ISS-M0-5|ISS-Hn>-<NNN> · Title'`);
     }
   }
-  const headings = [...maskedCatalog.matchAll(/^### (ISS-M[0-5]-\d{3}) · .+$/gm)];
+  const headings = [...maskedCatalog.matchAll(new RegExp(`^### (${ISSUE_ID}) · .+$`, "gm"))];
   const ids = new Map();
   const dependencies = new Map();
   for (let index = 0; index < headings.length; index += 1) {
@@ -668,10 +672,11 @@ async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes
     }
     ids.set(id, block);
     const missing = [];
-    const phase = block.match(/^- Fase: (M[0-5])$/m);
+    const phase = block.match(/^- Fase: ((?:M[0-5]|H[0-9]+))$/m);
+    const milestone = id.slice(4).split("-")[0];
     if (!phase) missing.push("Fase");
-    else if (`M${id.slice(5, 6)}` !== phase[1]) {
-      pushError(result, "ISSUE_PHASE_MISMATCH", "ISSUE-CATALOG.md", `${id} declares ${phase[1]} but its ID says M${id.slice(5, 6)}`);
+    else if (milestone !== phase[1]) {
+      pushError(result, "ISSUE_PHASE_MISMATCH", "ISSUE-CATALOG.md", `${id} declares ${phase[1]} but its ID says ${milestone}`);
     }
     const depends = block.match(/^- Depende: (.+)$/m);
     if (!depends) missing.push("Depende");
@@ -684,7 +689,7 @@ async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes
     if (missing.length > 0) {
       pushError(result, "ISSUE_SECTION_INCOMPLETE", "ISSUE-CATALOG.md", `${id} missing: ${missing.join(", ")}`);
     }
-    const deps = depends && depends[1].trim() !== "ninguna" ? [...depends[1].matchAll(/ISS-M[0-9]+-\d{3}/g)].map((entry) => entry[0]) : [];
+    const deps = depends && depends[1].trim() !== "ninguna" ? [...depends[1].matchAll(/ISS-(?:M[0-9]+|H[0-9]+)-\d{3}/g)].map((entry) => entry[0]) : [];
     dependencies.set(id, deps);
     const requirements = block.match(/^- Requisitos: (.+)$/m);
     if (requirements) {
@@ -769,7 +774,7 @@ async function validateInternal({ repoRoot, result, requirementIds, maxFileBytes
         }
         if (!inReleaseSection) continue;
         if (/^## /.test(line)) break;
-        const row = line.match(/^\| `([^`]+)` \| (ISS-M[0-5]-\d{3}) \| (ISS-M[0-5]-\d{3}) \|$/);
+        const row = line.match(new RegExp(`^\\| \`([^\`]+)\` \\| (${ISSUE_ID}) \\| (${ISSUE_ID}) \\|$`));
         if (!row) continue;
         const [, plannedPath, creator, consumer] = row;
         if (!planned.has(plannedPath)) {
@@ -879,7 +884,7 @@ export async function audit(options = {}) {
   const submodules = await validateSubmodules({ root, result, rootIsGit });
   const submodulePaths = new Set(submodules.keys());
 
-  const mainFiles = await walkFiles(root, submodulePaths);
+  const mainFiles = await walkFiles(root, new Set([...submodulePaths, ...GENERATED_SKIP_PATHS]));
   await validateManifest({ repoRoot: root, label: "main", files: mainFiles, submodulePaths, result, isMain: true, maxFileBytes });
   await validateMarkdown({ repoRoot: root, label: "main", files: mainFiles, result, maxFileBytes });
   await validateSecrets({ repoRoot: root, files: mainFiles, result, maxFileBytes });

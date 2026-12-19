@@ -20,13 +20,17 @@ on `@nuxt-skills/core`.
 
 Status: **release candidate**. The `v0.1.0` annotated tag and the npm
 publication are created on `main` after the promotion decision; no package is
-in the npm registry yet (ISS-M4-008). The four publishable packages and every
+in the npm registry yet (ISS-M4-008). The five publishable packages and every
 internal dependency range are `0.1.0`.
 
-Release snapshot: `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
-(the verified fixture-corpus snapshot). The snapshot is named by the release
-notes and pinned by the installed session; it is independent of the package
-version.
+Release snapshot: `sha256:00803f06510ca7bc439da3c3031ca73d3235ca3e2728e40064d2ab175e7f0322`
+(the canonical pack snapshot built from this repository's `skills/`,
+`references/` and `sources/` and shipped by `@nuxt-skills/content`). The
+snapshot is named by the release notes and pinned by the installed session;
+it is independent of the package version. The fixture snapshot
+`sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578` is
+**test-only**: it belongs to the synthetic fixture corpus used by the core
+suites and the ISS-M4-008 rollback drill, and it is never the release content.
 
 Rollback: `nuxt-skills snapshot activate <previous-id>` (or reinstall the
 previous package version with `npm install -g @nuxt-skills/cli@<previous>`).
@@ -43,11 +47,12 @@ Known limitations:
   remote steps that happen after promotion; the workflow has not run on GitHub
   Actions and the publish path is unexecuted.
 - npm only lets a trusted publisher be configured for a package that already
-  exists: the first publish of each of the four packages needs a maintainer
+  exists: the first publish of each of the five packages needs a maintainer
   credential once, outside the workflow, and then OIDC trusted publishing
   replaces it.
-- The packaged content is the initial six-domain skill pack plus the fixture
-  snapshot, not a complete upstream Nuxt corpus.
+- The packaged content is the eight-domain skill pack of this repository,
+  shipped as the verified canonical snapshot by `@nuxt-skills/content`, not a
+  complete upstream Nuxt corpus. The fixture snapshot is test-only.
 - Host support is L2 only for Claude Code; OpenCode is L1, Codex and Gemini
   are L0 and no host reaches L3.
 - Only Linux is a support claim: the advisory macOS and Windows CI legs are
@@ -58,6 +63,18 @@ Known limitations:
 
 ### Added
 
+- `@nuxt-skills/content`: the verified canonical snapshot bundle (manifest,
+  meta, units, sources registry/lock/content) plus the generated entry point
+  exporting its ID and directory. `nuxt-skills init` installs it when no
+  snapshot is configured and `nuxt-skills update` installs it when
+  `--bundle` is omitted, so a clean `npm install` of the published tarballs is
+  enough to query offline.
+- `scripts/build-content-package.mjs` and its reproducibility check: the same
+  version produces the same content tarball (checksum compared across two
+  builds), and `test/content-distribution.test.mjs` proves it.
+- `scripts/e2e-content-install.mjs`: packs every workspace, installs only the
+  tarballs into a temporary prefix with a clean HOME and runs `init` +
+  `search` offline (inside `unshare -rn` when available).
 - The MVP surface across M1–M4: the content model and registry, immutable
   snapshots with session pinning, deterministic lexical retrieval, packing and
   provenance; the `nuxt-skills` CLI (init, list, get, search, source,
@@ -100,6 +117,10 @@ Known limitations:
 - The release check asserts that every tarball contains each declared export,
   main, types and bin entry, so a package.json-only tarball fails.
 - Release tests resolve the npm shim on Windows instead of assuming `npm`.
+- `init` no longer stops at `USAGE_SNAPSHOT_REQUIRED` on a clean install: it
+  verifies, installs and pins the bundled canonical snapshot (or an explicit
+  `--bundle`), and `update` resolves the same bundle offline instead of
+  reporting that installing from the package is unavailable.
 - The publish job verifies attestations with an explicit `GH_TOKEN` and
   `attestations: read`, requires an annotated tag, is gated at job level on
   `main`, and uses a per-run artifact name.

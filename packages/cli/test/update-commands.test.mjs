@@ -50,11 +50,15 @@ function sandbox(t, prefix = "nuxt-skills-update-") {
 }
 
 function envFor(home) {
-  return { HOME: home, NUXT_SKILLS_HOME: home, NUXT_SKILLS_SNAPSHOT: "" };
+  return { HOME: home, NUXT_SKILLS_HOME: home, NUXT_SKILLS_SNAPSHOT: "", NUXT_SKILLS_CONTENT_DIR: "" };
 }
 
 function run(project, home, argv) {
   return runBinary(argv, { cwd: project, env: envFor(home) });
+}
+
+function runWith(project, home, argv, extraEnv) {
+  return runBinary(argv, { cwd: project, env: { ...envFor(home), ...extraEnv } });
 }
 
 function runJson(project, home, argv, status = 0) {
@@ -340,6 +344,23 @@ test("update refuses every corrupt bundle shape with exit 4 and touches nothing"
 
   // The untouched bundle still installs afterwards.
   assert.equal(run(box.project, box.home, ["update", "--bundle", good.bundle]).status, 0);
+});
+
+test("update installs the bundled content when --bundle is omitted", (t) => {
+  const box = sandbox(t);
+  const bundled = bundleFrom(box.root, "bundled");
+  const first = runWith(box.project, box.home, ["--json", "update", "--activate"], {
+    NUXT_SKILLS_CONTENT_DIR: bundled.bundle,
+  });
+  assert.equal(first.status, 0, first.stderr);
+  const envelope = parseJson(first);
+  assert.equal(envelope.snapshotId, bundled.id);
+  assert.equal(envelope.data.created, true);
+  assert.equal(envelope.data.activated, true);
+  const second = runWith(box.project, box.home, ["--json", "update"], { NUXT_SKILLS_CONTENT_DIR: bundled.bundle });
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(parseJson(second).data.created, false, "an installed snapshot is reused");
+  assert.ok(existsSync(snapshotDirectory(box.home, bundled.id)));
 });
 
 test("update classifies missing, invalid and conflicting arguments as 2 or 3", (t) => {
