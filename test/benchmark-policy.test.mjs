@@ -10,6 +10,7 @@ import {
   DEFAULT_GATE_RATIO,
   DEFAULT_NOISE_CEILING,
   SCHEMA_VERSION,
+  composeBaseline,
   evaluateGate,
   quantile,
   summarizeSamples,
@@ -83,11 +84,24 @@ test("the registered baseline follows the baseline schema", () => {
   assert.deepEqual(validateBaseline(baseline), []);
   assert.equal(baseline.schema, BASELINE_SCHEMA);
   assert.equal(baseline.schemaVersion, SCHEMA_VERSION);
-  assert.equal(baseline.provisional, false, "the baseline needs at least three valid runs");
   assert.ok(baseline.validRuns >= 3);
   assert.ok(baseline.runsUsed >= 3);
   assert.match(baseline.environment.fingerprint, /^sha256:[0-9a-f]{64}$/);
   assert.ok(Object.keys(baseline.benchmarks).length >= 6);
+  const ceiling = baseline.settings.noiseCeiling;
+  const unreliable = Object.entries(baseline.benchmarks)
+    .filter(([, entry]) => typeof entry.betweenRunSpread !== "number" || entry.betweenRunSpread > ceiling)
+    .map(([id]) => id);
+  // Policy invariant: a baseline with noisy rows can only be provisional.
+  assert.equal(
+    baseline.provisional,
+    unreliable.length > 0 || baseline.validRuns < 3,
+    "noisy rows must make the baseline provisional",
+  );
+  if (baseline.provisional) {
+    assert.ok(Array.isArray(baseline.provisionalReasons) && baseline.provisionalReasons.length > 0);
+    assert.deepEqual(baseline.stability.unreliableBenchmarks, unreliable);
+  }
   for (const [id, entry] of Object.entries(baseline.benchmarks)) {
     assert.ok(entry.p50Ms > 0, id);
     assert.ok(entry.p95Ms >= entry.p50Ms, id);
@@ -125,8 +139,8 @@ const syntheticBaseline = {
   environment: { fingerprint: "sha256:" + "a".repeat(64) },
   workload: SYNTHETIC_WORKLOAD,
   benchmarks: {
-    "index-build": { p50Ms: 10, p95Ms: 20, betweenRunSpread: 0.02, runP50Ms: [10, 10, 10] },
-    "query-rank": { p50Ms: 1, p95Ms: 2, betweenRunSpread: 0.02, runP50Ms: [1, 1, 1] },
+    "index-build": { p50Ms: 10, p95Ms: 20, betweenRunSpread: 0.02, betweenRunSpreadP95: 0.02, runP50Ms: [10, 10, 10] },
+    "query-rank": { p50Ms: 1, p95Ms: 2, betweenRunSpread: 0.02, betweenRunSpreadP95: 0.02, runP50Ms: [1, 1, 1] },
   },
 };
 
@@ -136,8 +150,8 @@ function syntheticReport(p50Ms, options = {}) {
     workload: options.workload ?? SYNTHETIC_WORKLOAD,
     validity: { valid: options.valid ?? true, noiseFloor: 0.04, noiseCeiling: DEFAULT_NOISE_CEILING },
     benchmarks: {
-      "index-build": { p50Ms },
-      "query-rank": { p50Ms: p50Ms / 10 },
+      "index-build": { p50Ms, p95Ms: p50Ms * 2 },
+      "query-rank": { p50Ms: p50Ms / 10, p95Ms: p50Ms / 5 },
     },
   };
 }
@@ -183,7 +197,11 @@ test("an unreliable baseline row makes the gate inconclusive", () => {
     ...syntheticBaseline,
     benchmarks: {
       ...syntheticBaseline.benchmarks,
-      "index-build": { ...syntheticBaseline.benchmarks["index-build"], betweenRunSpread: 0.5 },
+      "index-build": {
+        ...syntheticBaseline.benchmarks["index-build"],
+        betweenRunSpread: 0.5,
+        betweenRunSpreadP95: 0.5,
+      },
     },
   };
   const ok = evaluateGate(unstable, syntheticReport(10.1));
@@ -267,8 +285,66 @@ test("a baseline row missing from the run is inconclusive", () => {
 test("a non-numeric between-run spread is invalid, not reliable", () => {
   const broken = JSON.parse(JSON.stringify(syntheticBaseline));
   broken.benchmarks["index-build"].betweenRunSpread = "0.02";
+  broken.benchmarks["index-build"].betweenRunSpreadP95 = "0.02";
   const errors = validateBaseline(broken);
   assert.ok(errors.some((error) => error.includes("betweenRunSpread")));
+  assert.ok(errors.some((error) => error.includes("betweenRunSpreadP95")));
+});
+
+test("a p95 regression fails even when p50 is within budget (REQ-NF-006)", () => {
+  const report = syntheticReport(10);
+  report.benchmarks["index-build"].p95Ms = 30;
+  const gate = evaluateGate(syntheticBaseline, report);
+  const row = gate.rows.find((entry) => entry.id === "index-build");
+  assert.equal(row.status, "ok");
+  assert.equal(row.p95Status, "regressed");
+  assert.equal(gate.status, "fail");
+  assert.deepEqual(gate.regressions, ["index-build"]);
+  // An unmeasured p95 is reported as not gated, never as a pass.
+  delete report.benchmarks["index-build"].p95Ms;
+  const unmeasured = evaluateGate(syntheticBaseline, report);
+  assert.equal(unmeasured.rows.find((entry) => entry.id === "index-build").p95Reliable, false);
+  assert.match(unmeasured.reasons.join(" "), /p95 not gated/);
+});
+
+test("a baseline with no gateable row says so explicitly", () => {
+  const noisy = {
+    ...syntheticBaseline,
+    benchmarks: Object.fromEntries(
+      Object.entries(syntheticBaseline.benchmarks).map(([id, entry]) => [
+        id,
+        { ...entry, betweenRunSpread: 0.5, betweenRunSpreadP95: 0.5 },
+      ]),
+    ),
+  };
+  const gate = evaluateGate(noisy, syntheticReport(10));
+  assert.equal(gate.status, "inconclusive");
+  assert.equal(gate.gateableRows, 0);
+  assert.equal(gate.p95GateableRows, 0);
+  assert.match(gate.reasons.join(" "), /no gateable rows/);
+});
+
+test("registration marks a baseline provisional when a row exceeds the noise ceiling", () => {
+  const makeRun = (p50) => ({
+    validity: { valid: true },
+    environment: { fingerprint: "sha256:" + "a".repeat(64) },
+    settings: { noiseCeiling: 0.1 },
+    workload: { units: 1, chunks: 1 },
+    benchmarks: {
+      "index-build": { p50Ms: p50, p95Ms: p50 * 2, p99Ms: p50 * 3, laneRatio: 0.01, samples: 10 },
+    },
+  });
+  const noisy = [makeRun(10), makeRun(12), makeRun(14)];
+  const marked = composeBaseline(noisy, noisy, { runs: 3, noiseCeiling: 0.1 });
+  assert.equal(marked.provisional, true);
+  assert.match(marked.provisionalReasons.join(" "), /above the noise ceiling: index-build/);
+  assert.deepEqual(marked.stability.unreliableBenchmarks, ["index-build"]);
+  assert.equal(validateBaseline(marked).length, 0);
+
+  const stable = [10, 10.2, 10.1].map(makeRun);
+  const clean = composeBaseline(stable, stable, { runs: 3, noiseCeiling: 0.1 });
+  assert.equal(clean.provisional, false);
+  assert.deepEqual(clean.provisionalReasons, []);
 });
 
 test("a missing baseline file is a policy error, not a stack trace", () => {

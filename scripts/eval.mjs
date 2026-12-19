@@ -2,19 +2,22 @@
 /**
  * Offline retrieval evaluation harness for the Nuxt Skills knowledge pack.
  *
- * It builds the real repository corpus into a deterministic snapshot, chunks
- * every indexed unit, builds the inverted index and ranks a checked-in query
- * set with the production BM25 pipeline. It then reports recall@k (k = 1, 3,
- * 5, 10) and MRR, per query and aggregated.
+ * It builds the real repository corpus into a deterministic snapshot, indexes
+ * it with the same catalogue, one-chunk-per-document chunking and metadata as
+ * the CLI and the MCP server (the shared retrieval pipeline in
+ * `@nuxt-skills/core`) and ranks a checked-in query set with the production
+ * BM25 pipeline. It then reports recall@k and precision@k (k = 1, 3, 5, 10),
+ * nDCG@10 and MRR, per query and aggregated.
  *
  * ## Query sets
  *
  * - `eval/golden.json` is the reviewed golden set. It is the only set a
  *   baseline is registered from and the only set `--check` reads.
- * - `eval/holdout.json` is a separate reviewed set. It is never used to tune
- *   ranking parameters: the harness scans the code that can influence ranking
- *   for a reference to it and reports its metrics separately, never combined
- *   with the golden metrics.
+ * - `eval/holdout.json` is a separate reviewed set with its own baseline
+ *   (`eval/baseline-holdout.json`, gated with `--holdout --check`). It is
+ *   never used to tune ranking parameters: the harness scans the code that can
+ *   influence ranking for a reference to it and reports its metrics
+ *   separately, never combined with the golden metrics.
  *
  * Every query declares the corpus paths it was derived from (its provenance),
  * its expected relevant document/chunk IDs and a category. No query comes
@@ -27,6 +30,9 @@
  * For a query with expected relevant IDs R and ranked hits H:
  *
  * - recall@k = |{r in R : some hit in H[0..k) matches r}| / |R|
+ * - precision@k = |{r in R : some hit in H[0..k) matches r}| / k
+ * - nDCG@10 = DCG@10 / IDCG@10 with binary gains (one per newly matched
+ *   expected ID) discounted by log2(rank + 1)
  * - reciprocal rank = 1 / (rank of the first relevant hit), 0 if none
  * - MRR = mean of the reciprocal ranks over the scored queries
  *
@@ -44,20 +50,26 @@
  *
  * ## Baseline and decision
  *
- * `eval/baseline.json` records RANKING_VERSION, the query-set digest, the
- * index ID, the aggregate metrics and every per-query metric. `--check`
- * (default) compares against it: any change prints a delta table and exits 1
- * until a reviewer reruns `--accept --note "<why>"`, which rewrites the
- * baseline with the note. A changed ranking version, query set or corpus is a
- * change too.
+ * `eval/baseline.json` (and `eval/baseline-holdout.json` for the holdout)
+ * records RANKING_VERSION, the query-set digest, the index ID, the aggregate
+ * metrics and every per-query metric. `--check` (default) compares against
+ * it: any change prints a delta table and exits 1 until a reviewer reruns
+ * `--accept --note "<why>"`, which rewrites the baseline with the note. A
+ * changed ranking version, query set or corpus is a change too.
+ *
+ * `--accept` refuses to record a metric below the previous baseline: a note
+ * is not enough to bless a regression. An intentional exception needs
+ * `--override`; the note then lands in the baseline as the override reason
+ * together with the regressed metric names.
  *
  * ## Modes
  *
- *   --check (default)   evaluate the golden set and compare with the baseline
+ *   --check (default)   evaluate the selected set and compare with its baseline
  *   --compare           alias of --check
- *   --baseline          print the current golden metrics without comparing
- *   --accept            rewrite the baseline (requires --note)
- *   --holdout           evaluate the holdout set separately
+ *   --baseline          print the current metrics without comparing
+ *   --accept            rewrite the baseline (requires --note; --override to
+ *                       record a deliberate decrease)
+ *   --holdout           select the holdout set (default: golden)
  *   --json              machine-readable report instead of the human table
  *
  * Exit codes: 0 success or no change, 1 metric change without a decision or a
@@ -80,12 +92,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   RANKING_LIMITS,
   RANKING_VERSION,
-  buildInvertedIndex,
   buildSnapshot,
   canonicalJson,
-  loadCorpus,
+  catalogueSnapshot,
+  indexDocuments,
   parseQuery,
-  rankIndex,
+  searchDocuments,
   verifySnapshot,
 } from "@nuxt-skills/core";
 
@@ -98,6 +110,7 @@ export const EVAL_DIR = join(REPO_ROOT, "eval");
 export const GOLDEN_PATH = join(EVAL_DIR, "golden.json");
 export const HOLDOUT_PATH = join(EVAL_DIR, "holdout.json");
 export const BASELINE_PATH = join(EVAL_DIR, "baseline.json");
+export const HOLDOUT_BASELINE_PATH = join(EVAL_DIR, "baseline-holdout.json");
 
 export const QUERY_SET_SCHEMA = "nuxt-skills-eval-queries";
 export const BASELINE_SCHEMA = "nuxt-skills-eval-baseline";
@@ -106,9 +119,31 @@ export const SCHEMA_VERSION = 1;
 /** Recall cutoffs required by the evaluation issue. */
 export const K_VALUES = Object.freeze([1, 3, 5, 10]);
 /** Aggregate metric names, in report and baseline order. */
-export const METRIC_KEYS = Object.freeze(["recallAt1", "recallAt3", "recallAt5", "recallAt10", "mrr"]);
+export const METRIC_KEYS = Object.freeze([
+  "recallAt1",
+  "recallAt3",
+  "recallAt5",
+  "recallAt10",
+  "precisionAt1",
+  "precisionAt3",
+  "precisionAt5",
+  "precisionAt10",
+  "ndcgAt10",
+  "mrr",
+]);
 /** Per-query metric names (the last one is named after its meaning). */
-export const QUERY_METRIC_KEYS = Object.freeze(["recallAt1", "recallAt3", "recallAt5", "recallAt10", "reciprocalRank"]);
+export const QUERY_METRIC_KEYS = Object.freeze([
+  "recallAt1",
+  "recallAt3",
+  "recallAt5",
+  "recallAt10",
+  "precisionAt1",
+  "precisionAt3",
+  "precisionAt5",
+  "precisionAt10",
+  "ndcgAt10",
+  "reciprocalRank",
+]);
 /** Query categories the reviewed sets may use. */
 export const QUERY_CATEGORIES = Object.freeze([
   "routing",
@@ -125,8 +160,6 @@ export const QUERY_CATEGORIES = Object.freeze([
 export const RANK_LIMIT = RANKING_LIMITS.maxLimit;
 /** Fixed snapshot metadata so the evaluated index is reproducible. */
 const FIXED_META = Object.freeze({ createdAt: "2026-01-01T00:00:00.000Z", toolVersion: "0.0.0" });
-/** Snapshot unit kinds that carry retrievable knowledge. */
-const INDEXED_UNIT_KINDS = new Set(["skill", "reference", "source"]);
 /** Directories scanned for a holdout reference in ranking-relevant code. */
 const HOLDOUT_SCAN_ROOTS = Object.freeze([
   "packages/core/src",
@@ -144,7 +177,7 @@ const HOLDOUT_FORBIDDEN_DATA = Object.freeze(["eval/golden.json", "eval/baseline
 const HOLDOUT_SCAN_EXTENSIONS = Object.freeze([".js", ".mjs", ".cjs", ".ts", ".json", ".toml"]);
 /** Documented metric convention recorded in the baseline. */
 export const METRIC_CONVENTION =
-  "Mean over queries with at least one expected relevant ID; recall@k counts distinct expected IDs matched in the first k hits; MRR is the mean reciprocal rank of the first relevant hit; expected-empty queries are reported separately; six-decimal rounding.";
+  "Mean over queries with at least one expected relevant ID; recall@k counts distinct expected IDs matched in the first k hits divided by the number of expected IDs; precision@k is the matched distinct expected IDs in the first k hits divided by k; nDCG@10 uses binary gains (one per newly matched expected ID) with log2(rank+1) discount; MRR is the mean reciprocal rank of the first relevant hit; expected-empty queries are reported separately; six-decimal rounding.";
 
 /** A usage, policy or evaluation failure with a stable code. */
 export class EvalError extends Error {
@@ -453,39 +486,10 @@ export function findSetOverlap(golden, holdout) {
 /* Corpus, index and ranking                                          */
 /* ------------------------------------------------------------------ */
 
-/** Paragraph chunks, the same split the benchmark and golden pipeline use. */
-function chunksOfUnit(unit, text) {
-  return text
-    .split(/\n\s*\n/u)
-    .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph.length > 0)
-    .map((paragraph, ordinal) => ({
-      documentId: unit.path,
-      chunkId: unit.path + "#" + ordinal,
-      ordinal,
-      text: paragraph,
-    }));
-}
-
-/** Per-document provenance for filters and tie-breakers. */
-function metadataOfUnit(unit, corpus) {
-  if (unit.kind === "skill") {
-    const path = unit.path.slice("content/".length);
-    const skill = corpus.skills.find((candidate) => candidate.path === path);
-    return { skill: skill?.name ?? null, source: null, sourcePriority: 200 };
-  }
-  if (unit.kind === "reference") {
-    const path = unit.path.slice("content/".length);
-    const reference = corpus.references.find((candidate) => candidate.path === path);
-    const domain = path.split("/")[1] ?? null;
-    return { skill: domain, source: reference?.sources[0] ?? null, sourcePriority: 100 };
-  }
-  return { skill: null, source: unit.sourceIds[0] ?? null, sourcePriority: 50 };
-}
-
 /**
- * Build one deterministic evaluation state: verified snapshot, paragraph
- * chunks, inverted index and per-document metadata. The caller must call
+ * Build one deterministic evaluation state from the same catalogue the CLI
+ * and the MCP server serve: a verified snapshot, one chunk per document and
+ * the product's inverted index and ranking metadata. The caller must call
  * dispose() to remove the temporary store.
  */
 export function buildEvalState(corpusRoot = REPO_ROOT) {
@@ -497,30 +501,24 @@ export function buildEvalState(corpusRoot = REPO_ROOT) {
       meta: FIXED_META,
     });
     const verification = verifySnapshot({ directory: built.directory, expectedId: built.id });
-    const corpus = loadCorpus(corpusRoot);
-    const chunks = [];
-    const documentsById = new Map();
-    for (const unit of verification.manifest.units) {
-      if (!INDEXED_UNIT_KINDS.has(unit.kind) || !unit.text) continue;
-      if (unit.license === null) {
-        throw new EvalError("EVAL_CORPUS_INVALID", "unit " + unit.path + " has no licence");
+    const catalogue = catalogueSnapshot(verification.directory, verification.manifest);
+    for (const document of catalogue.documents) {
+      if (document.licence === null) {
+        throw new EvalError("EVAL_CORPUS_INVALID", "document " + document.id + " has no licence");
       }
-      const text = readFileSync(join(verification.directory, ...unit.path.split("/")), "utf8");
-      documentsById.set(unit.path, { documentId: unit.path, ...metadataOfUnit(unit, corpus) });
-      for (const chunk of chunksOfUnit(unit, text)) chunks.push(chunk);
     }
-    const index = buildInvertedIndex({ chunks });
-    const documents = [...documentsById.values()].sort((left, right) =>
-      compareStrings(left.documentId, right.documentId),
-    );
+    const search = indexDocuments({
+      documents: catalogue.documents,
+      readText: (document) => catalogue.readText(document),
+    });
     return {
       scratchRoot,
       snapshotId: built.id,
-      index,
-      documents,
-      documentIds: new Set(documentsById.keys()),
-      chunkIds: new Set(chunks.map((chunk) => chunk.chunkId)),
-      chunkCount: chunks.length,
+      catalogue,
+      search,
+      documentIds: new Set(catalogue.documents.map((document) => document.id)),
+      chunkIds: new Set(search.chunks.map((chunk) => chunk.chunkId)),
+      chunkCount: search.chunks.length,
       dispose() {
         rmSync(scratchRoot, { recursive: true, force: true });
       },
@@ -533,6 +531,59 @@ export function buildEvalState(corpusRoot = REPO_ROOT) {
 
 function matchesExpected(hit, wanted) {
   return hit.chunkId === wanted || hit.documentId === wanted;
+}
+
+/**
+ * Metrics of one ranked hit list against one query's expected IDs.
+ *
+ * - recall@k: distinct expected IDs matched in the first k hits / |expected|.
+ * - precision@k: distinct expected IDs matched in the first k hits / k.
+ * - nDCG@10: binary gains (one per newly matched expected ID) discounted by
+ *   log2(rank + 1), divided by the ideal ordering of the expected IDs.
+ * - reciprocal rank: 1 / rank of the first relevant hit, 0 when none.
+ *
+ * Exported so the sensitivity test can prove that swapping two ranks changes
+ * nDCG while recall@1 stays identical.
+ */
+export function scoreHits(hits, relevant) {
+  const expected = [...relevant];
+  const matchedAt = (limit) => {
+    const found = new Set();
+    for (let position = 0; position < Math.min(limit, hits.length); position += 1) {
+      const hit = hits[position];
+      for (const wanted of expected) if (matchesExpected(hit, wanted)) found.add(wanted);
+    }
+    return found.size;
+  };
+  const seen = new Set();
+  const gains = [];
+  for (const hit of hits.slice(0, 10)) {
+    let gain = 0;
+    for (const wanted of expected) {
+      if (!seen.has(wanted) && matchesExpected(hit, wanted)) {
+        seen.add(wanted);
+        gain += 1;
+      }
+    }
+    gains.push(gain);
+  }
+  const dcg = gains.reduce((total, gain, position) => total + gain / Math.log2(position + 2), 0);
+  const ideal = Array.from({ length: Math.min(expected.length, 10) }, (_, position) =>
+    1 / Math.log2(position + 2),
+  ).reduce((total, value) => total + value, 0);
+  let firstRank = 0;
+  for (let position = 0; position < hits.length; position += 1) {
+    if (expected.some((wanted) => matchesExpected(hits[position], wanted))) {
+      firstRank = position + 1;
+      break;
+    }
+  }
+  const metrics = {};
+  for (const k of K_VALUES) metrics["recallAt" + k] = round(matchedAt(k) / expected.length);
+  for (const k of K_VALUES) metrics["precisionAt" + k] = round(matchedAt(k) / k);
+  metrics.ndcgAt10 = ideal === 0 ? 0 : round(Math.min(1, dcg / ideal));
+  metrics.reciprocalRank = firstRank === 0 ? 0 : round(1 / firstRank);
+  return metrics;
 }
 
 /**
@@ -550,10 +601,10 @@ export function evaluateQuerySet(state, querySet) {
         );
       }
     }
-    const hits = rankIndex(state.index, parseQuery(entry.query), {
-      documents: state.documents,
+    const hits = searchDocuments(state.search, {
+      query: parseQuery(entry.query),
       limit: RANK_LIMIT,
-    }).hits;
+    }).ranked.hits;
     const base = {
       id: entry.id,
       category: entry.category,
@@ -566,33 +617,11 @@ export function evaluateQuerySet(state, querySet) {
       rows.push({ ...base, expectedEmpty: true, emptyPassed: hits.length === 0, metrics: null });
       continue;
     }
-    const expected = [...entry.relevant];
-    const matchedInTop = (limit) => {
-      const found = new Set();
-      for (let position = 0; position < Math.min(limit, hits.length); position += 1) {
-        const hit = hits[position];
-        for (const wanted of expected) if (matchesExpected(hit, wanted)) found.add(wanted);
-      }
-      return found.size;
-    };
-    let firstRank = 0;
-    for (let position = 0; position < hits.length; position += 1) {
-      if (expected.some((wanted) => matchesExpected(hits[position], wanted))) {
-        firstRank = position + 1;
-        break;
-      }
-    }
     rows.push({
       ...base,
       expectedEmpty: false,
       emptyPassed: null,
-      metrics: {
-        recallAt1: round(matchedInTop(1) / expected.length),
-        recallAt3: round(matchedInTop(3) / expected.length),
-        recallAt5: round(matchedInTop(5) / expected.length),
-        recallAt10: round(matchedInTop(10) / expected.length),
-        reciprocalRank: firstRank === 0 ? 0 : round(1 / firstRank),
-      },
+      metrics: scoreHits(hits, entry.relevant),
     });
   }
   const positive = rows.filter((row) => row.expectedEmpty !== true);
@@ -600,13 +629,10 @@ export function evaluateQuerySet(state, querySet) {
     positive.length === 0
       ? null
       : round(positive.reduce((total, row) => total + select(row), 0) / positive.length);
-  const metrics = {
-    recallAt1: mean((row) => row.metrics.recallAt1),
-    recallAt3: mean((row) => row.metrics.recallAt3),
-    recallAt5: mean((row) => row.metrics.recallAt5),
-    recallAt10: mean((row) => row.metrics.recallAt10),
-    mrr: mean((row) => row.metrics.reciprocalRank),
-  };
+  const metrics = {};
+  for (const key of METRIC_KEYS) {
+    metrics[key] = mean((row) => (key === "mrr" ? row.metrics.reciprocalRank : row.metrics[key]));
+  }
   const negativeRows = rows.filter((row) => row.expectedEmpty === true);
   return {
     rows,
@@ -646,7 +672,7 @@ export function runEvaluation(querySet, options = {}) {
     try {
       const evaluation = evaluateQuerySet(state, querySet);
       projections.push({
-        indexId: state.index.id,
+        indexId: state.search.index.id,
         metrics: evaluation.metrics,
         queries: evaluation.rows.map((row) => ({
           id: row.id,
@@ -657,7 +683,7 @@ export function runEvaluation(querySet, options = {}) {
       });
       if (run === 0) {
         first = evaluation;
-        corpus = { documents: state.documents.length, chunks: state.chunkCount, indexId: state.index.id };
+        corpus = { documents: state.catalogue.documents.length, chunks: state.chunkCount, indexId: state.search.index.id };
       }
     } finally {
       state.dispose();
@@ -714,6 +740,23 @@ export function validateBaseline(value) {
       const number = metrics[metric];
       if (typeof number !== "number" || !Number.isFinite(number) || number < 0 || number > 1) {
         errors.push("metrics." + metric + " must be a number between 0 and 1");
+      }
+    }
+  }
+  if (value.override !== undefined) {
+    const override = value.override;
+    if (!isPlainObject(override)) {
+      errors.push("override must be an object");
+    } else {
+      if (typeof override.reason !== "string" || override.reason.trim().length === 0) {
+        errors.push("override.reason must be a non-empty string");
+      }
+      if (
+        !Array.isArray(override.regressedMetrics) ||
+        override.regressedMetrics.length === 0 ||
+        override.regressedMetrics.some((metric) => typeof metric !== "string" || metric.length === 0)
+      ) {
+        errors.push("override.regressedMetrics must be a non-empty array of metric names");
       }
     }
   }
@@ -826,8 +869,14 @@ export function compareWithBaseline(baseline, report) {
   return { changed: changes.length > 0, changes };
 }
 
-/** Build the baseline document from one deterministic report. */
-export function createBaseline({ querySet, report, note, now = new Date() }) {
+/**
+ * Build the baseline document from one deterministic report.
+ *
+ * `override` is only set when a reviewer accepted metrics worse than the
+ * previous baseline: its reason (the review note) and the regressed metric
+ * names are recorded in the baseline itself, so the exception is auditable.
+ */
+export function createBaseline({ querySet, report, note, override = null, now = new Date() }) {
   if (typeof note !== "string" || note.trim().length === 0) {
     throw new EvalError("EVAL_USAGE", "accepting a baseline requires a non-empty review note");
   }
@@ -838,6 +887,14 @@ export function createBaseline({ querySet, report, note, now = new Date() }) {
     registeredAt: now.toISOString(),
     generatedBy: "scripts/eval.mjs --accept",
     reviewNote: note,
+    ...(override === null
+      ? {}
+      : {
+          override: {
+            reason: note,
+            regressedMetrics: [...override.regressedMetrics],
+          },
+        }),
     querySet: {
       id: querySet.id,
       sha256: report.set.sha256,
@@ -912,34 +969,30 @@ function printTable(querySet, evaluation, options = {}) {
     );
   }
   lines.push("");
-  lines.push(["query".padEnd(34), "R@1".padStart(9), "R@3".padStart(9), "R@5".padStart(9), "R@10".padStart(9), "RR".padStart(9)].join(" "));
+  const columns = [
+    ["R@1", (row) => row.recallAt1],
+    ["R@3", (row) => row.recallAt3],
+    ["R@5", (row) => row.recallAt5],
+    ["R@10", (row) => row.recallAt10],
+    ["P@10", (row) => row.precisionAt10],
+    ["nDCG@10", (row) => row.ndcgAt10],
+    ["RR", (row) => row.reciprocalRank],
+  ];
+  lines.push(["query".padEnd(34), ...columns.map(([label]) => label.padStart(9))].join(" "));
   for (const row of evaluation.rows) {
     if (row.expectedEmpty === true) {
       lines.push(
-        [row.id.padEnd(34), "-".padStart(9), "-".padStart(9), "-".padStart(9), "-".padStart(9), (row.emptyPassed ? "empty:ok" : "empty:FAIL").padStart(9)].join(" "),
+        [row.id.padEnd(34), ...columns.map((_, position) => (position === columns.length - 1 ? (row.emptyPassed ? "empty:ok" : "empty:FAIL") : "-").padStart(9))].join(" "),
       );
       continue;
     }
     lines.push(
-      [
-        row.id.padEnd(34),
-        formatMetric(row.metrics.recallAt1).padStart(9),
-        formatMetric(row.metrics.recallAt3).padStart(9),
-        formatMetric(row.metrics.recallAt5).padStart(9),
-        formatMetric(row.metrics.recallAt10).padStart(9),
-        formatMetric(row.metrics.reciprocalRank).padStart(9),
-      ].join(" "),
+      [row.id.padEnd(34), ...columns.map(([, select]) => formatMetric(select(row.metrics)).padStart(9))].join(" "),
     );
   }
+  const aggregate = { ...evaluation.metrics, reciprocalRank: evaluation.metrics.mrr };
   lines.push(
-    [
-      "mean".padEnd(34),
-      formatMetric(evaluation.metrics.recallAt1).padStart(9),
-      formatMetric(evaluation.metrics.recallAt3).padStart(9),
-      formatMetric(evaluation.metrics.recallAt5).padStart(9),
-      formatMetric(evaluation.metrics.recallAt10).padStart(9),
-      formatMetric(evaluation.metrics.mrr).padStart(9),
-    ].join(" "),
+    ["mean".padEnd(34), ...columns.map(([, select]) => formatMetric(select(aggregate)).padStart(9))].join(" "),
   );
   return lines.join("\n") + "\n";
 }
@@ -967,7 +1020,9 @@ function printDeltas(comparison) {
   lines.push("");
   lines.push(
     "DECISION REQUIRED: the ranking, query set or corpus changed. Review the deltas, then run " +
-      '`npm run eval:accept -- --note "<why this is the new baseline>"`.',
+      '`npm run eval:accept -- --note "<why this is the new baseline>"`. If a metric genuinely ' +
+      "decreases, `--accept` refuses unless the review explicitly adds `--override`; the reason " +
+      "is then recorded in the baseline.",
   );
   return lines.join("\n") + "\n";
 }
@@ -978,22 +1033,34 @@ function printDeltas(comparison) {
 
 const HELP = `Usage: node scripts/eval.mjs [options]
 
-  --check            Evaluate the golden set and compare with the baseline (default)
+  --check            Evaluate the selected set and compare with its baseline (default)
   --compare          Alias of --check
-  --baseline         Print the current golden metrics without comparing
+  --baseline         Print the current metrics without comparing
   --accept           Rewrite the baseline (requires --note)
   --note <text>      Review note recorded with an accepted baseline
-  --baseline-file <path>  Baseline to compare with or rewrite (default eval/baseline.json)
-  --holdout          Evaluate the holdout set separately (never used for tuning)
+  --override         With --accept: record the note as an override of the metric floor
+  --baseline-file <path>  Baseline to compare with or rewrite (default: the selected set's)
+  --holdout          Select the holdout set (default: golden); it has its own baseline
   --json             Print the machine-readable report instead of the table
   --help             Show this help
 
 The harness is offline: it only reads the checked-in corpus and query sets.
-Exit codes: 0 pass, 1 change without a decision, 2 usage or invalid input.
+--holdout --check gates the holdout against eval/baseline-holdout.json; the
+holdout is never used to tune ranking parameters.
+Exit codes: 0 pass, 1 change without a decision, 2 usage, invalid input or a
+refused --accept.
 `;
 
 export function parseArgs(argv) {
-  const options = { mode: "check", json: false, note: null, baselineFile: BASELINE_PATH, help: false };
+  const options = {
+    mode: "check",
+    json: false,
+    note: null,
+    baselineFile: null,
+    holdout: false,
+    override: false,
+    help: false,
+  };
   let explicitMode = null;
   const setMode = (mode) => {
     if (explicitMode !== null && explicitMode !== mode) {
@@ -1007,7 +1074,8 @@ export function parseArgs(argv) {
     if (arg === "--check" || arg === "--compare") setMode("check");
     else if (arg === "--baseline") setMode("baseline");
     else if (arg === "--accept") setMode("accept");
-    else if (arg === "--holdout") setMode("holdout");
+    else if (arg === "--holdout") options.holdout = true;
+    else if (arg === "--override") options.override = true;
     else if (arg === "--json") options.json = true;
     else if (arg === "--baseline-file") {
       const value = argv[index + 1];
@@ -1030,14 +1098,50 @@ export function parseArgs(argv) {
   if (options.note !== null && options.mode !== "accept") {
     throw new EvalError("EVAL_USAGE", "--note is only valid with --accept");
   }
+  if (options.override && options.mode !== "accept") {
+    throw new EvalError("EVAL_USAGE", "--override is only valid with --accept");
+  }
   if (options.mode === "accept" && options.note === null) {
     throw new EvalError("EVAL_USAGE", "--accept requires --note <review note>");
+  }
+  if (options.baselineFile === null) {
+    options.baselineFile = options.holdout ? HOLDOUT_BASELINE_PATH : BASELINE_PATH;
   }
   return options;
 }
 
 function baselineLabel(file) {
-  return resolve(file) === BASELINE_PATH ? "eval/baseline.json" : "the requested baseline file";
+  const absolute = resolve(file);
+  if (absolute === BASELINE_PATH) return "eval/baseline.json";
+  if (absolute === HOLDOUT_BASELINE_PATH) return "eval/baseline-holdout.json";
+  return "the requested baseline file";
+}
+
+/**
+ * The selected query set. The holdout is only evaluated against its own
+ * baseline and is still checked against the golden set: a shared ID or query
+ * text would contaminate the separation.
+ */
+function selectedSet(options) {
+  if (!options.holdout) return loadQuerySet(GOLDEN_PATH);
+  const golden = loadQuerySet(GOLDEN_PATH);
+  const holdout = loadQuerySet(HOLDOUT_PATH);
+  const overlap = findSetOverlap(golden, holdout);
+  if (overlap.length > 0) {
+    throw new EvalError("EVAL_HOLDOUT_OVERLAP", "holdout duplicates the golden set: " + overlap.join(", "));
+  }
+  return holdout;
+}
+
+/** Separation block attached to every holdout report (never combined). */
+function separationOf(options, leaks) {
+  if (!options.holdout) return null;
+  return {
+    rule: "The holdout set is evaluated only; it is never used to tune ranking parameters.",
+    scannedFiles: leaks.scanned,
+    overlap: [],
+    combinedWithGolden: false,
+  };
 }
 
 function readBaseline(file) {
@@ -1066,6 +1170,22 @@ function readBaseline(file) {
   return parsed;
 }
 
+/**
+ * Read the previous baseline only for the acceptance floor. Unlike
+ * readBaseline it tolerates an older schema: metrics that no longer exist are
+ * simply not compared, and a malformed file contributes no floor.
+ */
+function readFloorBaseline(file) {
+  if (!existsSync(file)) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+  return isPlainObject(parsed) && isPlainObject(parsed.metrics) ? parsed : null;
+}
+
 function writeJsonAtomic(file, value) {
   const absolute = resolve(file);
   mkdirSync(dirname(absolute), { recursive: true });
@@ -1083,12 +1203,17 @@ function requireDeterministic(evaluation) {
   }
 }
 
-function runCheck(options) {
-  const querySet = loadQuerySet(GOLDEN_PATH);
+function runCheck(options, leaks) {
+  const querySet = selectedSet(options);
   const baseline = readBaseline(options.baselineFile);
   const evaluation = runEvaluation(querySet);
   requireDeterministic(evaluation);
-  const report = buildReport({ mode: "check", querySet, evaluation, corpus: evaluation.corpus });
+  const report = buildReport({
+    mode: options.holdout ? "holdout-check" : "check",
+    querySet,
+    evaluation,
+    corpus: evaluation.corpus,
+  });
   const comparison = compareWithBaseline(baseline, report);
   report.baseline = {
     file: baselineLabel(options.baselineFile),
@@ -1097,6 +1222,8 @@ function runCheck(options) {
     decision: comparison.changed ? "required" : "none",
     changes: comparison.changes,
   };
+  const separation = separationOf(options, leaks);
+  if (separation !== null) report.separation = separation;
   if (options.json) {
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   } else {
@@ -1109,15 +1236,28 @@ function runCheck(options) {
       }),
     );
     process.stdout.write(printDeltas(comparison));
+    if (separation !== null) {
+      process.stdout.write(
+        "\nholdout is gated against its own baseline and never combined with the golden set; " +
+          separation.scannedFiles + " ranking-relevant files scanned for leaks, none found.\n",
+      );
+    }
   }
   return comparison.changed ? 1 : 0;
 }
 
-function runBaseline(options) {
-  const querySet = loadQuerySet(GOLDEN_PATH);
+function runBaseline(options, leaks) {
+  const querySet = selectedSet(options);
   const evaluation = runEvaluation(querySet);
   requireDeterministic(evaluation);
-  const report = buildReport({ mode: "baseline", querySet, evaluation, corpus: evaluation.corpus });
+  const report = buildReport({
+    mode: options.holdout ? "holdout-baseline" : "baseline",
+    querySet,
+    evaluation,
+    corpus: evaluation.corpus,
+  });
+  const separation = separationOf(options, leaks);
+  if (separation !== null) report.separation = separation;
   if (options.json) {
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   } else {
@@ -1134,18 +1274,58 @@ function runBaseline(options) {
 }
 
 function runAccept(options) {
-  const querySet = loadQuerySet(GOLDEN_PATH);
+  const querySet = selectedSet(options);
   const evaluation = runEvaluation(querySet);
   requireDeterministic(evaluation);
   const report = buildReport({ mode: "accept", querySet, evaluation, corpus: evaluation.corpus });
-  const baseline = createBaseline({ querySet, report, note: options.note });
+  // Acceptance floor: a reviewed note is not enough to bless a regression.
+  // Every aggregate metric present in the previous baseline must stay at or
+  // above its value, and a passing expected-empty query must not start
+  // failing. An intentional exception needs --override and its reason (the
+  // note) is written into the new baseline.
+  const previous = readFloorBaseline(options.baselineFile);
+  const regressedMetrics = [];
+  if (previous !== null) {
+    for (const metric of METRIC_KEYS) {
+      const before = previous.metrics[metric];
+      const after = report.metrics[metric];
+      if (typeof before === "number" && typeof after === "number" && after < before) {
+        regressedMetrics.push(metric);
+      }
+    }
+    for (const row of report.queries) {
+      const before = previous.queries[row.id];
+      if (
+        row.expectedEmpty === true &&
+        before?.expectedEmpty === true &&
+        before.passed === true &&
+        row.emptyPassed === false
+      ) {
+        regressedMetrics.push("query:" + row.id + ":expectedEmpty");
+      }
+    }
+  }
+  if (regressedMetrics.length > 0 && !options.override) {
+    throw new EvalError(
+      "EVAL_ACCEPT_REGRESSION",
+      "refusing to accept a baseline below the previous one: " + regressedMetrics.join(", ") +
+        " (rerun with --override only if the decrease is intentional; the note is recorded as the override reason)",
+    );
+  }
+  const baseline = createBaseline({
+    querySet,
+    report,
+    note: options.note,
+    override: regressedMetrics.length === 0 ? null : { regressedMetrics },
+  });
   writeJsonAtomic(options.baselineFile, baseline);
   report.baseline = {
     file: baselineLabel(options.baselineFile),
     compared: false,
     changed: false,
-    decision: "accepted",
+    decision: regressedMetrics.length === 0 ? "accepted" : "accepted-with-override",
     reviewNote: options.note,
+    ...(regressedMetrics.length === 0 ? {} : { override: { regressedMetrics } }),
   };
   if (options.json) {
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
@@ -1163,41 +1343,6 @@ function runAccept(options) {
   return 0;
 }
 
-function runHoldout(options, leaks) {
-  const golden = loadQuerySet(GOLDEN_PATH);
-  const holdout = loadQuerySet(HOLDOUT_PATH);
-  const overlap = findSetOverlap(golden, holdout);
-  if (overlap.length > 0) {
-    throw new EvalError("EVAL_HOLDOUT_OVERLAP", "holdout duplicates the golden set: " + overlap.join(", "));
-  }
-  const evaluation = runEvaluation(holdout);
-  requireDeterministic(evaluation);
-  const report = buildReport({ mode: "holdout", querySet: holdout, evaluation, corpus: evaluation.corpus });
-  report.separation = {
-    rule: "The holdout set is evaluated only; it is never used to tune ranking parameters.",
-    scannedFiles: leaks.scanned,
-    overlap: [],
-    combinedWithGolden: false,
-  };
-  if (options.json) {
-    process.stdout.write(JSON.stringify(report, null, 2) + "\n");
-  } else {
-    process.stdout.write(
-      printTable(holdout, evaluation, {
-        documents: report.corpus.documents,
-        chunks: report.corpus.chunks,
-        indexId: report.corpus.indexId,
-        determinism: report.determinism,
-      }),
-    );
-    process.stdout.write(
-      "\nholdout is reported separately and never combined with the golden set; " +
-        leaks.scanned + " ranking-relevant files scanned for leaks, none found.\n",
-    );
-  }
-  return 0;
-}
-
 async function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
@@ -1211,10 +1356,9 @@ async function main(argv) {
       "ranking-relevant code references the holdout: " + leaks.violations.join(", "),
     );
   }
-  if (options.mode === "holdout") return runHoldout(options, leaks);
   if (options.mode === "accept") return runAccept(options);
-  if (options.mode === "baseline") return runBaseline(options);
-  return runCheck(options);
+  if (options.mode === "baseline") return runBaseline(options, leaks);
+  return runCheck(options, leaks);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

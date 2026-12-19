@@ -142,10 +142,24 @@ export interface PinnedSnapshot {
 }
 
 /** Verified view of the pinned snapshot plus its document catalogue. */
-export interface SnapshotContext extends PinnedSnapshot {
+export interface SnapshotContext extends PinnedSnapshot, SnapshotCatalogue {}
+
+/**
+ * Retrievable documents of one verified snapshot directory, sorted by ID
+ * (UTF-16 code unit order), with a reader that re-checks each unit against
+ * the verified manifest.
+ *
+ * It is the catalogue half of `openSnapshotContext` without a session or a
+ * configuration: the evaluation harness and the benchmark build a snapshot
+ * themselves and must index exactly the documents the CLI and the MCP server
+ * would serve.
+ */
+export interface SnapshotCatalogue {
   /** Retrievable documents sorted by ID (UTF-16 code unit order). */
   readonly documents: readonly SnapshotDocument[];
   readonly byId: ReadonlyMap<string, SnapshotDocument>;
+  /** Read one catalogued document; hash and byte length are re-checked. */
+  readText(document: SnapshotDocument): string;
 }
 
 /** Options for `openPinnedSnapshot` and `openSnapshotContext`. */
@@ -237,9 +251,9 @@ export function readUnitText(directory: string, unit: SnapshotUnit): string {
   return decodeUnitText(bytes, unit.path);
 }
 
-/** Read one catalogued document as text. */
-export function readDocumentText(context: SnapshotContext, document: SnapshotDocument): string {
-  const unit: SnapshotUnit = {
+/** The manifest unit a catalogued document was derived from. */
+function unitOfDocument(document: SnapshotDocument): SnapshotUnit {
+  return {
     path: document.unitPath,
     kind: document.kind,
     sha256: document.sha256,
@@ -248,7 +262,11 @@ export function readDocumentText(context: SnapshotContext, document: SnapshotDoc
     sourceIds: document.sourceIds,
     license: document.licence,
   };
-  return readUnitText(context.directory, unit);
+}
+
+/** Read one catalogued document as text. */
+export function readDocumentText(context: SnapshotContext, document: SnapshotDocument): string {
+  return readUnitText(context.directory, unitOfDocument(document));
 }
 
 /**
@@ -302,10 +320,19 @@ export function openPinnedSnapshot(options: OpenSnapshotOptions = {}): PinnedSna
 }
 
 /**
- * Open the pinned snapshot and build its deterministic document catalogue.
+ * Build the deterministic document catalogue of one verified snapshot.
+ *
+ * The directory and manifest are trusted only because the caller verified
+ * them (`verifySnapshot`); every read still re-checks the unit hash and byte
+ * length against the manifest.
  */
-export function openSnapshotContext(options: OpenSnapshotOptions = {}): SnapshotContext {
-  const { config, session, snapshotId, directory, manifest } = openPinnedSnapshot(options);
+export function catalogueSnapshot(directory: string, manifest: SnapshotManifest): SnapshotCatalogue {
+  if (typeof directory !== "string" || directory.length === 0) {
+    throw new TypeError("catalogueSnapshot directory must be a non-empty string");
+  }
+  if (typeof manifest !== "object" || manifest === null || !Array.isArray(manifest.units)) {
+    throw new TypeError("catalogueSnapshot manifest must be a verified snapshot manifest");
+  }
 
   const skillNames = new Map<string, string>();
   for (const unit of manifest.units) {
@@ -351,14 +378,21 @@ export function openSnapshotContext(options: OpenSnapshotOptions = {}): Snapshot
   }
 
   return Object.freeze({
-    config,
-    session,
-    snapshotId,
-    directory,
-    manifest,
     documents: Object.freeze(documents),
     byId,
+    readText(document: SnapshotDocument): string {
+      return readUnitText(directory, unitOfDocument(document));
+    },
   });
+}
+
+/**
+ * Open the pinned snapshot and build its deterministic document catalogue.
+ */
+export function openSnapshotContext(options: OpenSnapshotOptions = {}): SnapshotContext {
+  const pinned = openPinnedSnapshot(options);
+  const catalogue = catalogueSnapshot(pinned.directory, pinned.manifest);
+  return Object.freeze({ ...pinned, ...catalogue });
 }
 
 /* ------------------------------------------------------------------ */

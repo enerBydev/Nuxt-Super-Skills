@@ -1,0 +1,153 @@
+{
+  "schema": "nuxt-skills-eval-baseline",
+  "schemaVersion": 1,
+  "rankingVersion": "bm25-v1",
+  "registeredAt": "2026-12-19T21:28:26.551Z",
+  "generatedBy": "scripts/eval.mjs --accept",
+  "reviewNote": "First registered holdout baseline, measured with the shipped one-chunk-per-document retrieval pipeline (same catalogue and ranking as the CLI/MCP server) and the new precision@k and nDCG@10 metrics. The holdout is gated only against this file and is never used to tune ranking parameters.",
+  "querySet": {
+    "id": "holdout",
+    "sha256": "b2054d5d3a006f3b088dac1ad0ccc936774feff7ed896666e73191c01dac725a",
+    "queryCount": 10
+  },
+  "corpus": {
+    "documents": 25,
+    "chunks": 25,
+    "indexId": "sha256:41ad56543fdcafea8b1f73867e3ec19e1e33b98942b842ca5ee84e69fd0a2367"
+  },
+  "metricConvention": "Mean over queries with at least one expected relevant ID; recall@k counts distinct expected IDs matched in the first k hits divided by the number of expected IDs; precision@k is the matched distinct expected IDs in the first k hits divided by k; nDCG@10 uses binary gains (one per newly matched expected ID) with log2(rank+1) discount; MRR is the mean reciprocal rank of the first relevant hit; expected-empty queries are reported separately; six-decimal rounding.",
+  "metrics": {
+    "recallAt1": 0.483333,
+    "recallAt3": 0.95,
+    "recallAt5": 1,
+    "recallAt10": 1,
+    "precisionAt1": 1,
+    "precisionAt3": 0.666667,
+    "precisionAt5": 0.42,
+    "precisionAt10": 0.21,
+    "ndcgAt10": 0.987721,
+    "mrr": 1
+  },
+  "queries": {
+    "holdout-routing-layout-selection": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-rendering-payload": {
+      "recallAt1": 0.333333,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 1,
+      "precisionAt5": 0.6,
+      "precisionAt10": 0.3,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-server-validation-helpers": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-testing-snapshots": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-deployment-base-url": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-deployment-runtime-config": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-data-request-fetch": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-routing-route-groups": {
+      "recallAt1": 0.5,
+      "recallAt3": 0.5,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.333333,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 0.877215,
+      "reciprocalRank": 1
+    },
+    "holdout-testing-coverage": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    },
+    "holdout-deployment-vercel": {
+      "recallAt1": 0.5,
+      "recallAt3": 1,
+      "recallAt5": 1,
+      "recallAt10": 1,
+      "precisionAt1": 1,
+      "precisionAt3": 0.666667,
+      "precisionAt5": 0.4,
+      "precisionAt10": 0.2,
+      "ndcgAt10": 1,
+      "reciprocalRank": 1
+    }
+  }
+}

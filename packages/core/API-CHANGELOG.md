@@ -14,6 +14,19 @@ Every version in this file must also exist in the `history` array of
 in that version's section. The contract test (`test/public-api.test.mjs`)
 enforces both rules.
 
+## 1.3.0
+
+- Added the `retrieval` group: the shared chunking, document metadata and
+  BM25 search used by the CLI, the MCP server, the evaluation harness and the
+  benchmark. New exports: `DocumentIndex`, `DocumentSearchOptions`,
+  `DocumentSearchResult`, `IndexDocumentsOptions`, `IndexedDocumentContent`,
+  `RETRIEVAL_SOURCE_PRIORITY`, `indexDocuments`, `searchDocuments`.
+- Added `SnapshotCatalogue` and `catalogueSnapshot` to the
+  `snapshot-context` group: the document catalogue of a verified snapshot
+  without a session, with a reader that re-checks every unit against the
+  manifest. `SnapshotContext` now extends `SnapshotCatalogue`, so it also
+  exposes `readText` (an additive change).
+
 ## 1.2.0
 
 - Added the `observability` group: local-first structured logs, metrics and

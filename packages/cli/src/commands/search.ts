@@ -8,19 +8,21 @@
  *   `skill:`/`source:` filters);
  * - `--limit` is 1-50 (default 10), `--max-tokens` is 64-32000 and packs the
  *   limited hits, `--skill` and `--source` are ANDed with the query filters;
- * - ranking and packing are the core pipeline: this command only builds the
- *   index from the snapshot documents, maps provenance metadata and renders.
+ * - ranking and packing are the core pipeline: this command opens the pinned
+ *   snapshot, indexes its documents with the shared retrieval pipeline, maps
+ *   provenance metadata and renders.
  *
- * One snapshot document is one chunk (ordinal 0) until the core exposes
- * heading-aware chunking, so `--max-tokens` operates on whole documents.
+ * The shared pipeline indexes one snapshot document as one chunk (ordinal 0),
+ * exactly like the MCP server and the evaluation harness, so `--max-tokens`
+ * operates on whole documents.
  */
 import {
   PACK_LIMITS,
   RANKING_LIMITS,
-  buildInvertedIndex,
+  indexDocuments,
   packHits,
   parseQuery,
-  rankIndex,
+  searchDocuments,
   type PackResult,
 } from "@nuxt-skills/core";
 import { quoteForDisplay, type ParsedArgs } from "../args.js";
@@ -30,7 +32,6 @@ import {
   openSnapshotContext,
   readDocumentText,
   requireFilter,
-  type SnapshotContext,
   type SnapshotDocument,
   type SnapshotDocumentKind,
 } from "./snapshot-context.js";
@@ -133,38 +134,6 @@ function primarySource(document: SnapshotDocument): string | null {
   return document.sourceIds[0] ?? null;
 }
 
-/**
- * Ranking carries at most one source label per document. When `--source` is
- * given, every document attributed to it is labelled with it so the core
- * filter is exact (before scoring and limiting, with complete-index
- * statistics); otherwise the primary source is the label shown.
- */
-function documentsMetadata(
-  context: SnapshotContext,
-  requiredSources: readonly string[],
-): readonly { documentId: string; skill: string | null; source: string | null; sourcePriority: number }[] {
-  if (requiredSources.length === 0) {
-    return context.documents.map((document) => ({
-      documentId: document.id,
-      skill: document.skill,
-      source: primarySource(document),
-      sourcePriority: SOURCE_PRIORITY[document.kind],
-    }));
-  }
-  const label = requiredSources[0] as string;
-  // A document that does not cite every required source is left out of the
-  // metadata; with the source filter below its default label (null) cannot
-  // match, so it is excluded before scoring and limiting.
-  return context.documents
-    .filter((document) => requiredSources.every((source) => document.sourceIds.includes(source)))
-    .map((document) => ({
-      documentId: document.id,
-      skill: document.skill,
-      source: label,
-      sourcePriority: SOURCE_PRIORITY[document.kind],
-    }));
-}
-
 function requireHitLicence(document: SnapshotDocument): string {
   if (document.licence === null || document.licence.trim().length === 0) {
     throw new IntegrityError(
@@ -216,45 +185,25 @@ export function runSearchCommand(parsed: ParsedArgs): SearchOutcome {
     const skill = requireFilter(parsed.options.skill, "skill");
     const source = requireFilter(parsed.options.source, "source");
     const parsedQuery = parseQuery(query);
-    const requiredSources = [
-      ...new Set(
-        [parsedQuery.filters.source, source].filter(
-          (value): value is string => value !== null,
-        ),
-      ),
-    ];
     // The ranking layer carries one source label per document. The source
-    // dimension is therefore resolved here for both the `source:` query
-    // filter and the `--source` flag: documents must cite every required
-    // source, and they are labelled with the first one for the core filter.
-    // Skill filters stay in the core, which already ANDs them.
-    const rankQuery =
-      requiredSources.length === 0
-        ? parsedQuery
-        : Object.freeze({
-            ...parsedQuery,
-            filters: Object.freeze({ ...parsedQuery.filters, source: null }),
-          });
-
+    // dimension is resolved by the shared retrieval pipeline for both the
+    // `source:` query filter and the `--source` flag: documents must cite
+    // every required source, and they are labelled with the first one for the
+    // core filter. Skill filters stay in the core, which already ANDs them.
     const context = openSnapshotContext(parsed);
-    const contentByChunkId = new Map<string, { document: SnapshotDocument; text: string }>();
-    const chunks: { documentId: string; chunkId: string; ordinal: number; text: string }[] = [];
-    for (const document of context.documents) {
-      const text = readDocumentText(context, document);
-      const chunkId = `${document.id}#0`;
-      contentByChunkId.set(chunkId, { document, text });
-      chunks.push({ documentId: document.id, chunkId, ordinal: 0, text });
-    }
-    const index = buildInvertedIndex({ chunks });
-    const ranked = rankIndex(index, rankQuery, {
-      documents: documentsMetadata(context, requiredSources),
+    const index = indexDocuments({
+      documents: context.documents,
+      readText: (document) => readDocumentText(context, document),
+    });
+    const { ranked } = searchDocuments(index, {
+      query: parsedQuery,
       skill,
-      source: requiredSources[0] ?? null,
+      source,
       limit,
     });
 
     const contentOf = (chunkId: string): { document: SnapshotDocument; text: string } => {
-      const content = contentByChunkId.get(chunkId);
+      const content = index.contentsByChunkId.get(chunkId);
       if (content === undefined) {
         throw new IntegrityError(
           "SNAPSHOT_DOCUMENT_MISSING",
@@ -299,7 +248,7 @@ export function runSearchCommand(parsed: ParsedArgs): SearchOutcome {
         ...packed,
         packed: Object.freeze(
           packed.packed.map((chunk) => {
-            const content = contentByChunkId.get(chunk.chunkId);
+            const content = index.contentsByChunkId.get(chunk.chunkId);
             return Object.freeze({
               ...chunk,
               source: content === undefined ? null : primarySource(content.document),

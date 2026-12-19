@@ -168,6 +168,54 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Retrieval evaluation gate. It runs on Linux only (the support claim today),
+  # is bounded, and keeps the machine report as an artifact. A ranking, query-set
+  # or corpus change turns it red until the baseline is reviewed and re-accepted;
+  # --accept refuses a metric below the previous baseline without --override.
+  eval:
+    name: eval (Ubuntu, Node 22, golden + holdout gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout without submodules or persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install locked development dependencies
+        run: npm ci
+
+      - name: Build workspace packages
+        run: npm run build
+
+      - name: Gate the golden retrieval set
+        timeout-minutes: 10
+        run: npm run eval -- --json > eval-report.json
+
+      - name: Gate the holdout retrieval set against its own baseline
+        timeout-minutes: 10
+        run: npm run eval -- --holdout --check --json > eval-holdout-report.json
+
+      - name: Upload eval artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            eval-report.json
+            eval-holdout-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
   # Ratio gate for the hot paths. The benchmark is valid only when the measured
   # lane noise is within the ceiling; a foreign environment or an unstable
   # baseline makes the gate inconclusive (exit 0, artifact still uploaded)

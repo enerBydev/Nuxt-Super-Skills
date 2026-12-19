@@ -557,6 +557,7 @@ export {
   SNAPSHOT_CONTEXT_ERROR_CODES,
   SNAPSHOT_DOCUMENT_ID_MAX_LENGTH,
   SnapshotContextError,
+  catalogueSnapshot,
   documentIdOf,
   isSnapshotContextError,
   loadSnapshotRegistry,
@@ -570,6 +571,7 @@ export type {
   OpenSnapshotOptions,
   ParsedSnapshotDocumentId,
   PinnedSnapshot,
+  SnapshotCatalogue,
   SnapshotContext,
   SnapshotContextErrorCode,
   SnapshotContextErrorContext,
@@ -578,6 +580,25 @@ export type {
   SnapshotDocument,
   SnapshotDocumentKind,
 } from "./snapshot-context.js";
+
+// ---------------------------------------------------------------------------
+// Shared retrieval pipeline: one chunk per document, product metadata and BM25
+// ranking used by the CLI, the MCP server, the evaluation harness and the
+// benchmark.
+// ---------------------------------------------------------------------------
+// @public-api-group retrieval
+export {
+  RETRIEVAL_SOURCE_PRIORITY,
+  indexDocuments,
+  searchDocuments,
+} from "./retrieval.js";
+export type {
+  DocumentIndex,
+  DocumentSearchOptions,
+  DocumentSearchResult,
+  IndexDocumentsOptions,
+  IndexedDocumentContent,
+} from "./retrieval.js";
 
 // ---------------------------------------------------------------------------
 // Local-first observability: structured logs, metrics, spans and redaction.

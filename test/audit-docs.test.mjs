@@ -388,6 +388,18 @@ test("a malformed ISS heading is detected even when it is never referenced", asy
   assert.ok(codes(result).has("ISSUE_HEADING_INVALID"));
 });
 
+test("an H1 hardening issue heading is accepted", async (t) => {
+  const fixture = await withFixture(t);
+  const catalog = await fixture.read("docs/internal/ISSUE-CATALOG.md");
+  await fixture.write(
+    "docs/internal/ISSUE-CATALOG.md",
+    `${catalog}\n### ISS-H1-001 · Hardening\n\n- Fase: H1\n- Depende: ninguna\n- Requisitos: REQ-NF-001\n- Alcance: x\n- Entregables: \`src/hardening.ts\`\n- Aceptación:\n  - [ ] uno\n  - [ ] dos\n`,
+  );
+  const result = await run(fixture);
+  assert.ok(!codes(result).has("ISSUE_HEADING_INVALID"));
+  assert.ok(!codes(result).has("ISSUE_PHASE_MISMATCH"));
+});
+
 function git(args, cwd) {
   return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 }

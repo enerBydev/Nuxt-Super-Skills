@@ -54,10 +54,14 @@ the security review: the final threat model is in `SECURITY.md`, the lockfile
 licence scan (`scripts/check-licenses.mjs`) runs in CI over development
 dependencies too, and the secret scan of the three repositories and their
 history is clean. M5-003 adds the offline retrieval evaluation harness
-(`scripts/eval.mjs`): a reviewed golden query set, a separate holdout set,
-recall@k and MRR, three-run determinism and a registered baseline that blocks
-a ranking change until a review note accepts it. The registered baseline is
-`eval/baseline.json`. M5-004 adds the reproducible quality dashboard
+(`scripts/eval.mjs`): a reviewed golden query set, a separate holdout set
+with its own baseline, recall@k, precision@k, nDCG@10 and MRR, three-run
+determinism and a registered baseline that blocks a ranking change until a
+review note accepts it. The harness indexes through the same shared
+retrieval pipeline as the CLI and MCP server, `--accept` refuses a metric
+below the previous baseline without a recorded `--override`, and the
+`eval` CI job gates both sets on Linux. The registered baselines are
+`eval/baseline.json` and `eval/baseline-holdout.json`. M5-004 adds the reproducible quality dashboard
 (`scripts/coverage-report.mjs`): it aggregates the coverage artifact, the
 evaluation baseline, the benchmark baseline and the CLI/MCP/adapter error-class
 inventories into one deterministic Markdown and JSON report, with a `--check`
@@ -81,7 +85,7 @@ dependencies. M5-005 expands the pack to eight domains; M5-006 and M5-007 record
 | `@nuxt-skills/core` deterministic token-budget packing | Available (compiled package) |
 | `@nuxt-skills/core` provenance resolution and stable citations | Available (compiled package) |
 | `@nuxt-skills/core` local observability: structured logs, metrics, spans, central redaction and memory/line/file sinks | Available (compiled package; opt-in CLI/MCP wiring via `NUXT_SKILLS_LOG_FORMAT` and `NUXT_SKILLS_OBSERVABILITY_DIR`) |
-| `@nuxt-skills/core` frozen public API contract (`apiVersion` 1.2.0, 400 exports) | Available (`packages/core/api/public-api.json`) |
+| `@nuxt-skills/core` frozen public API contract (`apiVersion` 1.3.0, 410 exports) | Available (`packages/core/api/public-api.json`) |
 | Determinism suite over the full offline pipeline | Available (`packages/core/test/determinism.test.mjs`) |
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
 | Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
@@ -93,8 +97,8 @@ dependencies. M5-005 expands the pack to eight domains; M5-006 and M5-007 record
 | Host adapters | Available (M3-007: `@nuxt-skills/adapters` and `nuxt-skills adapter detect/plan/install/uninstall` for OpenCode, Claude Code, Codex CLI and Gemini CLI; user-level configuration only. M3-008 records Claude Code at L2 after a real MCP handshake; every other host stays L0/L1 and no host is claimed at L3) |
 | Release packaging and provenance | Manual dry-run workflow available (`.github/workflows/release.yml`, M4-002); `0.1.0` release candidate prepared with a scripted rollback drill (M4-008). The `v0.1.0` tag and npm publication are still pending the remote steps in `docs/public/RELEASE.md` |
 | Security review and dependency policy | Available (M4-006: threat model in `SECURITY.md`, offline SPDX licence check in CI, secret scan, zero runtime dependencies) |
-| Performance baseline and ratio gate | Available (M4-005: `scripts/benchmark.mjs`, `benchmark/baseline.json` and the `benchmark` CI job). The baseline is scoped by an environment fingerprint and was registered on a loaded development host, so CI reports it as inconclusive until a runner baseline is registered |
-| Retrieval evaluation harness | Available (M5-003: `scripts/eval.mjs`, `eval/golden.json`, `eval/holdout.json` and `eval/baseline.json`; `npm run eval` requires a reviewed decision for any ranking change) |
+| Performance baseline and ratio gate | Available (M4-005: `scripts/benchmark.mjs`, `benchmark/baseline.json` and the `benchmark` CI job). The baseline is provisional (six of seven rows exceed the noise ceiling and its workload predates the shared retrieval pipeline), so the gate is inconclusive until a quiet host re-registers it; p50 and p95 ratios share the 1.20 budget |
+| Retrieval evaluation harness | Available (M5-003: `scripts/eval.mjs`, `eval/golden.json`, `eval/holdout.json`, `eval/baseline.json` and `eval/baseline-holdout.json`; the `eval` CI job gates both sets and `npm run eval` requires a reviewed decision for any ranking change) |
 | Reproducible quality dashboard | Available (M5-004: `scripts/coverage-report.mjs` aggregates coverage, evaluation, benchmark and error-class artifacts into deterministic Markdown and JSON; `--check` gates drift). No ratchet is applied yet: it needs three consecutive green runs per gate |
 
 Nothing in the "planned" rows can be installed or executed today.
@@ -255,10 +259,11 @@ npm run release:drill
 npm run build
 npm run bench -- --baseline benchmark/baseline.json --fail-on-regression
 
-# Retrieval evaluation (offline; golden set compared with eval/baseline.json)
-npm run eval
-npm run eval -- --holdout
+# Retrieval evaluation (offline; each set is compared with its own baseline)
+npm run eval                         # golden vs eval/baseline.json
+npm run eval -- --holdout --check     # holdout vs eval/baseline-holdout.json
 npm run eval:accept -- --note "why the new baseline is correct"
+# --accept refuses a lower metric; add --override to record a deliberate one
 
 # Quality dashboard (offline; needs the coverage artifact from CI or a local
 # coverage run, plus the committed eval/benchmark baselines and error tables)
