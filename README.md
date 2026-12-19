@@ -53,7 +53,11 @@ baseline only after three valid runs, and fails CI on a p50 ratio at or above
 the security review: the final threat model is in `SECURITY.md`, the lockfile
 licence scan (`scripts/check-licenses.mjs`) runs in CI over development
 dependencies too, and the secret scan of the three repositories and their
-history is clean. The workspace still has zero runtime dependencies.
+history is clean. M5-003 adds the offline retrieval evaluation harness
+(`scripts/eval.mjs`): a reviewed golden query set, a separate holdout set,
+recall@k and MRR, three-run determinism and a registered baseline that blocks
+a ranking change until a review note accepts it. The registered baseline is
+`eval/baseline.json`. The workspace still has zero runtime dependencies.
 
 | Capability | State |
 | --- | --- |
@@ -84,6 +88,7 @@ history is clean. The workspace still has zero runtime dependencies.
 | Release packaging and provenance | Manual dry-run workflow available (`.github/workflows/release.yml`, M4-002); `0.1.0` release candidate prepared with a scripted rollback drill (M4-008). The `v0.1.0` tag and npm publication are still pending the remote steps in `docs/public/RELEASE.md` |
 | Security review and dependency policy | Available (M4-006: threat model in `SECURITY.md`, offline SPDX licence check in CI, secret scan, zero runtime dependencies) |
 | Performance baseline and ratio gate | Available (M4-005: `scripts/benchmark.mjs`, `benchmark/baseline.json` and the `benchmark` CI job). The baseline is scoped by an environment fingerprint and was registered on a loaded development host, so CI reports it as inconclusive until a runner baseline is registered |
+| Retrieval evaluation harness | Available (M5-003: `scripts/eval.mjs`, `eval/golden.json`, `eval/holdout.json` and `eval/baseline.json`; `npm run eval` requires a reviewed decision for any ranking change) |
 
 Nothing in the "planned" rows can be installed or executed today.
 
@@ -137,6 +142,7 @@ The full design is in the public documentation:
 │   ├── public/          public docs   → enerBydev/Nuxt-Super-Skills-docs
 │   └── internal/        private docs  → enerBydev/Nuxt-Super-Skills-docs-internal
 ├── benchmark/           registered performance baseline for the ratio gate
+├── eval/                golden and holdout query sets and the registered evaluation baseline
 ├── scripts/
 │   ├── audit-docs.mjs        Node-stdlib documentation audit
 │   ├── build-snapshot.mjs    Build an immutable fixture snapshot
@@ -146,7 +152,8 @@ The full design is in the public documentation:
 │   ├── check-licenses.mjs   Block an unknown or disallowed licence in the lockfile
 │   ├── ingest-sources.mjs   Refresh sources and write a reviewable registry diff
 │   ├── publish-snapshot.mjs Publish a verified snapshot and align the lockfile
-│   └── benchmark.mjs        Measure the hot paths and gate p50 ratios
+│   ├── benchmark.mjs        Measure the hot paths and gate p50 ratios
+│   └── eval.mjs             Score retrieval quality and gate ranking changes
 └── test/                node:test suites and fixture builder
 ```
 
@@ -239,6 +246,11 @@ npm run release:drill
 # Performance benchmark (offline; ratio gate against benchmark/baseline.json)
 npm run build
 npm run bench -- --baseline benchmark/baseline.json --fail-on-regression
+
+# Retrieval evaluation (offline; golden set compared with eval/baseline.json)
+npm run eval
+npm run eval -- --holdout
+npm run eval:accept -- --note "why the new baseline is correct"
 ```
 
 `docs/public` is cloned over HTTPS. `docs/internal` uses SSH and is optional
