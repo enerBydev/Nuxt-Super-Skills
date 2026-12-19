@@ -1,0 +1,477 @@
+{
+  "schema": "nuxt-skills-eval-queries",
+  "schemaVersion": 1,
+  "id": "golden",
+  "description": "Reviewed golden retrieval queries over the checked-in Nuxt Skills corpus. Each entry records the corpus paths it was derived from and the document IDs that answer it.",
+  "judgmentRule": "A document is relevant when it answers the query: the owning domain skill and/or the long-form reference that treats the topic. The dispatch-only router is never relevant unless the query is about dispatch. Expected-empty edge queries are anchored to skills/SKILL.md because they dispatch to no domain. IDs are snapshot document IDs (a chunk ID with #<ordinal> is also accepted by the harness).",
+  "queries": [
+    {
+      "id": "routing-middleware",
+      "category": "routing",
+      "query": "route middleware",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "routing-dynamic-segments",
+      "category": "routing",
+      "query": "dynamic route segments catch-all",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "routing-nested-layouts",
+      "category": "routing",
+      "query": "nested pages layouts NuxtPage",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "routing-navigation",
+      "category": "routing",
+      "query": "NuxtLink navigation navigateTo",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "data-usefetch-caching",
+      "category": "data",
+      "query": "useFetch caching key",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "data-async-refresh",
+      "category": "data",
+      "query": "useAsyncData refresh clear",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "data-state-ssr",
+      "category": "data",
+      "query": "useState shared state SSR",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "data-dedupe-abort",
+      "category": "data",
+      "query": "request deduplication abort controller",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "data-cookie",
+      "category": "data",
+      "query": "useCookie httpOnly",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "rendering-hybrid-rules",
+      "category": "rendering",
+      "query": "hybrid rendering route rules",
+      "provenance": [
+        "skills/nuxt-rendering/SKILL.md",
+        "references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-rendering/SKILL.md",
+        "content/references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ]
+    },
+    {
+      "id": "rendering-ssg-prerender",
+      "category": "rendering",
+      "query": "prerender static generation SSG",
+      "provenance": [
+        "skills/nuxt-rendering/SKILL.md",
+        "references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-rendering/SKILL.md",
+        "content/references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ]
+    },
+    {
+      "id": "rendering-hydration",
+      "category": "rendering",
+      "query": "hydration mismatch client-only",
+      "provenance": [
+        "skills/nuxt-rendering/SKILL.md",
+        "references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-rendering/SKILL.md",
+        "content/references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ]
+    },
+    {
+      "id": "rendering-isr-swr",
+      "category": "rendering",
+      "query": "ISR SWR incremental static regeneration",
+      "provenance": [
+        "skills/nuxt-rendering/SKILL.md",
+        "references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-rendering/SKILL.md",
+        "content/references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ]
+    },
+    {
+      "id": "server-handler",
+      "category": "server",
+      "query": "server route defineEventHandler",
+      "provenance": [
+        "skills/nuxt-server/SKILL.md",
+        "references/nuxt-server/nitro-handlers.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-server/SKILL.md",
+        "content/references/nuxt-server/nitro-handlers.md"
+      ]
+    },
+    {
+      "id": "server-body-validation",
+      "category": "server",
+      "query": "readBody validation request body",
+      "provenance": [
+        "skills/nuxt-server/SKILL.md",
+        "references/nuxt-server/nitro-handlers.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-server/SKILL.md",
+        "content/references/nuxt-server/nitro-handlers.md"
+      ]
+    },
+    {
+      "id": "server-middleware-auth",
+      "category": "server",
+      "query": "server middleware authentication context",
+      "provenance": [
+        "skills/nuxt-server/SKILL.md",
+        "references/nuxt-server/nitro-handlers.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-server/SKILL.md",
+        "content/references/nuxt-server/nitro-handlers.md"
+      ]
+    },
+    {
+      "id": "server-cached-handler",
+      "category": "server",
+      "query": "defineCachedEventHandler nitro cache",
+      "provenance": [
+        "skills/nuxt-server/SKILL.md",
+        "references/nuxt-server/nitro-handlers.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-server/SKILL.md",
+        "content/references/nuxt-server/nitro-handlers.md"
+      ]
+    },
+    {
+      "id": "testing-vitest-env",
+      "category": "testing",
+      "query": "vitest nuxt test environment",
+      "provenance": [
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-testing/SKILL.md",
+        "content/references/nuxt-testing/unit-and-e2e.md"
+      ]
+    },
+    {
+      "id": "testing-mount-suspended",
+      "category": "testing",
+      "query": "mountSuspended component test",
+      "provenance": [
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-testing/SKILL.md",
+        "content/references/nuxt-testing/unit-and-e2e.md"
+      ]
+    },
+    {
+      "id": "testing-playwright-e2e",
+      "category": "testing",
+      "query": "playwright e2e browser test",
+      "provenance": [
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-testing/SKILL.md",
+        "content/references/nuxt-testing/unit-and-e2e.md"
+      ]
+    },
+    {
+      "id": "testing-server-routes",
+      "category": "testing",
+      "query": "testing server routes with $fetch",
+      "provenance": [
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md",
+        "references/nuxt-server/nitro-handlers.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-testing/SKILL.md",
+        "content/references/nuxt-testing/unit-and-e2e.md",
+        "content/references/nuxt-server/nitro-handlers.md"
+      ]
+    },
+    {
+      "id": "deployment-preset",
+      "category": "deployment",
+      "query": "nitro preset deployment",
+      "provenance": [
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-deployment/SKILL.md",
+        "content/references/nuxt-deployment/presets-and-env.md"
+      ]
+    },
+    {
+      "id": "deployment-runtime-config",
+      "category": "deployment",
+      "query": "runtime config environment variables NUXT_",
+      "provenance": [
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-deployment/SKILL.md",
+        "content/references/nuxt-deployment/presets-and-env.md"
+      ]
+    },
+    {
+      "id": "deployment-docker",
+      "category": "deployment",
+      "query": "docker node server deploy",
+      "provenance": [
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-deployment/SKILL.md",
+        "content/references/nuxt-deployment/presets-and-env.md"
+      ]
+    },
+    {
+      "id": "identifier-usefetch",
+      "category": "identifier",
+      "query": "useFetch",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "identifier-define-page-meta",
+      "category": "identifier",
+      "query": "definePageMeta",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "identifier-define-event-handler",
+      "category": "identifier",
+      "query": "defineEventHandler",
+      "provenance": [
+        "skills/nuxt-server/SKILL.md",
+        "references/nuxt-server/nitro-handlers.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-server/SKILL.md",
+        "content/references/nuxt-server/nitro-handlers.md"
+      ]
+    },
+    {
+      "id": "filter-skill-routing",
+      "category": "filter",
+      "query": "skill:nuxt-routing middleware",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "filter-skill-data",
+      "category": "filter",
+      "query": "skill:nuxt-data useFetch",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "filter-source-nuxt",
+      "category": "filter",
+      "query": "source:nuxt-docs hydration",
+      "provenance": [
+        "references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ],
+      "relevant": [
+        "content/references/nuxt-rendering/ssr-ssg-hybrid.md"
+      ]
+    },
+    {
+      "id": "filter-source-vitest",
+      "category": "filter",
+      "query": "source:vitest-docs coverage",
+      "provenance": [
+        "sources/content/vitest-docs/digest/overview.md"
+      ],
+      "relevant": [
+        "sources/content/vitest-docs/digest/overview.md"
+      ]
+    },
+    {
+      "id": "filter-only-skill",
+      "category": "filter",
+      "query": "skill:nuxt-testing",
+      "provenance": [
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-testing/SKILL.md",
+        "content/references/nuxt-testing/unit-and-e2e.md"
+      ]
+    },
+    {
+      "id": "edge-empty",
+      "category": "edge",
+      "query": "",
+      "provenance": [
+        "skills/SKILL.md"
+      ],
+      "relevant": [],
+      "expectedEmpty": true
+    },
+    {
+      "id": "edge-stopwords",
+      "category": "edge",
+      "query": "the and of",
+      "provenance": [
+        "skills/SKILL.md"
+      ],
+      "relevant": [],
+      "expectedEmpty": true
+    },
+    {
+      "id": "edge-unknown-filter",
+      "category": "edge",
+      "query": "skill:nuxt-modules routing",
+      "provenance": [
+        "skills/SKILL.md"
+      ],
+      "relevant": [],
+      "expectedEmpty": true
+    },
+    {
+      "id": "edge-case-folding",
+      "category": "edge",
+      "query": "ROUTE Middleware REDIRECT",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "edge-identifier-equivalence",
+      "category": "edge",
+      "query": "useFetch use-fetch use_fetch",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    }
+  ]
+}
