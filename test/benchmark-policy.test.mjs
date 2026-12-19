@@ -116,45 +116,51 @@ test("a threshold cannot exist without a baseline", () => {
   assert.match(result.stderr, /baseline/);
 });
 
+const SYNTHETIC_WORKLOAD = { units: 12, chunks: 45, indexTerms: 360 };
+
 const syntheticBaseline = {
   schema: BASELINE_SCHEMA,
   schemaVersion: SCHEMA_VERSION,
   provisional: true,
   environment: { fingerprint: "sha256:" + "a".repeat(64) },
+  workload: SYNTHETIC_WORKLOAD,
   benchmarks: {
-    "index-build": { p50Ms: 10, p95Ms: 20 },
-    "query-rank": { p50Ms: 1, p95Ms: 2 },
+    "index-build": { p50Ms: 10, p95Ms: 20, betweenRunSpread: 0.02 },
+    "query-rank": { p50Ms: 1, p95Ms: 2, betweenRunSpread: 0.02 },
   },
 };
 
 function syntheticReport(p50Ms, options = {}) {
   return {
     environment: { fingerprint: options.fingerprint ?? syntheticBaseline.environment.fingerprint },
+    workload: options.workload ?? SYNTHETIC_WORKLOAD,
     validity: { valid: options.valid ?? true, noiseFloor: 0.04, noiseCeiling: DEFAULT_NOISE_CEILING },
     benchmarks: {
       "index-build": { p50Ms },
-      "query-rank": { p50Ms: 1 },
+      "query-rank": { p50Ms: p50Ms / 10 },
     },
   };
 }
 
-test("normal noise passes and a 20%+ regression fails", () => {
+test("normal noise passes and the 20% budget fails", () => {
   assert.equal(evaluateGate(syntheticBaseline, syntheticReport(10.5)).status, "pass");
+  assert.equal(evaluateGate(syntheticBaseline, syntheticReport(11.9)).status, "pass");
+  // The budget is consumed at 20%: 1.20 fails, 1.19 passes.
+  assert.equal(evaluateGate(syntheticBaseline, syntheticReport(12)).status, "fail");
   assert.equal(evaluateGate(syntheticBaseline, syntheticReport(12.0001)).status, "fail");
-  // Exactly 1.20 is the documented boundary: the gate fails only above it.
-  assert.equal(evaluateGate(syntheticBaseline, syntheticReport(12)).status, "pass");
-  const gate = evaluateGate(syntheticBaseline, syntheticReport(12.0001));
-  assert.deepEqual(gate.regressions, ["index-build"]);
+  const gate = evaluateGate(syntheticBaseline, syntheticReport(12));
+  assert.deepEqual(gate.regressions, ["index-build", "query-rank"]);
   assert.equal(gate.threshold, DEFAULT_GATE_RATIO);
 });
 
-test("a simulated 20% regression is applied before the comparison", () => {
+test("a simulated 20% regression fails the gate", () => {
   const simulated = evaluateGate(syntheticBaseline, syntheticReport(10), { simulateRegression: 1.2 });
   assert.equal(simulated.rows.find((row) => row.id === "index-build").ratio, 1.2);
-  assert.equal(simulated.status, "pass", "the exact boundary passes by the strict rule");
-  const over = evaluateGate(syntheticBaseline, syntheticReport(10.01), { simulateRegression: 1.2 });
-  assert.equal(over.status, "fail");
-  assert.equal(over.simulatedRegression, 1.2);
+  assert.equal(simulated.status, "fail", "exactly 20% consumes the budget");
+  const below = evaluateGate(syntheticBaseline, syntheticReport(9.9), { simulateRegression: 1.2 });
+  assert.ok(below.rows.find((row) => row.id === "index-build").ratio < 1.2);
+  assert.equal(below.status, "pass");
+  assert.equal(simulated.simulatedRegression, 1.2);
 });
 
 test("an invalid run or a foreign environment is inconclusive, never a false pass", () => {
@@ -172,7 +178,7 @@ test("an invalid run or a foreign environment is inconclusive, never a false pas
   assert.equal(simulated.status, "fail");
 });
 
-test("an unreliable baseline row is reported but never gated", () => {
+test("an unreliable baseline row makes the gate inconclusive", () => {
   const unstable = {
     ...syntheticBaseline,
     benchmarks: {
@@ -181,14 +187,53 @@ test("an unreliable baseline row is reported but never gated", () => {
     },
   };
   const ok = evaluateGate(unstable, syntheticReport(10.1));
-  assert.equal(ok.status, "pass");
+  assert.equal(ok.status, "inconclusive");
   assert.equal(ok.rows.find((row) => row.id === "index-build").reliable, false);
   assert.deepEqual(ok.unreliable, ["index-build"]);
-  assert.match(ok.reasons.join(" "), /reported but not gated/);
-  const regressed = evaluateGate(unstable, syntheticReport(20));
+  assert.match(ok.reasons.join(" "), /not gated/);
+  // Only the unreliable row regresses: never a PASS, never a claimed failure.
+  const onlyUnreliable = syntheticReport(20);
+  onlyUnreliable.benchmarks["query-rank"] = { p50Ms: 1 };
+  const regressed = evaluateGate(unstable, onlyUnreliable);
   assert.equal(regressed.status, "inconclusive");
   assert.deepEqual(regressed.regressions, []);
   assert.deepEqual(regressed.unreliableRegressions, ["index-build"]);
+  // A reliable row above budget still fails the gate.
+  assert.equal(evaluateGate(unstable, syntheticReport(20)).status, "fail");
+});
+
+test("a workload mismatch is inconclusive, never a silent pass", () => {
+  const changed = syntheticReport(10.5, { workload: { units: 13, chunks: 45, indexTerms: 360 } });
+  const gate = evaluateGate(syntheticBaseline, changed);
+  assert.equal(gate.status, "inconclusive");
+  assert.equal(gate.workloadMatch, false);
+  assert.match(gate.reasons.join(" "), /workload/);
+});
+
+test("a baseline row missing from the run is inconclusive", () => {
+  const partial = syntheticReport(10.5);
+  delete partial.benchmarks["query-rank"];
+  const gate = evaluateGate(syntheticBaseline, partial);
+  assert.equal(gate.status, "inconclusive");
+  assert.deepEqual(gate.missing, ["query-rank"]);
+  assert.match(gate.reasons.join(" "), /not measured/);
+});
+
+test("a non-numeric between-run spread is invalid, not reliable", () => {
+  const broken = JSON.parse(JSON.stringify(syntheticBaseline));
+  broken.benchmarks["index-build"].betweenRunSpread = "0.02";
+  const errors = validateBaseline(broken);
+  assert.ok(errors.some((error) => error.includes("betweenRunSpread")));
+});
+
+test("a missing baseline file is a policy error, not a stack trace", () => {
+  const result = runBenchmark([
+    "--baseline", path.join(tmpdir(), "nuxt-skills-missing-baseline-" + process.pid + ".json"),
+    "--fail-on-regression", "--iterations", "3", "--no-mcp",
+  ]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /baseline file not found/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
 });
 
 /* ------------------------------------------------------------------ */
@@ -227,8 +272,13 @@ test("the CLI gate fails above the baseline and passes below it", () => {
       schemaVersion: SCHEMA_VERSION,
       provisional: true,
       environment: report.environment,
+      workload: report.workload,
       benchmarks: {
-        "corpus-load": { p50Ms: measured.p50Ms * factor, p95Ms: measured.p95Ms * factor },
+        "corpus-load": {
+          p50Ms: measured.p50Ms * factor,
+          p95Ms: measured.p95Ms * factor,
+          betweenRunSpread: 0.01,
+        },
       },
     });
     const run = () => runBenchmark([
@@ -246,6 +296,31 @@ test("the CLI gate fails above the baseline and passes below it", () => {
     const passing = run();
     assert.equal(passing.status, 0, passing.stdout + passing.stderr);
     assert.match(passing.stdout, /baseline: PASS/);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("a single-run baseline is provisional and cannot gate", () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "nuxt-skills-benchmark-policy-"));
+  try {
+    const baselineFile = path.join(scratch, "single.json");
+    const register = runBenchmark([
+      "--register", "--baseline", baselineFile, "--runs", "1", "--allow-provisional",
+      "--only", "corpus-load", "--iterations", "3", "--warmup", "1", "--no-mcp",
+    ]);
+    assert.equal(register.status, 0, register.stdout + register.stderr);
+    const single = JSON.parse(readFileSync(baselineFile, "utf8"));
+    assert.equal(single.provisional, true, "one run is never a clean baseline");
+    assert.equal(single.benchmarks["corpus-load"].betweenRunSpread, null);
+    assert.equal(single.benchmarks["corpus-load"].runP50Ms.length, 1);
+
+    const gate = runBenchmark([
+      "--only", "corpus-load", "--iterations", "3", "--warmup", "1", "--no-mcp",
+      "--noise-ceiling", "0.99", "--baseline", baselineFile, "--fail-on-regression",
+    ]);
+    assert.equal(gate.status, 0, gate.stdout + gate.stderr);
+    assert.match(gate.stdout, /baseline: INCONCLUSIVE/);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

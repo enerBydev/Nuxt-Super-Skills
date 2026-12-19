@@ -48,7 +48,7 @@ queries, URIs and resources, timeouts, concurrent floods and prompt injection.
 M4-005 adds the offline benchmark and its ratio gate: `scripts/benchmark.mjs`
 measures the hot paths over the fixture corpus with two interleaved lanes,
 records p50/p95/p99, the load average and a measured noise floor, registers a
-baseline only after three valid runs, and fails CI only on a p50 ratio above
+baseline only after three valid runs, and fails CI on a p50 ratio at or above
 1.20. The registered baseline is `benchmark/baseline.json`.
 
 | Capability | State |

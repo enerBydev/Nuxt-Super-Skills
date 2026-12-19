@@ -33,6 +33,7 @@ import { cpus, loadavg, tmpdir, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import {
   activateSession,
   buildInvertedIndex,
@@ -632,6 +633,28 @@ export function validateBaseline(value) {
     if (typeof entry.p95Ms === "number" && typeof entry.p50Ms === "number" && entry.p95Ms < entry.p50Ms) {
       errors.push("benchmarks." + id + ".p95Ms must be >= p50Ms");
     }
+    if (entry.betweenRunSpread !== undefined && entry.betweenRunSpread !== null) {
+      if (
+        typeof entry.betweenRunSpread !== "number" ||
+        !Number.isFinite(entry.betweenRunSpread) ||
+        entry.betweenRunSpread < 0
+      ) {
+        errors.push("benchmarks." + id + ".betweenRunSpread must be null or a non-negative number");
+      }
+    }
+    if (entry.runP50Ms !== undefined) {
+      if (
+        !Array.isArray(entry.runP50Ms) ||
+        entry.runP50Ms.length === 0 ||
+        entry.runP50Ms.some((sample) => typeof sample !== "number" || !Number.isFinite(sample) || sample <= 0)
+      ) {
+        errors.push("benchmarks." + id + ".runP50Ms must be a non-empty array of positive finite numbers");
+      } else if (value.provisional === false && entry.runP50Ms.length < 3) {
+        errors.push("benchmarks." + id + ".runP50Ms needs at least three runs for a non-provisional baseline");
+      }
+    } else if (value.provisional === false) {
+      errors.push("benchmarks." + id + ".runP50Ms is required for a non-provisional baseline");
+    }
   }
   return errors;
 }
@@ -666,6 +689,11 @@ export function evaluateGate(baseline, report, options = {}) {
   }
 
   const environmentMatch = baseline.environment.fingerprint === report.environment?.fingerprint;
+  // A changed benchmark set makes the stored p50s incomparable, even when the
+  // environment fingerprint still matches.
+  const workloadMatch = baseline.workload !== undefined &&
+    report.workload !== undefined &&
+    isDeepStrictEqual(baseline.workload, report.workload);
   const runValid = report.validity?.valid === true;
   const noiseCeiling = baseline.settings?.noiseCeiling ?? DEFAULT_NOISE_CEILING;
   const rows = [];
@@ -678,9 +706,10 @@ export function evaluateGate(baseline, report, options = {}) {
       continue;
     }
     const ratio = (current.p50Ms * simulatedRegression) / base.p50Ms;
-    // A row whose own baseline varied more than the ceiling between runs is
-    // reported but never gated: its ratio cannot separate drift from noise.
-    const reliable = typeof base.betweenRunSpread !== "number" || base.betweenRunSpread <= noiseCeiling;
+    // A row is gateable only when its own baseline spread is a measured number
+    // within the ceiling: a missing spread (one run) or a non-number is not
+    // evidence of stability.
+    const reliable = typeof base.betweenRunSpread === "number" && base.betweenRunSpread <= noiseCeiling;
     rows.push({
       id,
       baselineP50Ms: base.p50Ms,
@@ -689,7 +718,8 @@ export function evaluateGate(baseline, report, options = {}) {
       ratio,
       reliable,
       baselineSpread: base.betweenRunSpread ?? null,
-      status: ratio > threshold ? "regressed" : "ok",
+      // At the budget is a failure: 1.20 means the 20% margin is used up.
+      status: ratio >= threshold ? "regressed" : "ok",
     });
   }
   for (const id of Object.keys(report.benchmarks ?? {})) {
@@ -704,10 +734,11 @@ export function evaluateGate(baseline, report, options = {}) {
     ? rows.filter((row) => row.status === "regressed" && !row.reliable).map((row) => row.id)
     : [];
   const unreliable = rows.filter((row) => !row.reliable).map((row) => row.id);
-  const gatedRows = rows.filter((row) => row.reliable).length;
   const reasons = [];
   if (!environmentMatch) {
     reasons.push("environment fingerprint differs from the baseline: ratios are not comparable");
+  } else if (!workloadMatch) {
+    reasons.push("workload differs from the baseline: ratios are not comparable");
   } else if (!runValid && simulatedRegression === 1) {
     reasons.push(
       "run is not valid (noise floor " + ((report.validity?.noiseFloor ?? 0) * 100).toFixed(1) +
@@ -716,10 +747,10 @@ export function evaluateGate(baseline, report, options = {}) {
   }
   for (const row of rows) {
     if (!row.reliable) {
-      reasons.push(
-        "baseline row " + row.id + " varies between runs by " +
-        ((row.baselineSpread ?? 0) * 100).toFixed(1) + "% > ceiling: reported but not gated",
-      );
+      const spread = typeof row.baselineSpread === "number"
+        ? "varies between runs by " + (row.baselineSpread * 100).toFixed(1) + "% > ceiling"
+        : "has no measured between-run spread";
+      reasons.push("baseline row " + row.id + " " + spread + ": not gated");
     }
   }
   if (unreliableRegressions.length > 0) {
@@ -728,13 +759,17 @@ export function evaluateGate(baseline, report, options = {}) {
   if (missing.length > 0) reasons.push("not measured in this run: " + missing.join(", "));
   if (unbudgeted.length > 0) reasons.push("not in the baseline: " + unbudgeted.join(", "));
 
-  let status = regressions.length > 0 ? "fail" : "pass";
-  if (!environmentMatch || (!runValid && simulatedRegression === 1)) {
+  // One contract: a comparable environment and workload are required; a
+  // measured regression fails only from a valid run (the simulation proves the
+  // threshold arithmetic on purpose); PASS needs every row measured, gateable
+  // and within budget.
+  const simulated = simulatedRegression !== 1;
+  let status = "pass";
+  if (!environmentMatch || !workloadMatch) {
     status = "inconclusive";
-  } else if (
-    simulatedRegression === 1 &&
-    (gatedRows === 0 || unreliableRegressions.length > 0)
-  ) {
+  } else if (regressions.length > 0) {
+    status = simulated || runValid ? "fail" : "inconclusive";
+  } else if (missing.length > 0 || unreliable.length > 0 || !runValid) {
     status = "inconclusive";
   }
   return {
@@ -742,6 +777,7 @@ export function evaluateGate(baseline, report, options = {}) {
     threshold,
     simulatedRegression,
     environmentMatch,
+    workloadMatch,
     runValid,
     rows,
     regressions,
@@ -782,7 +818,9 @@ function composeBaseline(runs, chosen, options) {
     schemaVersion: SCHEMA_VERSION,
     registeredAt: new Date().toISOString(),
     generatedBy: "scripts/benchmark.mjs --register",
-    provisional: runs.filter((run) => run.validity.valid).length < Math.min(options.runs, 3),
+    // Three clean runs is the policy: one or two runs are always provisional,
+    // however many were requested.
+    provisional: runs.filter((run) => run.validity.valid).length < 3,
     runsRequested: options.runs,
     runsUsed: chosen.length,
     validRuns: runs.filter((run) => run.validity.valid).length,
@@ -980,6 +1018,24 @@ function printGate(gate) {
   process.stdout.write(out.join("\n") + "\n");
 }
 
+/** Read and parse a baseline, mapping I/O and JSON failures to policy errors. */
+function readBaselineFile(file) {
+  let text;
+  try {
+    text = readFileSync(resolve(file), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      throw new BenchmarkPolicyError("BASELINE_NOT_FOUND", "baseline file not found: " + file);
+    }
+    throw error;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BenchmarkPolicyError("BASELINE_INVALID", "baseline is not valid JSON: " + file);
+  }
+}
+
 function writeJsonAtomic(file, value) {
   const absolute = resolve(file);
   mkdirSync(dirname(absolute), { recursive: true });
@@ -1010,10 +1066,10 @@ async function registerBaseline(options) {
     process.stdout.write("\nrun " + (index + 1) + "/" + options.runs + ": " + (report.validity.valid ? "valid" : "invalid") + "\n\n");
   }
   const valid = runs.filter((run) => run.validity.valid);
-  if (valid.length < options.runs && !options.allowProvisional) {
+  if (valid.length < 3 && !options.allowProvisional) {
     throw new BenchmarkPolicyError(
       "BASELINE_NOT_CLEAN",
-      "only " + valid.length + "/" + options.runs + " runs were valid; rerun on a quieter host or pass --allow-provisional to record a provisional baseline",
+      "only " + valid.length + "/" + options.runs + " runs were valid and a baseline needs three; rerun on a quieter host or pass --allow-provisional to record a provisional baseline",
     );
   }
   const chosen = valid.length > 0 ? valid : runs;
@@ -1045,7 +1101,7 @@ async function main(argv) {
     const report = await measureRun(options);
     let gate = null;
     if (options.baseline !== null) {
-      const baseline = JSON.parse(readFileSync(resolve(options.baseline), "utf8"));
+      const baseline = readBaselineFile(options.baseline);
       gate = evaluateGate(baseline, report, {
         threshold: options.threshold,
         simulateRegression: options.simulateRegression,
