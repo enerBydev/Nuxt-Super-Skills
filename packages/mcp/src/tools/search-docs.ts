@@ -7,19 +7,17 @@
  *   `skill:`/`source:` filters); an empty query ranks nothing;
  * - `limit` is 1-50 (default 10), `maxTokens` is 64-32000 and packs the
  *   limited hits, `skill` and `source` are ANDed with the query filters;
- * - ranking and packing are the core pipeline; this tool builds the index
- *   from the pinned documents, attaches provenance to every hit and returns
- *   structured content plus a text summary.
+ * - ranking and packing are the core pipeline; this tool searches the index
+ *   built once per pinned server, attaches provenance to every hit and
+ *   returns structured content plus a text summary.
  *
  * One snapshot document is one chunk (ordinal 0) until the core exposes
  * heading-aware chunking, so `maxTokens` operates on whole documents.
  */
 import {
-  indexDocuments,
   isQueryError,
   packHits,
   parseQuery,
-  readDocumentText,
   searchDocuments,
   type PackResult,
   type PackedChunk,
@@ -108,14 +106,12 @@ function runSearch(args: ToolArguments, runtime: ToolRuntime): ToolCallResult {
     return toolFailure(session.error.code, session.error.message, session.error.details ?? {});
   }
   const context = session.context;
-  const index = indexDocuments({
-    documents: context.documents,
-    readText: (document) => readDocumentText(context, document),
-  });
-  // The shared pipeline resolves the source dimension for both the query
-  // filter and the flag: documents must cite every required source and are
+  // Built once per pinned server (the snapshot cannot change while it runs);
+  // the shared pipeline resolves the source dimension for both the query
+  // filter and the flag, so documents must cite every required source and are
   // labelled with the first one for the core filter. Skill filters stay in
   // the core, which already ANDs them.
+  const index = runtime.searchIndex();
   const { ranked } = searchDocuments(index, {
     query: parsedQuery,
     skill: skillFlag,

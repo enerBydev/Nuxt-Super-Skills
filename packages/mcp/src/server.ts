@@ -44,6 +44,7 @@ import {
   truncateText,
   type IncomingNotification,
   type IncomingRequest,
+  type JsonRpcId,
   type JsonRpcResponse,
   type JsonValue,
   type LineFrame,
@@ -75,7 +76,12 @@ export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = Object.freeze([
   "2025-11-25",
 ]);
 
-/** Preferred revision: the server echoes the client's supported revision. */
+/**
+ * Preferred revision. `initialize` echoes a requested revision it supports and
+ * otherwise offers this one, as the MCP lifecycle requires ("If the server does
+ * not support the requested version it MUST respond with another version it
+ * supports"). Only a malformed `protocolVersion` value is an error.
+ */
 export const LATEST_PROTOCOL_VERSION = "2025-11-25";
 
 export function isSupportedProtocolVersion(value: string): boolean {
@@ -168,7 +174,11 @@ export interface InitializeResult {
 /* ------------------------------------------------------------------ */
 
 export interface McpHandlerContext {
-  /** Aborted when the request exceeds its timeout or the server shuts down. */
+  /**
+   * Aborted when the request is cancelled by the client, exceeds its timeout,
+   * or the server shuts down. A synchronous handler cannot observe it until it
+   * yields; the timeout itself cannot preempt synchronous work (API §5.1).
+   */
   readonly signal: AbortSignal;
 }
 
@@ -236,12 +246,19 @@ class InvalidParamsFailure extends Error {
   }
 }
 
-class ProtocolVersionFailure extends Error {
-  readonly requested: string;
-  constructor(requested: string) {
-    super("unsupported protocol version");
-    this.name = "ProtocolVersionFailure";
-    this.requested = requested;
+class MalformedProtocolVersionFailure extends Error {
+  readonly detail: string;
+  constructor(detail: string) {
+    super("invalid protocol version");
+    this.name = "MalformedProtocolVersionFailure";
+    this.detail = detail;
+  }
+}
+
+class RequestCancelledFailure extends Error {
+  constructor() {
+    super("request cancelled");
+    this.name = "RequestCancelledFailure";
   }
 }
 
@@ -279,27 +296,36 @@ function optionalObjectParam(
   }
 }
 
+/** Printable ASCII (0x20-0x7E): the only characters a version token may hold. */
+const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+
 function initializeResult(params: JsonValue | undefined, serverVersion: string): InitializeResult {
   if (!isJsonObject(params)) {
     throw new InvalidParamsFailure("params must be an object");
   }
   const version = params["protocolVersion"];
+  if (version === undefined) {
+    throw new InvalidParamsFailure("protocolVersion is required", "protocolVersion");
+  }
   if (typeof version !== "string") {
-    throw new InvalidParamsFailure("protocolVersion must be a string", "protocolVersion");
+    throw new MalformedProtocolVersionFailure("protocolVersion must be a string");
   }
   if (version.length === 0 || version.length > MAX_PROTOCOL_VERSION_LENGTH) {
-    throw new InvalidParamsFailure(
+    throw new MalformedProtocolVersionFailure(
       `protocolVersion must be 1-${MAX_PROTOCOL_VERSION_LENGTH} characters`,
-      "protocolVersion",
     );
   }
-  if (!isSupportedProtocolVersion(version)) {
-    throw new ProtocolVersionFailure(version);
+  if (!PRINTABLE_ASCII.test(version)) {
+    throw new MalformedProtocolVersionFailure(
+      "protocolVersion must be printable ASCII without control characters",
+    );
   }
   optionalObjectParam(params, "capabilities");
   optionalObjectParam(params, "clientInfo");
   return {
-    protocolVersion: version,
+    // The lifecycle MUST: echo a supported revision, otherwise offer the
+    // latest one this server supports.
+    protocolVersion: isSupportedProtocolVersion(version) ? version : LATEST_PROTOCOL_VERSION,
     capabilities: MCP_CAPABILITIES,
     serverInfo: Object.freeze({ name: MCP_SERVER_NAME, version: serverVersion }),
   };
@@ -327,11 +353,19 @@ function runWithTimeout(
       clearTimeout(timer);
       controller.signal.removeEventListener("abort", onAbort);
     };
-    // A shutdown aborts the controller: stop the request timer but leave the
-    // handler pending, so the shutdown deadline decides whether to wait.
-    // Settling here would report a successful drain for a stuck handler.
+    // A cancellation aborts with its own reason: settle at once so the slot is
+    // released and no response is written, even if the handler ignores the
+    // signal. A shutdown abort has no reason: stop the request timer but leave
+    // the handler pending, so the shutdown deadline decides whether to wait.
+    // Settling there would report a successful drain for a stuck handler.
     function onAbort(): void {
       if (settled) return;
+      const reason: unknown = controller.signal.reason;
+      if (reason instanceof RequestCancelledFailure) {
+        finish();
+        reject(reason);
+        return;
+      }
       clearTimeout(timer);
     }
     controller.signal.addEventListener("abort", onAbort, { once: true });
@@ -357,6 +391,11 @@ function runWithTimeout(
         },
       );
   });
+}
+
+/** Stable map key of one JSON-RPC id: its type and its value both count. */
+function requestKey(id: JsonRpcId): string {
+  return typeof id === "number" ? `n:${id}` : `s:${id}`;
 }
 
 export function createMcpServer(options: McpServerOptions = {}): McpServer {
@@ -474,7 +513,13 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
   }
 
   let inFlight = 0;
+  // Every in-flight controller (shutdown aborts all of them) plus the same
+  // controllers keyed by JSON-RPC id, so a cancellation notification can find
+  // exactly the request it names; a number 1 and a string "1" are different
+  // ids. A duplicated id only ever replaces the cancellation entry, never the
+  // shutdown set.
   const controllers = new Set<AbortController>();
+  const controllerById = new Map<string, AbortController>();
   const idleWaiters = new Set<() => void>();
 
   function notifyIdle(): void {
@@ -574,7 +619,9 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     }
     inFlight += 1;
     const controller = new AbortController();
+    const key = requestKey(request.id);
     controllers.add(controller);
+    controllerById.set(key, controller);
     try {
       const handler = handlers.get(request.method);
       if (handler === undefined) return methodNotFound(request.id, request.method);
@@ -611,14 +658,15 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
           timeoutMs: requestTimeoutMs,
         });
       }
-      if (error instanceof ProtocolVersionFailure) {
+      if (error instanceof MalformedProtocolVersionFailure) {
         return serverError(
           request.id,
           JSON_RPC_ERROR_CODES.PROTOCOL_VERSION_UNSUPPORTED,
-          "Unsupported protocol version",
+          "Invalid protocol version",
           {
-            code: PROTOCOL_ERROR_DATA.PROTOCOL_VERSION_UNSUPPORTED,
-            requested: error.requested,
+            code: PROTOCOL_ERROR_DATA.PROTOCOL_VERSION_INVALID,
+            field: "protocolVersion",
+            detail: error.detail,
             supported: [...SUPPORTED_PROTOCOL_VERSIONS],
           },
         );
@@ -650,15 +698,44 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
       return internalError(request.id);
     } finally {
       controllers.delete(controller);
+      // A duplicated id may have replaced this entry with a newer request.
+      if (controllerById.get(key) === controller) controllerById.delete(key);
       inFlight -= 1;
       notifyIdle();
     }
   }
 
+  /**
+   * `notifications/cancelled` aborts the in-flight request with the named id
+   * (MCP cancellation). The abort carries a `RequestCancelledFailure`, so the
+   * request settles at once, frees its slot and writes no response even when
+   * the handler ignores the signal. An unknown or already completed id is
+   * ignored, as the spec allows; a malformed notification is diagnosed only.
+   */
+  function cancelRequest(params: JsonValue | undefined): void {
+    if (!isJsonObject(params)) {
+      diagnostic("nuxt-skills mcp: ignoring malformed cancellation (params)");
+      return;
+    }
+    const requestId = params["requestId"];
+    if (typeof requestId !== "string" && typeof requestId !== "number") {
+      diagnostic("nuxt-skills mcp: ignoring malformed cancellation (requestId)");
+      return;
+    }
+    const controller = controllerById.get(requestKey(requestId));
+    if (controller === undefined) return;
+    controller.abort(new RequestCancelledFailure());
+  }
+
   function handleNotification(notification: IncomingNotification): void {
-    // notifications/initialized completes the handshake; it has no response
-    // by contract. Unknown notifications are ignored with a bounded
-    // diagnostic: JSON-RPC forbids responding to a notification.
+    // notifications/initialized completes the handshake and
+    // notifications/cancelled aborts a request; neither has a response by
+    // contract. Unknown notifications are ignored with a bounded diagnostic:
+    // JSON-RPC forbids responding to a notification.
+    if (notification.method === "notifications/cancelled") {
+      cancelRequest(notification.params);
+      return;
+    }
     if (notification.method !== "notifications/initialized") {
       diagnostic(`nuxt-skills mcp: ignoring notification: ${notification.method}`);
     }

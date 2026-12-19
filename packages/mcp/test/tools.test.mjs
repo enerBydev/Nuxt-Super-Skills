@@ -38,6 +38,7 @@ import {
   resolveSnapshotDirectory,
   tokenize,
 } from "@nuxt-skills/core";
+import { createToolRuntime, openToolSession } from "../dist/index.js";
 
 const mcpRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serverPath = path.join(mcpRoot, "dist", "index.js");
@@ -64,6 +65,54 @@ function sandbox(t) {
 function pin(box, snapshotId = box.snapshotId) {
   const config = resolveConfig({ overrides: { home: box.home }, cwd: box.project });
   activateSession({ config, snapshotId });
+}
+
+/**
+ * Pad one locked source unit of a corpus copy and recompose the fixture
+ * lockfile (raw bytes, normalized text SHA-256 and the source aggregate), so a
+ * snapshot built from it passes real verification instead of bypassing it.
+ */
+function padCorpusUnit(corpus, totalBytes) {
+  const sourceId = "nuxt-docs";
+  const relative = "docs/routing.md";
+  const unitPath = path.join(corpus, "sources", "content", sourceId, relative);
+  const original = readFileSync(unitPath);
+  const padded = Buffer.concat([original, Buffer.alloc(totalBytes - original.length, 0x61)]);
+  writeFileSync(unitPath, padded);
+  const normalized = padded.toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const fileSha = createHash("sha256").update(Buffer.from(normalized, "utf8")).digest("hex");
+  const lockPath = path.join(corpus, "sources", "registry.lock.json");
+  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+  const entry = lock.sources.find((source) => source.id === sourceId);
+  const file = entry.files.find((candidate) => candidate.path === relative);
+  file.bytes = padded.length;
+  file.sha256 = fileSha;
+  const aggregate = createHash("sha256");
+  const sorted = [...entry.files].sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
+  for (const locked of sorted) {
+    aggregate.update(
+      `${locked.path}\u0000${locked.text ? "text" : "binary"}\u0000${locked.bytes}\u0000${locked.sha256}\n`,
+    );
+  }
+  entry.content_sha256 = aggregate.digest("hex");
+  writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
+  return `sources/content/${sourceId}/${relative}`;
+}
+
+function sandboxWithOversizedUnit(t, totalBytes) {
+  const root = mkdtempSync(path.join(tmpdir(), "nuxt-skills-mcp-oversized-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, "home");
+  const project = path.join(root, "project");
+  mkdirSync(home);
+  mkdirSync(project);
+  const corpus = path.join(root, "corpus");
+  cpSync(CORPUS_ROOT, corpus, { recursive: true });
+  const oversizedId = padCorpusUnit(corpus, totalBytes);
+  const snapshotId = buildSnapshot({ corpusRoot: corpus, storeDir: path.join(home, "snapshots") }).id;
+  return { root, home, project, snapshotId, oversizedId };
 }
 
 function envFor(box, extra = {}) {
@@ -450,7 +499,15 @@ test("get_doc returns a document and its chunk with provenance", async (t) => {
   await withServer(box, async (client) => {
     const skills = toolData(await client.callTool("list_skills"));
     const id = skills.skills[0].id;
-    const document = toolData(await client.callTool("get_doc", { id }));
+    const documentResponse = await client.callTool("get_doc", { id });
+    const document = toolData(documentResponse);
+    // The text block is a summary: the document itself is returned once,
+    // inside structuredContent.content, never duplicated.
+    const summary = documentResponse.result.content[0].text;
+    assert.equal(summary.includes(document.content), false);
+    assert.ok(summary.includes(id));
+    assert.ok(summary.includes(`bytes: ${document.bytes}`));
+    assert.ok(summary.includes("structuredContent.content"));
     assert.equal(document.snapshotId, box.snapshotId);
     assert.equal(document.id, id);
     assert.equal(document.documentId, id);
@@ -553,6 +610,45 @@ test("search_docs filters by source and skill and returns empty results without 
     );
     assert.equal(emptyPacked.pack.reason, "NO_HITS");
     assert.equal(emptyPacked.pack.packedCount, 0);
+  });
+});
+
+test("the search index is built once per pinned server and reused", async (t) => {
+  const box = sandbox(t);
+  pin(box);
+  const runtime = createToolRuntime(
+    openToolSession({ overrides: { home: box.home }, cwd: box.project }),
+  );
+  assert.equal(runtime.session.ok, true);
+  const first = runtime.searchIndex();
+  const second = runtime.searchIndex();
+  assert.equal(second, first, "the same index object is reused, so it was built once");
+  assert.equal(second.index, first.index);
+  assert.ok(first.contentsByChunkId.size > 0);
+  // The cache is per pinned session: another server runtime builds its own.
+  const other = createToolRuntime(
+    openToolSession({ overrides: { home: box.home }, cwd: box.project }),
+  );
+  assert.notEqual(other.searchIndex(), first);
+});
+
+test("get_doc refuses a 16 MiB unit whole with DOCUMENT_TOO_LARGE", async (t) => {
+  const box = sandboxWithOversizedUnit(t, 16 * 1024 * 1024);
+  pin(box);
+  await withServer(box, async (client) => {
+    const response = await client.callTool("get_doc", { id: box.oversizedId });
+    const error = toolError(response);
+    assert.equal(error.code, "DOCUMENT_TOO_LARGE");
+    assert.equal(error.id, box.oversizedId);
+    assert.equal(error.limit, 1_048_576);
+    assert.ok(error.bytes > error.limit, "the reported size is the real oversized content");
+    // The refusal is small: the document is never echoed back.
+    assert.ok(response.result.content[0].text.length < 512);
+    // A normal document still works in the same server.
+    const normal = toolData(
+      await client.callTool("get_doc", { id: "skills/nuxt-routing/SKILL.md" }),
+    );
+    assert.ok(normal.content.length > 0);
   });
 });
 

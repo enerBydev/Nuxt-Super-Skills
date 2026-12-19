@@ -25,7 +25,8 @@
  * snapshot per server (restart to switch), the stdio runner dispatches one
  * frame at a time (so four-in-flight concurrency is a programmatic-API
  * property; stdio responses arrive in request order), and the search index is
- * built per call (no cache can leak between requests).
+ * built once per server over the immutable pinned snapshot and shared
+ * read-only by its requests (no request can change what another observes).
  *
  * The two fixture snapshots are built once per file: they are immutable and
  * every test only reads them. Node runs each test file in its own process, so

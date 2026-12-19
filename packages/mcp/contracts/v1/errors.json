@@ -41,14 +41,15 @@
       ]
     },
     {
-      "id": "unsupported-protocol-version",
+      "id": "malformed-protocol-version",
       "kind": "rpc-error",
       "code": -32001,
-      "message": "Unsupported protocol version",
-      "dataCode": "PROTOCOL_VERSION_UNSUPPORTED",
+      "message": "Invalid protocol version",
+      "dataCode": "PROTOCOL_VERSION_INVALID",
       "dataKeys": [
         "code",
-        "requested",
+        "detail",
+        "field",
         "supported"
       ]
     },
@@ -167,6 +168,45 @@
       "dataKeys": [
         "code",
         "id",
+        "message"
+      ]
+    },
+    {
+      "id": "get-doc-too-large-budget",
+      "kind": "tool-error",
+      "tool": "get_doc",
+      "dataCode": "DOCUMENT_TOO_LARGE",
+      "dataKeys": [
+        "code",
+        "contentTokens",
+        "id",
+        "maxTokens",
+        "message"
+      ]
+    },
+    {
+      "id": "get-doc-too-large-bytes",
+      "kind": "tool-error",
+      "tool": "get_doc",
+      "dataCode": "DOCUMENT_TOO_LARGE",
+      "dataKeys": [
+        "bytes",
+        "code",
+        "id",
+        "limit",
+        "message"
+      ]
+    },
+    {
+      "id": "get-doc-too-large-tokenizer",
+      "kind": "tool-error",
+      "tool": "get_doc",
+      "dataCode": "DOCUMENT_TOO_LARGE",
+      "dataKeys": [
+        "cause",
+        "code",
+        "id",
+        "maxTokens",
         "message"
       ]
     }

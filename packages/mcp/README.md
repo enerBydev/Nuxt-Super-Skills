@@ -43,9 +43,10 @@ snapshot, two clients on it share that pin, and separate instances or
 processes stay isolated (distinct markers prove no mixing); four concurrent
 requests keep their own results; and responses correlate by JSON-RPC id even
 when handlers finish out of order. The isolation unit is the server instance,
-not a connection. Known limits: one snapshot per server (restart to switch),
-the stdio loop dispatches one frame at a time (four-in-flight concurrency is a
-programmatic-API property), and the search index is built per call.
+not a connection. Known limits: one snapshot per server (restart to switch)
+and the stdio loop dispatches one frame at a time (four-in-flight concurrency
+is a programmatic-API property). The search index is built once per server
+over the immutable pinned snapshot and reused by every call.
 
 M3-005 hardens the protocol against adversarial input and bounds its
 echoes. The byte bound is checked first, then the nesting depth is scanned on
@@ -79,9 +80,13 @@ error code changes. The compatibility and
 deprecation policy and the guarded `UPDATE_MCP_CONTRACT`/`ACCEPT_MCP_CONTRACT`
 change process are in `CONTRACT-CHANGELOG.md`.
 
-Supported MCP protocol revisions: `2025-06-18` and `2025-11-25`. An
-`initialize` for any other revision receives a stable JSON-RPC error
-(`-32001`, `PROTOCOL_VERSION_UNSUPPORTED`) instead of an exception.
+Supported MCP protocol revisions: `2025-06-18` and `2025-11-25`. A
+supported revision is echoed; any other well-formed revision is counter-offered
+with `2025-11-25` in a normal `initialize` result, as the MCP lifecycle
+requires. Only a malformed `protocolVersion` is JSON-RPC error `-32001`
+(`PROTOCOL_VERSION_INVALID`). Tool results are bounded: `get_doc` refuses a
+document over the 1 MiB response bound whole (`DOCUMENT_TOO_LARGE`) instead of
+truncating it or serializing it twice.
 
 ## Use
 

@@ -250,22 +250,51 @@ test("initialize negotiates each supported version and declares only tools and r
   }
 });
 
-test("an unsupported protocol version returns a stable protocol error, not a crash", async () => {
+test("an unknown protocol revision is counter-offered with the latest supported version", async () => {
   await withServer(async (client) => {
-    client.send(INITIALIZE(7, "1999-01-01"));
-    const response = await client.nextJson();
-    assertError(response, {
-      id: 7,
-      code: JSON_RPC_ERROR_CODES.PROTOCOL_VERSION_UNSUPPORTED,
-      dataCode: PROTOCOL_ERROR_DATA.PROTOCOL_VERSION_UNSUPPORTED,
-    });
-    assert.equal(response.error.data.requested, "1999-01-01");
-    assert.deepEqual(response.error.data.supported, [...SUPPORTED_PROTOCOL_VERSIONS]);
+    // Old, future and far-future revisions: the lifecycle MUST is to answer
+    // with a normal result carrying a revision the server does support.
+    let id = 0;
+    for (const revision of ["2024-11-05", "2026-07-28", "2099-01-01"]) {
+      id += 1;
+      client.send(INITIALIZE(id, revision));
+      const response = await client.nextJson();
+      assertJsonRpc(response);
+      assert.equal(response.id, id, revision);
+      assert.equal(Object.hasOwn(response, "error"), false, revision);
+      assert.equal(response.result.protocolVersion, LATEST_PROTOCOL_VERSION, revision);
+      assert.ok(SUPPORTED_PROTOCOL_VERSIONS.includes(response.result.protocolVersion), revision);
+      assert.equal(response.result.serverInfo.name, MCP_SERVER_NAME, revision);
+    }
+    // A supported revision is still echoed exactly.
+    client.send(INITIALIZE(id + 1, "2025-06-18"));
+    const supported = await client.nextJson();
+    assert.equal(supported.result.protocolVersion, "2025-06-18");
+    assert.equal(client.child.exitCode, null);
+  });
+});
 
-    // The server survives the rejection and still negotiates a valid version.
-    client.send(INITIALIZE(8, LATEST_PROTOCOL_VERSION));
+test("a malformed protocol version is -32001 and never a crash", async () => {
+  await withServer(async (client) => {
+    let id = 0;
+    for (const revision of [42, null, {}, [], "", "v".repeat(33), "2025-06-18\u0000", "2025-06-18\u0007"]) {
+      id += 1;
+      client.send(INITIALIZE(id, revision));
+      const response = await client.nextJson();
+      assertError(response, {
+        id,
+        code: JSON_RPC_ERROR_CODES.PROTOCOL_VERSION_UNSUPPORTED,
+        dataCode: PROTOCOL_ERROR_DATA.PROTOCOL_VERSION_INVALID,
+      });
+      assert.equal(response.error.message, "Invalid protocol version");
+      assert.equal(response.error.data.field, "protocolVersion");
+      assert.equal(typeof response.error.data.detail, "string");
+      assert.deepEqual(response.error.data.supported, [...SUPPORTED_PROTOCOL_VERSIONS]);
+      assert.equal(JSON.stringify(response).includes("\u0000"), false);
+    }
+    // The server survives every malformed value and still negotiates.
+    client.send(INITIALIZE(id + 1, LATEST_PROTOCOL_VERSION));
     const retry = await client.nextJson();
-    assert.equal(retry.id, 8);
     assert.equal(retry.result.protocolVersion, LATEST_PROTOCOL_VERSION);
     assert.equal(client.child.exitCode, null);
   });
@@ -436,8 +465,6 @@ test("invalid params are rejected with INVALID_PARAMS and a stable field", async
   await withServer(async (client) => {
     const cases = [
       { id: "missing", message: { jsonrpc: "2.0", id: "missing", method: "initialize", params: {} }, field: "protocolVersion" },
-      { id: "type", message: { jsonrpc: "2.0", id: "type", method: "initialize", params: { protocolVersion: 42 } }, field: "protocolVersion" },
-      { id: "long", message: { jsonrpc: "2.0", id: "long", method: "initialize", params: { protocolVersion: "v".repeat(33) } }, field: "protocolVersion" },
       { id: "caps", message: { jsonrpc: "2.0", id: "caps", method: "initialize", params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: "no" } }, field: "capabilities" },
       { id: "client", message: { jsonrpc: "2.0", id: "client", method: "initialize", params: { protocolVersion: LATEST_PROTOCOL_VERSION, clientInfo: [] } }, field: "clientInfo" },
       { id: "array-params", message: { jsonrpc: "2.0", id: "array-params", method: "initialize", params: [] } },
@@ -721,6 +748,7 @@ test("LIMITS is frozen and holds the documented values", () => {
     MAX_DIAGNOSTIC_LENGTH: 512,
     MAX_RESOURCE_BYTES: 262_144,
     MAX_RESOURCE_URI_LENGTH: 1024,
+    MAX_RESPONSE_BYTES: 1_048_576,
   });
   assert.equal(MAX_IN_FLIGHT_REQUESTS, LIMITS.MAX_IN_FLIGHT_REQUESTS);
   assert.equal(REQUEST_TIMEOUT_MS, LIMITS.REQUEST_TIMEOUT_MS);
@@ -815,6 +843,97 @@ test("a handler that exceeds the request timeout is aborted with TIMEOUT", async
   });
   assert.equal(response.error.data.timeoutMs, 25);
   assert.equal(server.inFlight, 0);
+});
+
+test("a synchronous busy handler cannot be preempted by the request timeout", async () => {
+  // Documented limitation: the timeout is a timer on the event loop, so a
+  // handler that blocks the loop past the deadline completes and returns its
+  // result; the timer fires afterwards and finds the request settled.
+  const server = createMcpServer({
+    requestTimeoutMs: 10,
+    handlers: {
+      "test/busy": () => {
+        const end = Date.now() + 60;
+        while (Date.now() < end) {
+          // Block the event loop on purpose.
+        }
+        return { blocked: true };
+      },
+    },
+  });
+  const started = Date.now();
+  const response = await server.handleValue({ jsonrpc: "2.0", id: "busy", method: "test/busy" });
+  assert.ok(Date.now() - started >= 50);
+  assert.equal(Object.hasOwn(response, "error"), false, "the timeout did not interrupt synchronous work");
+  assert.deepEqual(response.result, { blocked: true });
+  assert.equal(server.inFlight, 0);
+});
+
+test("a handler that ignores the abort signal still times out and releases its slot", async () => {
+  let finished = false;
+  const server = createMcpServer({
+    requestTimeoutMs: 10,
+    handlers: {
+      "test/ignore": () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            finished = true;
+            resolve({ late: true });
+          }, 60);
+        }),
+    },
+  });
+  const response = await server.handleValue({ jsonrpc: "2.0", id: "ignore", method: "test/ignore" });
+  assertError(response, {
+    id: "ignore",
+    code: JSON_RPC_ERROR_CODES.TIMEOUT,
+    dataCode: PROTOCOL_ERROR_DATA.TIMEOUT,
+  });
+  assert.equal(server.inFlight, 0, "the slot is released even though the handler keeps running");
+  await delay(80);
+  assert.equal(finished, true);
+});
+
+test("notifications/cancelled aborts the matching in-flight request and writes no response", async () => {
+  let aborted = false;
+  const server = createMcpServer({
+    handlers: {
+      "test/cancel": (_params, context) =>
+        new Promise((resolve) => {
+          context.signal.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              resolve({ aborted: true });
+            },
+            { once: true },
+          );
+        }),
+    },
+  });
+  const pending = server.handleValue({ jsonrpc: "2.0", id: "cancel-me", method: "test/cancel" });
+  await delay(10); // let the handler start and subscribe to its signal
+  const cancellation = await server.handleValue({
+    jsonrpc: "2.0",
+    method: "notifications/cancelled",
+    params: { requestId: "cancel-me", reason: "test" },
+  });
+  assert.equal(cancellation, null, "a notification has no response");
+  assert.equal(await pending, null, "a cancelled request writes no response");
+  assert.equal(aborted, true, "the handler's AbortSignal fired");
+  assert.equal(server.inFlight, 0);
+});
+
+test("a cancellation for an unknown, malformed or completed id is ignored", async () => {
+  const server = createMcpServer();
+  const cancelled = (params) => ({ jsonrpc: "2.0", method: "notifications/cancelled", params });
+  assert.equal(await server.handleValue(cancelled({ requestId: "never-started" })), null);
+  assert.equal(await server.handleValue(cancelled({ requestId: 1.5 })), null);
+  assert.equal(await server.handleValue(cancelled({})), null);
+  assert.equal(await server.handleValue(cancelled({ requestId: {} })), null);
+  assert.equal(await server.handleValue({ jsonrpc: "2.0", method: "notifications/cancelled" }), null);
+  const ping = await server.handleValue({ jsonrpc: "2.0", id: "after", method: "ping" });
+  assert.deepEqual(ping.result, {});
 });
 
 test("serialized responses keep the documented field order", () => {
