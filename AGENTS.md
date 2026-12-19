@@ -52,6 +52,7 @@ npm run build                         # build @nuxt-skills/core into dist/
 npm test                              # build, then node --test
 npm run typecheck                     # tsc --noEmit for core, MCP and CLI
 npm run lint                          # eslint .
+npm run licenses:check                # lockfile SPDX allowlist (dev dependencies included)
 
 # Documentation and tests
 npm run docs:audit                    # audit main + public + internal if present
@@ -129,4 +130,8 @@ Not-tested: Host adapter installation
 - The MCP server is read-only; never add a write, shell or network tool without
   an ADR and explicit approval.
 - Never paste credentials into `.gitmodules`, config, docs, tests or logs.
+- Dependencies: zero runtime dependencies. Adding one needs an ADR, an
+  allowed licence, a size/security justification and an exact pin; the full
+  policy is in `CONTRIBUTING.md`. `npm run licenses:check` blocks an unknown
+  or disallowed licence and `SECURITY.md` holds the threat model.
 - Report vulnerabilities privately as described in `SECURITY.md`; never open a public issue with exploit details.

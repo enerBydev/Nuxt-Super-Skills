@@ -96,6 +96,7 @@ test("the CI workflow runs every quality suite", () => {
     "npm run build",
     "npm run typecheck",
     "npm run lint",
+    "npm run licenses:check",
     "npm test",
     "npm run docs:audit:public",
   ]) {

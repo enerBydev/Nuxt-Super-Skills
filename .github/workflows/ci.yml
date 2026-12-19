@@ -84,6 +84,9 @@ jobs:
       - name: Install locked development dependencies
         run: npm ci
 
+      - name: Check dependency licences
+        run: npm run licenses:check
+
       - name: Verify the Node.js engine contract
         run: |
           node scripts/verify-engines.mjs
