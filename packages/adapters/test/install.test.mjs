@@ -23,7 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { join, relative, sep, win32 } from "node:path";
 import {
   ADAPTER_HOSTS,
   CAPABILITY_LEVELS,
@@ -39,6 +39,9 @@ import {
   renderInstructionBlock,
   uninstallAdapter,
   unifiedDiff,
+  fsyncDirectory,
+  isPortableAbsolutePath,
+  normalizeManifestPath,
   MAX_HOST_FILE_BYTES,
 } from "../dist/index.js";
 
@@ -254,6 +257,40 @@ test("detection recognises the managed content as installed", (t) => {
   assert.equal(detection.installed, true);
 });
 
+test("detection never reports foreign content as installed", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const detection = (host) => detectHosts({ home }).find((entry) => entry.host === host);
+  mkdirSync(join(home, ".claude", "skills"), { recursive: true });
+  assert.equal(detection("claude-code").installed, false, "an empty foreign skills directory is not an install");
+  mkdirSync(join(home, ".claude", "skills", "foreign"), { recursive: true });
+  writeFileSync(join(home, ".claude", "skills", "foreign", "SKILL.md"), "# foreign\n");
+  assert.equal(detection("claude-code").installed, false, "a populated foreign skills directory is not an install");
+  writeFileSync(
+    join(home, ".claude.json"),
+    '{\n  "mcpServers": { "nuxt-skills": { "command": "not-ours" } }\n}\n',
+  );
+  assert.equal(detection("claude-code").installed, false, "a same-named foreign MCP entry is not an install");
+  writeFileSync(
+    join(home, ".claude", "CLAUDE.md"),
+    "<!-- nuxt-skills:begin v=1 tool=0.0.0 host=claude-code hash=sha256:" +
+      "0".repeat(64) +
+      " -->\nbody\n<!-- nuxt-skills:end -->\n",
+  );
+  assert.equal(detection("claude-code").installed, false, "a lookalike marker with a wrong body hash is not an install");
+
+  installAdapter(baseOptions(root));
+  assert.equal(detection("claude-code").installed, false, "opencode's install is not claude-code's");
+  assert.equal(detection("opencode").installed, true);
+
+  // A block managed for another host in this host's file is not this host's install.
+  writeFileSync(
+    join(home, ".claude", "CLAUDE.md"),
+    readFileSync(join(home, ".config", "opencode", "AGENTS.md"), "utf8"),
+  );
+  assert.equal(detection("claude-code").installed, false, "a block for another host does not count");
+});
+
 /* ------------------------------------------------------------------ */
 /* Plan                                                                */
 /* ------------------------------------------------------------------ */
@@ -276,8 +313,9 @@ test("the plan lists every path, carries exact diffs and never writes", (t) => {
   assert.ok(paths.some((path) => path.includes("/adapters/opencode/manifest.json")));
   assert.ok(plan.files.filter((file) => file.role === "backup").length >= 1);
   for (const file of plan.files) {
-    assert.ok(file.path.startsWith("/"), `${file.path} is absolute`);
-    assert.ok(!file.path.includes("\\"), `${file.path} is POSIX`);
+    // Portable absolute path: POSIX (/), drive letter (C:/) or UNC (//host/).
+    assert.match(file.path, /^(?:\/|[A-Za-z]:\/|\/\/[^/]+\/)/, `${file.path} is absolute`);
+    assert.ok(!file.path.includes("\\"), `${file.path} uses POSIX separators`);
   }
   const instruction = plan.files.find((file) => file.role === "instructions");
   assert.equal(instruction.action, "update");
@@ -534,6 +572,17 @@ test("without a skills source the surface is reported as skipped", (t) => {
   assert.match(plan.skills.reason, /no skills source/);
 });
 
+test("an empty skills source is skipped, never reported as installed with zero files", (t) => {
+  const root = sandbox(t);
+  makeHome(root);
+  const empty = join(root, "empty-skills");
+  mkdirSync(empty, { recursive: true });
+  const plan = planAdapterInstall(baseOptions(root, { skillsSource: empty }));
+  assert.equal(plan.skills.status, "skipped");
+  assert.equal(plan.skills.files, 0);
+  assert.match(plan.skills.reason, /no files/);
+});
+
 test("the skills source rejects symlinks and special entries", (t) => {
   const root = sandbox(t);
   makeHome(root);
@@ -722,17 +771,115 @@ test("a tampered manifest cannot make uninstall write outside the host paths", (
   );
 });
 
-test("install drift is reported and force keeps the original backup", (t) => {
+/* ------------------------------------------------------------------ */
+/* Manifest path portability                                           */
+/* ------------------------------------------------------------------ */
+
+test("manifest paths are portable: path.win32 entries normalize to POSIX", () => {
+  const drive = win32.join("C:/Users/Test", ".config", "opencode", "AGENTS.md");
+  assert.equal(drive, "C:\\Users\\Test\\.config\\opencode\\AGENTS.md");
+  assert.equal(normalizeManifestPath(drive), "C:/Users/Test/.config/opencode/AGENTS.md");
+  const unc = win32.join("//server/share", "home", "AGENTS.md");
+  assert.equal(unc, "\\\\server\\share\\home\\AGENTS.md");
+  assert.equal(normalizeManifestPath(unc), "//server/share/home/AGENTS.md");
+  assert.equal(normalizeManifestPath("/home/me/AGENTS.md"), "/home/me/AGENTS.md");
+  assert.equal(normalizeManifestPath("relative/path"), "relative/path");
+  assert.equal(normalizeManifestPath("C:relative"), "C:relative");
+  assert.equal(isPortableAbsolutePath(drive), true);
+  assert.equal(isPortableAbsolutePath(unc), true);
+  assert.equal(isPortableAbsolutePath("/home/me"), true);
+  assert.equal(isPortableAbsolutePath("relative/path"), false);
+  assert.equal(isPortableAbsolutePath("C:relative"), false);
+  assert.equal(isPortableAbsolutePath(""), false);
+});
+
+test("a manifest written with path.win32 entries is parsed and then confined", (t) => {
+  const root = sandbox(t);
+  makeHome(root);
+  const state = join(root, "nuxt-home", "adapters", "opencode");
+  mkdirSync(state, { recursive: true });
+  const manifestPath = join(state, "manifest.json");
+  const manifest = (path) => ({
+    schemaVersion: 1,
+    host: "opencode",
+    toolVersion: "0.0.0",
+    files: [
+      {
+        path,
+        role: "instructions",
+        created: false,
+        originalSha256: "a".repeat(64),
+        originalMode: 0o644,
+        installedSha256: "b".repeat(64),
+        backup: `files/${"a".repeat(64)}.orig`,
+      },
+    ],
+    directories: [],
+  });
+  const options = baseOptions(root);
+  for (const windowsPath of [
+    win32.join("C:/Users/Test", ".config", "opencode", "AGENTS.md"),
+    win32.join("//server/share", "home", ".config", "opencode", "AGENTS.md"),
+  ]) {
+    writeFileSync(manifestPath, `${JSON.stringify(manifest(windowsPath), null, 2)}\n`);
+    assert.throws(
+      () => planAdapterUninstall(options),
+      (error) =>
+        error.code === "ADAPTER_STATE_INVALID" &&
+        /outside the host configuration/.test(error.message) &&
+        error.message.includes(normalizeManifestPath(windowsPath)),
+      `${windowsPath} parses (no "must be absolute") and is rejected by confinement`,
+    );
+  }
+  writeFileSync(manifestPath, `${JSON.stringify(manifest("relative/AGENTS.md"), null, 2)}\n`);
+  assert.throws(
+    () => planAdapterUninstall(options),
+    (error) => error.code === "ADAPTER_STATE_INVALID" && /must be absolute/.test(error.message),
+  );
+});
+
+test("the manifest stores portable POSIX paths and the install round-trips", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const options = baseOptions(root);
+  installAdapter(options);
+  const manifestPath = join(root, "nuxt-home", "adapters", "opencode", "manifest.json");
+  const manifestText = readFileSync(manifestPath, "utf8");
+  const manifest = JSON.parse(manifestText);
+  const paths = [...manifest.files.map((file) => file.path), ...manifest.directories];
+  assert.ok(paths.length > 0);
+  for (const path of paths) {
+    assert.equal(path.includes("\\"), false, `${path} has no backslash`);
+    assert.equal(isPortableAbsolutePath(path), true, `${path} is portable absolute`);
+    assert.equal(normalizeManifestPath(path), path, `${path} is already normalized`);
+  }
+  const second = installAdapter(options);
+  assert.equal(second.installed, false);
+  assert.equal(second.alreadyInstalled, true);
+  assert.equal(readFileSync(manifestPath, "utf8"), manifestText, "the second install leaves the manifest byte-identical");
+  uninstallAdapter(options);
+  assert.equal(existsSync(manifestPath), false);
+  assert.deepEqual(readdirSync(home), [], "the home is empty again");
+});
+
+test("force after drift refreshes the backup: uninstall restores the user's edits", (t) => {
   const root = sandbox(t);
   const home = makeHome(root);
   mkdirSync(join(home, ".config", "opencode"), { recursive: true });
   const instruction = join(home, ".config", "opencode", "AGENTS.md");
-  const original = "# original instructions\n";
-  writeFileSync(instruction, original);
+  const mcp = join(home, ".config", "opencode", "opencode.json");
+  writeFileSync(instruction, "# original instructions\n");
+  writeFileSync(mcp, '{\n  "theme": "dark"\n}\n');
   const options = baseOptions(root);
   installAdapter(options);
-  const installed = readFileSync(instruction, "utf8");
-  writeFileSync(instruction, `${installed}\nuser edit\n`);
+  const installedInstruction = readFileSync(instruction, "utf8");
+  const installedMcp = readFileSync(mcp, "utf8");
+
+  // Edits outside the managed content: neither merge needs a rewrite.
+  const editedInstruction = `${installedInstruction}\nuser edit outside the block\n`;
+  const editedMcp = installedMcp.replace('"theme": "dark"', '"theme": "light"');
+  writeFileSync(instruction, editedInstruction);
+  writeFileSync(mcp, editedMcp);
   const plan = planAdapterInstall(options);
   assert.ok(plan.collisions.some((collision) => collision.kind === "install-drift"));
   assert.throws(
@@ -741,7 +888,31 @@ test("install drift is reported and force keeps the original backup", (t) => {
   );
   installAdapter({ ...options, force: true });
   uninstallAdapter(options);
-  assert.equal(readFileSync(instruction, "utf8"), original, "uninstall still restores the pre-install bytes");
+  assert.equal(
+    readFileSync(instruction, "utf8"),
+    editedInstruction,
+    "the instruction edit survives byte-exactly",
+  );
+  assert.equal(readFileSync(mcp, "utf8"), editedMcp, "the JSONC edit survives byte-exactly");
+});
+
+test("force after an edit inside the managed block restores the pre-force bytes", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const options = baseOptions(root);
+  installAdapter(options);
+  const instruction = join(home, ".config", "opencode", "AGENTS.md");
+  const installed = readFileSync(instruction, "utf8");
+  const tampered = installed.replace(
+    "This host has the Nuxt Super Skills knowledge pack installed.",
+    "Edited by the user.",
+  );
+  assert.notEqual(tampered, installed);
+  writeFileSync(instruction, tampered);
+  installAdapter({ ...options, force: true });
+  assert.notEqual(readFileSync(instruction, "utf8"), tampered, "force rewrites the managed block");
+  uninstallAdapter(options);
+  assert.equal(readFileSync(instruction, "utf8"), tampered, "uninstall restores the pre-force edit");
 });
 
 /* ------------------------------------------------------------------ */
@@ -1113,3 +1284,187 @@ test("a force replacement keeps a leading BOM in the TOML configuration", (t) =>
   uninstallAdapter(options);
   assert.deepEqual(readFileSync(config), original);
 });
+
+
+/* ------------------------------------------------------------------ */
+/* Hardening regressions (ISS-H1-005, issue #107)                      */
+/* ------------------------------------------------------------------ */
+
+test("a JSONC insertion follows the document's dominant terminator", () => {
+  const crlf = '{\r\n  "theme": "dark"\r\n}\r\n';
+  const result = mergeJsonMcp(crlf, ["mcp", "nuxt-skills"], { command: "nuxt-skills" });
+  assert.equal(result.changed, true);
+  assert.ok(!/(^|[^\r])\n/.test(result.text), "no lone LF is introduced");
+  assert.doesNotThrow(() => parseJsonc(result.text));
+  const second = mergeJsonMcp(result.text, ["mcp", "nuxt-skills"], { command: "nuxt-skills" });
+  assert.equal(second.changed, false);
+
+  // Dominant, not first: one LF line in a CRLF document does not flip the style.
+  const mixed = '{\r\n  "a": 1,\r\n  "b": 2\n}\r\n';
+  const merged = mergeJsonMcp(mixed, ["mcp", "nuxt-skills"], { command: "x" });
+  assert.ok(merged.text.includes(",\r\n"), "the inserted separator uses CRLF");
+  assert.equal(merged.text.split("\n").length - 1, merged.text.split("\r\n").length - 1 + 1, "only the pre-existing LF remains");
+});
+
+test("an empty JSONC document keeps its terminator style", () => {
+  const result = mergeJsonMcp("  \r\n", ["mcp", "nuxt-skills"], { command: "nuxt-skills" });
+  assert.equal(result.changed, true);
+  assert.ok(!/(^|[^\r])\n/.test(result.text), "the generated document uses CRLF");
+  assert.doesNotThrow(() => parseJsonc(result.text));
+});
+
+test("a single-segment MCP key path inserts, replaces and is idempotent", () => {
+  const first = mergeJsonMcp('{\n  "theme": "dark"\n}\n', ["mcp"], { command: "nuxt-skills" });
+  assert.equal(first.changed, true);
+  assert.deepEqual(parseJsonc(first.text).value, {
+    theme: "dark",
+    mcp: { command: "nuxt-skills" },
+  });
+  const second = mergeJsonMcp(first.text, ["mcp"], { command: "nuxt-skills" });
+  assert.equal(second.changed, false);
+  const conflict = mergeJsonMcp(first.text, ["mcp"], { command: "other" });
+  assert.equal(conflict.changed, false);
+  assert.ok(conflict.collisions.some((collision) => collision.kind === "mcp-entry" && collision.forceable));
+  const forced = mergeJsonMcp(first.text, ["mcp"], { command: "other" }, { force: true });
+  assert.equal(forced.changed, true);
+  assert.deepEqual(parseJsonc(forced.text).value.mcp, { command: "other" });
+});
+
+test("repeated arrays of tables merge while a real TOML duplicate is refused", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  const config = join(home, ".codex", "config.toml");
+  const original = [
+    'model = "gpt"',
+    "",
+    "[[profiles.work]]",
+    'name = "first"',
+    "",
+    "[profiles.work.sub]",
+    "depth = 1",
+    "",
+    "[[profiles.work]]",
+    'name = "second"',
+    "",
+    "[profiles.work.sub]",
+    "depth = 2",
+    "",
+    "[[profiles.work]]",
+    'name = "third"',
+    "",
+  ].join("\n");
+  writeFileSync(config, original);
+  const options = baseOptions(root, { host: "codex" });
+  installAdapter(options);
+  const installed = readFileSync(config, "utf8");
+  assert.ok(installed.startsWith(original), "the repeated elements are preserved");
+  assert.equal(installed.split("[mcp_servers.nuxt-skills]").length - 1, 1);
+  assert.equal(installAdapter(options).alreadyInstalled, true);
+  uninstallAdapter(options);
+  assert.equal(readFileSync(config, "utf8"), original);
+
+  const duplicate =
+    '[mcp_servers.nuxt-skills]\ncommand = "x"\n\n[profiles.work]\nname = "one"\nname = "two"\n';
+  writeFileSync(config, duplicate);
+  assert.throws(
+    () => installAdapter(options),
+    (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+  );
+  assert.equal(readFileSync(config, "utf8"), duplicate, "the invalid document is left untouched");
+
+  const tableAfterArray = '[[profiles.work]]\nname = "x"\n\n[profiles.work]\nname = "y"\n';
+  writeFileSync(config, tableAfterArray);
+  assert.throws(
+    () => installAdapter(options),
+    (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+  );
+  assert.equal(readFileSync(config, "utf8"), tableAfterArray);
+});
+
+test("a directory fsync failure is reported, not swallowed", (t) => {
+  const root = sandbox(t);
+  const directory = join(root, "durable");
+  mkdirSync(directory);
+  assert.doesNotThrow(() => fsyncDirectory(directory));
+  assert.throws(
+    () => fsyncDirectory(join(root, "missing")),
+    (error) => error.code === "ADAPTER_WRITE_FAILED",
+  );
+});
+
+test("the README usage example imports only real exports", async () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const block = /```js\n([\s\S]*?)```/.exec(readme);
+  assert.ok(block, "the README has a js example");
+  const imports = [...block[1].matchAll(/import\s*\{([^}]+)\}\s*from\s*"@nuxt-skills\/adapters"/g)];
+  assert.ok(imports.length > 0, "the example imports the package");
+  const namespace = await import("../dist/index.js");
+  for (const [, names] of imports) {
+    for (const name of names.split(",").map((entry) => entry.trim()).filter(Boolean)) {
+      assert.equal(name in namespace, true, name + " is a real export");
+    }
+  }
+});
+
+test("a failed forced install never deletes a pre-existing shared backup", (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("running as root: a read-only directory does not fail the write");
+    return;
+  }
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+  const instruction = join(home, ".config", "opencode", "AGENTS.md");
+  const mcp = join(home, ".config", "opencode", "opencode.json");
+  // Identical original bytes: both manifest entries share one backup.
+  writeFileSync(instruction, "{}\n");
+  writeFileSync(mcp, "{}\n");
+  const options = baseOptions(root);
+  installAdapter(options);
+  const backupDirectory = join(root, "nuxt-home", "adapters", "opencode", "files");
+  const backups = readdirSync(backupDirectory);
+  assert.equal(backups.length, 1, "one content-addressed backup is shared");
+  const shared = join(backupDirectory, backups[0]);
+  const sharedBytes = readFileSync(shared);
+  const installedInstruction = readFileSync(instruction, "utf8");
+  // Drift back to exactly the original bytes: the refresh would reuse that backup.
+  writeFileSync(instruction, "{}\n");
+  chmodSync(join(home, ".config", "opencode"), 0o555);
+  try {
+    assert.throws(() => installAdapter({ ...options, force: true }));
+  } finally {
+    chmodSync(join(home, ".config", "opencode"), 0o755);
+  }
+  assert.deepEqual(readFileSync(shared), sharedBytes, "the shared backup survives the rollback");
+  // Undo the drift the failed install could not rewrite, then uninstall.
+  writeFileSync(instruction, installedInstruction);
+  uninstallAdapter(options);
+  assert.equal(readFileSync(instruction, "utf8"), "{}\n");
+  assert.equal(readFileSync(mcp, "utf8"), "{}\n");
+});
+
+test("a failed uninstall restore is rolled back so the retry succeeds", (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("running as root: a write-only directory does not fail the fsync");
+    return;
+  }
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const directory = join(home, ".config", "opencode");
+  mkdirSync(directory, { recursive: true });
+  const instruction = join(directory, "AGENTS.md");
+  writeFileSync(instruction, "# original\n");
+  const options = baseOptions(root);
+  installAdapter(options);
+  // Write+execute: the rename still works but the directory fsync cannot open.
+  chmodSync(directory, 0o300);
+  try {
+    assert.throws(() => uninstallAdapter(options));
+  } finally {
+    chmodSync(directory, 0o755);
+  }
+  uninstallAdapter(options);
+  assert.equal(readFileSync(instruction, "utf8"), "# original\n");
+});
+
