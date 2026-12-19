@@ -1,6 +1,6 @@
 ---
 name: nuxt-super-skills
-description: Router skill that dispatches Nuxt fullstack questions to exactly one of six domain skills.
+description: Router skill that dispatches Nuxt fullstack questions to exactly one of eight domain skills.
 role: router
 triggers:
   - nuxt
@@ -17,6 +17,10 @@ triggers:
   - rutas de servidor
   - pruebas
   - despliegue
+  - modules
+  - content
+  - módulos
+  - contenido
 sources:
   - nuxt-docs
   - nuxt-source
@@ -25,6 +29,7 @@ sources:
   - nitro-docs
   - vitest-docs
   - playwright-docs
+  - nuxt-content-docs
 license: MIT
 ---
 
@@ -147,32 +152,61 @@ the loaded corpus agree.
 | `nuxt-deployment/ci-builds` | nuxt-deployment |
 | `nuxt-deployment/assets-and-public` | nuxt-deployment |
 | `nuxt-deployment/configuration` | nuxt-deployment |
+| `nuxt-modules/define-nuxt-module` | nuxt-modules |
+| `nuxt-modules/module-options` | nuxt-modules |
+| `nuxt-modules/module-meta` | nuxt-modules |
+| `nuxt-modules/install-module` | nuxt-modules |
+| `nuxt-modules/add-component` | nuxt-modules |
+| `nuxt-modules/add-plugin` | nuxt-modules |
+| `nuxt-modules/add-server-handler` | nuxt-modules |
+| `nuxt-modules/nuxt-hooks` | nuxt-modules |
+| `nuxt-modules/build-hooks` | nuxt-modules |
+| `nuxt-modules/kit-utilities` | nuxt-modules |
+| `nuxt-modules/module-templates` | nuxt-modules |
+| `nuxt-modules/layers-and-extends` | nuxt-modules |
+| `nuxt-modules/module-distribution` | nuxt-modules |
+| `nuxt-content/define-content-config` | nuxt-content |
+| `nuxt-content/collections` | nuxt-content |
+| `nuxt-content/collection-schema` | nuxt-content |
+| `nuxt-content/query-collection` | nuxt-content |
+| `nuxt-content/query-builder` | nuxt-content |
+| `nuxt-content/content-renderer` | nuxt-content |
+| `nuxt-content/mdc-components` | nuxt-content |
+| `nuxt-content/prose-components` | nuxt-content |
+| `nuxt-content/content-navigation` | nuxt-content |
+| `nuxt-content/content-sources` | nuxt-content |
+| `nuxt-content/content-utils` | nuxt-content |
+| `nuxt-content/content-deployment` | nuxt-content |
 
 ## Routing rules
 
 1. Classify the question by the artifact being changed, not by the word
    "Nuxt": a page file is routing, a composable call is data, a rendering
-   mode is rendering, a `server/` handler is server, a test file is testing
-   and a build preset or environment variable is deployment.
+   mode is rendering, a `server/` handler is server, a test file is testing,
+   a build preset or environment variable is deployment, a module definition
+   or layer is modules, and a `content/` file or `queryCollection` call is
+   content.
 2. Load exactly one domain skill. If two rows look relevant, choose the row
    that owns the file or command the user will edit or run.
 3. Follow the owning skill's reference pointer for long-form knowledge; do
    not inline another domain's reference.
 4. Hand back to this router when a question spans domains, and answer one
    domain at a time instead of merging two skills.
-5. Never invent a seventh domain: module authoring and content queries are
-   later domains added by their own issue and will be routed here when they
-   exist.
+5. Never invent a domain outside this table: module authoring is
+   `nuxt-modules` and content collections, MDC and content queries are
+   `nuxt-content`.
 
 ## Triggers
 
 English: Nuxt, Vue, routing, pages, layouts, middleware, data fetching,
 `useFetch`, SSR, SSG, hybrid rendering, Nitro, server routes, Vitest,
-Playwright, deployment, preset, runtime config.
+Playwright, deployment, preset, runtime config, module authoring,
+`defineNuxtModule`, layers, Nuxt Content, collections, MDC, `queryCollection`.
 
 Spanish: Nuxt, Vue, enrutamiento, páginas, layouts, middleware, obtención de
 datos, `useFetch`, renderizado, SSR, SSG, renderizado híbrido, Nitro, rutas de
-servidor, Vitest, Playwright, despliegue, preset, configuración de runtime.
+servidor, Vitest, Playwright, despliegue, preset, configuración de runtime,
+módulos, capas, contenido, colecciones, MDC, `queryCollection`.
 
 Triggers are hints and may overlap between skills; the ownership table is the
 authoritative dispatch map.
@@ -180,7 +214,7 @@ authoritative dispatch map.
 ## Sources and licence
 
 Knowledge is derived from `nuxt-docs`, `nuxt-source`, `vue-docs`,
-`vue-router-docs`, `nitro-docs`, `vitest-docs` and `playwright-docs`, declared
-in `sources/registry.toml`. This document is licensed MIT. Each domain skill
+`vue-router-docs`, `nitro-docs`, `vitest-docs`, `playwright-docs` and
+`nuxt-content-docs`, declared in `sources/registry.toml`. This document is licensed MIT. Each domain skill
 and reference declares its own licence and, for references, its verification
 date.

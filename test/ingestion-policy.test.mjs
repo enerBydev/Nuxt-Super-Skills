@@ -409,7 +409,7 @@ test("an unchanged re-read writes nothing", async () => {
 test("the shipped registry has no drift", async () => {
   const result = await run(repoRoot, { mode: "check" });
   assert.equal(result.code, 0, result.stdout + result.stderr);
-  assert.match(result.stdout, /no drift: 7 source/);
+  assert.match(result.stdout, /no drift: 8 source/);
 });
 
 test("the argument grammar enforces one mode and the network rules", () => {

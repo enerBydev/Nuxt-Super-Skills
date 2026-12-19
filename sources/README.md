@@ -10,6 +10,7 @@ documented in `docs/public/API.md` section 9.
 | ID | Upstream | Licence | Local digest |
 | --- | --- | --- | --- |
 | `nitro-docs` | <https://nitro.build/> | MIT | [overview](content/nitro-docs/digest/overview.md) |
+| `nuxt-content-docs` | <https://content.nuxt.com/> | MIT | [overview](content/nuxt-content-docs/digest/overview.md) |
 | `nuxt-docs` | <https://nuxt.com/docs> | MIT | [overview](content/nuxt-docs/digest/overview.md) |
 | `nuxt-source` | <https://github.com/nuxt/nuxt> | MIT | [overview](content/nuxt-source/digest/overview.md) |
 | `playwright-docs` | <https://playwright.dev/docs/intro> | Apache-2.0 | [overview](content/playwright-docs/digest/overview.md) |

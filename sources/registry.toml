@@ -1,8 +1,8 @@
 # Canonical source registry for the Nuxt Super Skills knowledge pack.
 #
-# Seven upstream source families back the initial Nuxt skill package. Each
-# entry is declared once; the lockfile sources/registry.lock.json references
-# exactly these IDs.
+# Eight upstream source families back the Nuxt skill package. Each entry is
+# declared once; the lockfile sources/registry.lock.json references exactly
+# these IDs.
 #
 # Offline honesty note: this repository was built without network access, so
 # no upstream ref was fetched. `repo` is therefore omitted and `ref_policy` is
@@ -19,6 +19,18 @@ title = "Nitro documentation"
 package = "nitro"
 kind = "official-docs"
 url = "https://nitro.build/"
+license = "MIT"
+paths = ["digest/"]
+ref_policy = "default-branch"
+trust = "official"
+ingest = "reviewed"
+
+[[source]]
+id = "nuxt-content-docs"
+title = "Nuxt Content documentation"
+package = "nuxt-content"
+kind = "official-docs"
+url = "https://content.nuxt.com/"
 license = "MIT"
 paths = ["digest/"]
 ref_policy = "default-branch"

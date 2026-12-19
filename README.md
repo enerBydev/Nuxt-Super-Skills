@@ -18,7 +18,7 @@ versioned BM25 ranking, deterministic token-budget packing with
 provenance, provenance resolution that turns a source ID into a
 canonical record and a stable citation, and a determinism suite that runs the
 full offline pipeline in separate processes under different locales, time
-zones and file creation orders and compares raw output bytes. The initial Nuxt skill package (router, six domain skills, six references,
+zones and file creation orders and compares raw output bytes. The Nuxt skill package (router, eight domain skills, eight references,
 source registry and lockfile) is canonical content in this repository. The
 runtime CLI has its M2 skeleton and ten commands: `init` (create the
 project configuration and session pin offline), `list`, `get` and `search`
@@ -271,7 +271,7 @@ for public work: public tests and builds never require it.
 
 ## Knowledge pack
 
-The canonical content is the router plus six domain skills, each with one
+The canonical content is the router plus eight domain skills, each with one
 long-form reference, backed by a declared source registry:
 
 - Router and topic-ownership table: [skills/SKILL.md](skills/SKILL.md)
@@ -280,13 +280,17 @@ long-form reference, backed by a declared source registry:
   [nuxt-rendering](skills/nuxt-rendering/SKILL.md),
   [nuxt-server](skills/nuxt-server/SKILL.md),
   [nuxt-testing](skills/nuxt-testing/SKILL.md),
-  [nuxt-deployment](skills/nuxt-deployment/SKILL.md)
+  [nuxt-deployment](skills/nuxt-deployment/SKILL.md),
+  [nuxt-modules](skills/nuxt-modules/SKILL.md),
+  [nuxt-content](skills/nuxt-content/SKILL.md)
 - References: [pages and layouts](references/nuxt-routing/pages-and-layouts.md),
   [useFetch](references/nuxt-data/use-fetch.md),
   [SSR, SSG and hybrid rendering](references/nuxt-rendering/ssr-ssg-hybrid.md),
   [Nitro handlers](references/nuxt-server/nitro-handlers.md),
   [unit and e2e testing](references/nuxt-testing/unit-and-e2e.md),
-  [presets and environment](references/nuxt-deployment/presets-and-env.md)
+  [presets and environment](references/nuxt-deployment/presets-and-env.md),
+  [module authoring](references/nuxt-modules/authoring.md),
+  [content queries](references/nuxt-content/content-queries.md)
 - Source registry, lockfile and locked digests: [sources/README.md](sources/README.md)
 
 Refresh the registry with `npm run ingest:check`, `npm run ingest:update` and
