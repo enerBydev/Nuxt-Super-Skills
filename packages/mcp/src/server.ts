@@ -48,7 +48,7 @@ import {
   type JsonValue,
   type LineFrame,
 } from "./protocol.js";
-import type { OpenSnapshotOptions } from "@nuxt-skills/core";
+import type { Observability, OpenSnapshotOptions, SpanHandle } from "@nuxt-skills/core";
 import {
   TOOL_PARAMS_ERROR_CODES,
   ToolInputError,
@@ -110,6 +110,53 @@ function compareStrings(left: string, right: string): number {
   return 0;
 }
 
+/** Methods that may appear in a span attribute; anything else is "unknown". */
+const OBSERVED_METHODS: ReadonlySet<string> = new Set([
+  "initialize",
+  "ping",
+  "tools/list",
+  "tools/call",
+  "resources/list",
+  "resources/read",
+]);
+
+/** Bounded method label: a request-controlled method never reaches an attribute raw. */
+function methodLabel(method: string): string {
+  return OBSERVED_METHODS.has(method) ? method : "unknown";
+}
+
+/** Bounded tool label: a known tool name, "unknown" or null outside tools/call. */
+function toolLabel(params: JsonValue | undefined): string | null {
+  if (!isJsonObject(params)) return null;
+  const name = params["name"];
+  if (typeof name !== "string") return null;
+  return findTool(name) === undefined ? "unknown" : name;
+}
+
+const STABLE_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** Stable code carried by a JSON-RPC error response, or "MCP_ERROR". */
+function errorCodeOf(response: JsonRpcResponse | null): string {
+  if (response === null || !("error" in response)) return "MCP_ERROR";
+  const data = response.error.data;
+  if (isJsonObject(data)) {
+    const code = data["code"];
+    if (typeof code === "string" && STABLE_ERROR_CODE.test(code)) return code;
+  }
+  return "MCP_ERROR";
+}
+
+/** Stable code of a thrown failure, bounded to the documented label shape. */
+function stableErrorCode(error: unknown, fallback: string): string {
+  if (error instanceof ToolInputError) return error.code;
+  if (error instanceof ResourceError) return error.code;
+  if (error !== null && typeof error === "object" && "code" in error) {
+    const code: unknown = (error as { readonly code?: unknown }).code;
+    if (typeof code === "string" && STABLE_ERROR_CODE.test(code)) return code;
+  }
+  return fallback;
+}
+
 export interface InitializeResult {
   readonly protocolVersion: string;
   readonly capabilities: typeof MCP_CAPABILITIES;
@@ -150,6 +197,12 @@ export interface McpServerOptions {
   readonly handlers?: Readonly<Record<string, McpHandler>>;
   /** Receives bounded diagnostics (never protocol output). */
   readonly onDiagnostic?: (line: string) => void;
+  /**
+   * Optional local observability recorder. When absent the server records
+   * nothing and behaves exactly as before; when present it emits only the
+   * catalog events and spans of docs/public/OBSERVABILITY.md.
+   */
+  readonly observability?: Observability | null;
 }
 
 export interface McpServer {
@@ -312,6 +365,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
   const maxInFlight = options.maxInFlightRequests ?? MAX_IN_FLIGHT_REQUESTS;
   const maxResourceBytes = options.maxResourceBytes ?? MAX_RESOURCE_BYTES;
   const diagnostic = options.onDiagnostic ?? (() => {});
+  const observability = options.observability ?? null;
   const toolRuntime = createToolRuntime(openToolSession(options.snapshot ?? {}));
   const handlers = new Map<string, McpHandler>([
     ["initialize", (params) => initializeResult(params, serverVersion)],
@@ -429,7 +483,89 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     idleWaiters.clear();
   }
 
-  async function dispatch(request: IncomingRequest): Promise<JsonRpcResponse | null> {
+  /**
+   * One `mcp.request` root span per request plus its catalog events and
+   * metrics. Concurrent requests are siblings: the span is passed explicitly
+   * instead of relying on a stack. Telemetry never changes the response.
+   */
+  async function tracedDispatch(request: IncomingRequest): Promise<JsonRpcResponse | null> {
+    const method = methodLabel(request.method);
+    const tool = request.method === "tools/call" ? toolLabel(request.params) : null;
+    let requestSpan: SpanHandle | null = null;
+    if (observability !== null) {
+      try {
+        requestSpan = observability.startSpan("mcp.request", { method, tool }, { parent: null });
+        observability.log("mcp.request.started", { method, tool }, { span: requestSpan });
+      } catch {
+        requestSpan = null;
+      }
+    }
+    let response: JsonRpcResponse | null = null;
+    try {
+      response = await dispatch(request, requestSpan);
+      return response;
+    } finally {
+      if (observability !== null) {
+        try {
+          const failed = response === null || "error" in response;
+          const errorCode = failed ? errorCodeOf(response) : null;
+          if (failed) {
+            observability.log(
+              "mcp.request.failed",
+              { method, errorCode: errorCode ?? "MCP_ERROR" },
+              { span: requestSpan },
+            );
+          } else {
+            observability.log("mcp.request.completed", { method, tool }, { span: requestSpan });
+          }
+          if (requestSpan !== null) {
+            const record = requestSpan.finish();
+            if (tool !== null) {
+              observability.count("nss_mcp_request_total", {
+                tool,
+                status: failed ? "error" : "ok",
+              });
+              observability.observe("nss_mcp_request_duration_ms", record.durationMs, { tool });
+            }
+          }
+          if (failed) {
+            observability.count("nss_error_total", { code: errorCode ?? "MCP_ERROR" });
+          }
+        } catch {
+          // Telemetry never changes the protocol outcome.
+        }
+      }
+    }
+  }
+
+  /** Finish one `mcp.tool` span and its catalog event; never throws. */
+  function finishToolSpan(
+    span: SpanHandle | null,
+    tool: string | null,
+    status: "ok" | "error",
+    errorCode: string | null,
+  ): void {
+    if (observability === null || tool === null) return;
+    try {
+      if (status === "ok") {
+        observability.log("mcp.tool.completed", { tool }, { span });
+      } else {
+        observability.log(
+          "mcp.tool.failed",
+          { tool, errorCode: errorCode ?? "MCP_TOOL_ERROR" },
+          { span },
+        );
+      }
+      span?.finish({ status });
+    } catch {
+      // Telemetry never changes the protocol outcome.
+    }
+  }
+
+  async function dispatch(
+    request: IncomingRequest,
+    requestSpan: SpanHandle | null,
+  ): Promise<JsonRpcResponse | null> {
     if (inFlight >= maxInFlight) {
       return serverError(request.id, JSON_RPC_ERROR_CODES.BUSY, "Server busy", {
         code: PROTOCOL_ERROR_DATA.BUSY,
@@ -442,12 +578,27 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
     try {
       const handler = handlers.get(request.method);
       if (handler === undefined) return methodNotFound(request.id, request.method);
-      const result = await runWithTimeout(
-        () => handler(request.params, { signal: controller.signal }),
-        requestTimeoutMs,
-        controller,
-      );
-      return successResponse(request.id, result);
+      const tool = request.method === "tools/call" ? toolLabel(request.params) : null;
+      let toolSpan: SpanHandle | null = null;
+      if (observability !== null && tool !== null) {
+        try {
+          toolSpan = observability.startSpan("mcp.tool", { tool }, { parent: requestSpan });
+        } catch {
+          toolSpan = null;
+        }
+      }
+      try {
+        const result = await runWithTimeout(
+          () => handler(request.params, { signal: controller.signal }),
+          requestTimeoutMs,
+          controller,
+        );
+        finishToolSpan(toolSpan, tool, "ok", null);
+        return successResponse(request.id, result);
+      } catch (error) {
+        finishToolSpan(toolSpan, tool, "error", stableErrorCode(error, "MCP_TOOL_ERROR"));
+        throw error;
+      }
     } catch (error) {
       // A shutdown aborted this request: stay silent instead of reporting a
       // failure the client did not cause. A request timeout is still reported.
@@ -536,7 +687,7 @@ export function createMcpServer(options: McpServerOptions = {}): McpServer {
       diagnostic(`nuxt-skills mcp: ignoring response for unknown id: ${String(message.id)}`);
       return null;
     }
-    return dispatch(message);
+    return tracedDispatch(message);
   }
 
   async function handleLine(line: string): Promise<string | null> {
@@ -679,6 +830,7 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
     }
   };
   const server = createMcpServer({ ...options, onDiagnostic: diagnose });
+  const observability = options.observability ?? null;
   let streamFailed = false;
   let readerError: unknown = null;
   let shutdownReason: ShutdownReason | null = null;
@@ -691,6 +843,22 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
   const failed = new Promise<typeof FAILED>((resolve) => {
     resolveFailure = () => resolve(FAILED);
   });
+
+  /** Emit the one shutdown event, flush the sinks and return the exit code. */
+  const finishServer = (exitCode: number): number => {
+    if (observability !== null) {
+      try {
+        observability.log("mcp.server.shutdown", {
+          reason: shutdownReason ?? "none",
+          exitCode,
+        });
+        observability.flush();
+      } catch {
+        // Telemetry never changes the server outcome.
+      }
+    }
+    return exitCode;
+  };
 
   const beginShutdown = (reason: ShutdownReason): void => {
     if (shutdownReason !== null) {
@@ -777,11 +945,11 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
     startLookahead();
     while (true) {
       if (shutdownReason === "signal") break;
-      if (streamFailed) return 1;
+      if (streamFailed) return finishServer(1);
       const frame = queuedFrames.shift();
       if (frame === undefined) {
         if (readerDone) break;
-        if (lookahead !== null && isStop(await raceStop(lookahead))) return 1;
+        if (lookahead !== null && isStop(await raceStop(lookahead))) return finishServer(1);
         continue;
       }
       startLookahead();
@@ -791,20 +959,20 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
           limit: MAX_MESSAGE_BYTES,
         });
         const oversized = await raceStop(writeLine(io.stdout, serializeMessage(response)));
-        if (isStop(oversized) || oversized === false) return 1;
+        if (isStop(oversized) || oversized === false) return finishServer(1);
         continue;
       }
       if (frame.kind === "invalid-utf8") {
         const decoded = await raceStop(writeLine(io.stdout, serializeMessage(parseError())));
-        if (isStop(decoded) || decoded === false) return 1;
+        if (isStop(decoded) || decoded === false) return finishServer(1);
         continue;
       }
       if (frame.text.trim() === "") continue;
       const response = await raceStop(server.handleLine(frame.text));
-      if (isStop(response)) return 1;
+      if (isStop(response)) return finishServer(1);
       if (response !== null) {
         const written = await raceStop(writeLine(io.stdout, response));
-        if (isStop(written) || written === false) return 1;
+        if (isStop(written) || written === false) return finishServer(1);
       }
     }
     // A destroyed stdin rejects after a signal; that is the requested stop,
@@ -812,9 +980,9 @@ export async function runMcpServer(io: McpServerIo, options: McpServerOptions = 
     if (readerError !== null && shutdownReason === null) {
       const detail = readerError instanceof Error ? readerError.message : "unknown transport error";
       diagnose(`nuxt-skills mcp: transport failure: ${detail}`);
-      return 1;
+      return finishServer(1);
     }
-    return streamFailed ? 1 : 0;
+    return finishServer(streamFailed ? 1 : 0);
   } finally {
     if (graceTimer !== undefined) clearTimeout(graceTimer);
     process.removeListener("SIGTERM", onSignal);

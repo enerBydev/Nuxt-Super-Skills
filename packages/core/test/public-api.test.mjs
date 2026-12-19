@@ -69,6 +69,7 @@ const DOCUMENTED_MODULES = new Set([
   "./pack.js",
   "./provenance.js",
   "./snapshot-context.js",
+  "./observability.js",
 ]);
 
 /** Group order in src/index.ts and in the contract documentation. */
@@ -91,6 +92,7 @@ const DOCUMENTED_GROUP_ORDER = Object.freeze([
   "pack",
   "provenance",
   "snapshot-context",
+  "observability",
 ]);
 
 function compareStrings(left, right) {

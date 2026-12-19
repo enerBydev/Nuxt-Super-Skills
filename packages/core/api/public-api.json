@@ -1,6 +1,6 @@
 {
   "package": "@nuxt-skills/core",
-  "apiVersion": "1.1.0",
+  "apiVersion": "1.2.0",
   "schemaVersion": 1,
   "entryPoint": ".",
   "stability": "stable",
@@ -9,6 +9,18 @@
       "kind": "type",
       "group": "session",
       "declaration": "sha256:dface070720a7cd434127050f16c6a8fdd6b65a1aacc9ffd2a345d3d096b4612",
+      "value": null
+    },
+    "AttributeValue": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:c3d83356904a2d67ca9b2ed9b657de45999a8f10b354a31958af74ac46b759ab",
+      "value": null
+    },
+    "Attributes": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:f998598b21e2aa4acf83205c9c9bda9ce7c6e2e8552b4d4b101bb1fba7090639",
       "value": null
     },
     "BM25_B": {
@@ -239,6 +251,18 @@
       "declaration": "sha256:0990b6079a51388aa2507628623ac6ef505a9ff8df1d9886492e60b046474d8a",
       "value": "sha256:7b19fe3a4d26ad381f7a720d79e160896e923868d0c9f31da36c530bc227d153"
     },
+    "FileSink": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:148df1d82f8deeaebd1b0ced15944b1a007e8ed87eafa57122e032bd18f8abd4",
+      "value": null
+    },
+    "FileSinkOptions": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:87239f4b03905253f15e362e622a49afec8dcecc18de8fa8c5b80eb7567f6d18",
+      "value": null
+    },
     "FsSafeError": {
       "kind": "value+type",
       "group": "fs-safe",
@@ -431,6 +455,18 @@
       "declaration": "sha256:f3b625c46086bf5800ce744353b1cd53a3e6924a0ef3445f602952ee5f738583",
       "value": null
     },
+    "LOG_EVENT_CATALOG": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:3f1983766e6a980e1f71bf4c4510737d8065f5353f00d4a8a59b4184492b906d",
+      "value": "sha256:e662497d119bfb34944a023a586ee25ca4ab28756a2e9eb13750d8588fe845ba"
+    },
+    "LOG_LEVELS": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:ce28d5f8cb71bf7b1ab72fc8882ac2ce73494d620296b44e4c5cc3f5f72b0447",
+      "value": "sha256:e008450c4f5007b8ef1c5396a8ac853e55e4c910fc55455522026e56854cbd08"
+    },
     "LicenseClassification": {
       "kind": "type",
       "group": "registry",
@@ -453,6 +489,126 @@
       "kind": "type",
       "group": "registry",
       "declaration": "sha256:8363c5dbc6bfee88ae1813bd5c5ee0c5c8f8b08fab9cbdaf7da4edde1cca2640",
+      "value": null
+    },
+    "LogContext": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:2bd9c86ee40ec0d3d1e0cab9bbd2996441581540f3cdcee1dc555c24665e6233",
+      "value": null
+    },
+    "LogEventDefinition": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:e8a26d617bac7284d1d55eb95bfbc374a98efe04b6595206807eb05cad40a7fc",
+      "value": null
+    },
+    "LogLevel": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:2eac3ae5f9986671f1c636e5f414a0102ffd4e273235405722a2dbf283851307",
+      "value": null
+    },
+    "LogRecord": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:8155cf2e57bc9def05b3d226b336b46572c7efb296dd9a4f8e9ff235e7b619b6",
+      "value": null
+    },
+    "METRIC_CATALOG": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:36b4f31fb215e2f50782e2cb848cbf3baeb892646dd1f7607bae5f63aa4f5362",
+      "value": "sha256:91f85e66dc031936ee5d8a4f79b1a3ea954ab18888819582ffc7a8e086241df4"
+    },
+    "MemorySink": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:4015d7861089c0fcf830a681d5f28336c9d35d82f726e7beb8768c64e1c9ef74",
+      "value": null
+    },
+    "MetricDefinition": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:ef2787bcfd5aa4838349ca605ec17ef40535cf93fa456caa53acbc6ddc7e89e4",
+      "value": null
+    },
+    "MetricRecord": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:0def37906c6626351010f37c00d23066384a249bef92a868fdab50aa19c28a6d",
+      "value": null
+    },
+    "MetricType": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:1c43f17d63016fc2076239995e44eedd16c87176a4f5e5ae3d94f9b48aa02ca0",
+      "value": null
+    },
+    "OBSERVABILITY_ERROR_CODES": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:8bb1180334bd2d6aa8dde79a628afab01ef88fe1c22feb8df4a64cc4be9c0e7b",
+      "value": "sha256:680fdf8664bc4bb61ff95ae2ab007c2d602215e9565c09960e2baa8466523bd6"
+    },
+    "OBSERVABILITY_LIMITS": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:5b091084f1c3dfbafb2452b8577b4f03365640610f8d729124abdbfefcc3ecd7",
+      "value": "sha256:7073458ab713fdcadde6d080e4fafaa6d8d23748de725522aaf81d5632b7a1cf"
+    },
+    "OBSERVABILITY_SCHEMA_VERSION": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:eefd01d2eef643454ba9967ddea3cc2fb879fe544da1e67803e93ecfe70696f8",
+      "value": "sha256:ec5405d1c920ea6f9d439e665c075e1c2e433b412e99510e7847309ada7a431e"
+    },
+    "OBSERVABILITY_SIGNALS": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:45d2d44858323cad9db63c4cdfa825bcdddc713de090cd2af7854a42204e0396",
+      "value": "sha256:78bae893b913b4435cbc6ac8a7907296a2a18bd3b139c613636690fe487fc666"
+    },
+    "Observability": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:ce10a5c97b5c2277bb2f65e9ac3fcf30ff845f0ce4a18fede1098c3a7308a138",
+      "value": null
+    },
+    "ObservabilityError": {
+      "kind": "value+type",
+      "group": "observability",
+      "declaration": "sha256:07ed775124ece7ba24210adb9caa1526bcbc4b291a2f451f1d341df67a9bec5c",
+      "value": "sha256:6819e21cc0bcf7c28a080f8ce2386f42b773ac534368029eacd0adc7e36ecfc5"
+    },
+    "ObservabilityErrorCode": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:bf782c23e8edeba67fd9730ad8222b086dfc0798bd8213ad3ba85e21aa96f084",
+      "value": null
+    },
+    "ObservabilityErrorDetails": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:aaa9a80b9cf3fb66cca816e22f45bd9bbd69c244e79589b9b86ea8aef266267a",
+      "value": null
+    },
+    "ObservabilityOptions": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:d2de2031630529aeac07e988b852cf74bb77a6809b7e746e58f83a19addc75ff",
+      "value": null
+    },
+    "ObservabilitySignal": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:fe0d381c29cd0a1757438bd3c13b67cfc483b3cf63898bd13920ac709a33185f",
+      "value": null
+    },
+    "ObservabilitySink": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:6908a95837ab98503584ed635ab9c344fb4049a8728b6dd3bf5a915cbabc3a00",
       "value": null
     },
     "OpenSnapshotOptions": {
@@ -773,6 +929,12 @@
       "declaration": "sha256:2b1aab15af83805e4218f94fc880320e5ee669607ab0e3df9f2fd1ac3c975e4d",
       "value": "sha256:eb14a3790f1d9471b5a9292c1d32465e584e506b0bf1b8a1d387b463df96f97f"
     },
+    "REDACTION_MARKER": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:2c8744fe815d8c0d919f5c682a7efd2403b0a5679b9db8d7ed53d13dcf7f2e7c",
+      "value": "sha256:83cca5fcd43e58df012795f4bb2cbac897d3e42c7d7c70a9b833dc433a7cae0a"
+    },
     "REF_POLICIES": {
       "kind": "value",
       "group": "registry",
@@ -831,6 +993,12 @@
       "kind": "type",
       "group": "ranking",
       "declaration": "sha256:37f436c55a9c3c23eeea53b29edbca533211e4cfb091c8a7248ad6d11e47730b",
+      "value": null
+    },
+    "RedactionOptions": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:7ee3835f93c136474e7396ed130455bd61b8b3d3096ba94d9df80c878720b67c",
       "value": null
     },
     "RefPolicy": {
@@ -928,6 +1096,18 @@
       "group": "schema",
       "declaration": "sha256:218e4bc48ccc5e9018231821b76a02c0d6e936b988afc0236cac6268fd46e4e5",
       "value": "sha256:ec5405d1c920ea6f9d439e665c075e1c2e433b412e99510e7847309ada7a431e"
+    },
+    "SECRET_ENV_NAME_PATTERN": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:91da3f9698556482c07521e83d9c3cdb046bfc904c9e65877e125e5d260c0927",
+      "value": "sha256:66ea1ce698ec16a6a8859b9de26de1e7e2b0fdcf0e4a58e6cc26f4ac15ee93a6"
+    },
+    "SECRET_KEY_PATTERN": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:7d9565ecd499168b4a5a97dca50d500efd97a320b35f7af80ad88a6bbebd5a42",
+      "value": "sha256:4ff56801f79338deab29d47b26cf4534e611894bc1ebc7d8971ca77eb5f7bdf9"
     },
     "SESSION_DIRECTORY_NAME": {
       "kind": "value",
@@ -1084,6 +1264,12 @@
       "group": "registry",
       "declaration": "sha256:446101927a63a8bfd73edf2c450d40df866d87dc1894ed2e912ef82e007755ea",
       "value": "sha256:f0388d7171ce7ca6634b67ec1bb2c00f519407ef7beb2c5e545fc44836fba495"
+    },
+    "SPAN_CATALOG": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:b2b3d689b542b0587e292501d74a7e64881279f9a1e9f4c6c1cb9e51052d6dff",
+      "value": "sha256:aa848de62c431e64a51a118a3f55f19cf00c364f124388a34c9b6cd8a64d8c61"
     },
     "SchemaDescriptor": {
       "kind": "type",
@@ -1337,6 +1523,24 @@
       "declaration": "sha256:a8e33b623a3a061d04d987639bba8cc247c51f58c9777d2d6a9d911ce339bc47",
       "value": null
     },
+    "SpanDefinition": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:ed4e8443baf0e9d961ca788936470921557a681613fa564ca2e3d87ab7c36d82",
+      "value": null
+    },
+    "SpanHandle": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:f0cc5ab12d830626261607c788be72e1ab927181003b6225f47ad0788e6f907e",
+      "value": null
+    },
+    "SpanRecord": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:b185b294889c941c7039545f73d55268b145249e48e4e80910e03988ac0a7aa7",
+      "value": null
+    },
     "StageSnapshotOptions": {
       "kind": "type",
       "group": "snapshot",
@@ -1347,6 +1551,12 @@
       "kind": "type",
       "group": "snapshot",
       "declaration": "sha256:8bd6fd8f5d1ea77fcd74c6e4aa8ca20dc5d62de85d42abd9e3c8171909253e5b",
+      "value": null
+    },
+    "StartSpanOptions": {
+      "kind": "type",
+      "group": "observability",
+      "declaration": "sha256:92f2535a59ec0d98ac4820c266de449cabba38c0bff2bc3f998459895997ff94",
       "value": null
     },
     "StoredSnapshot": {
@@ -1511,6 +1721,12 @@
       "declaration": "sha256:4421de1f7175076e5d3f3296fead2d691ed550c36865ba32793b57ed7555154a",
       "value": "sha256:1caf05325a5992a8e72af898aa7fad6cbfd439f444bffe9bd297b788ce5c369d"
     },
+    "collectSecretEnvValues": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:6872ce0bc15cbbee30702f865d099c4bc2b0ae2f640fcfd5e48f6d4aacead115",
+      "value": "sha256:2d34ba64ffa36d81605658c26d42c96934687f9579fc8b6e45893461144f1eab"
+    },
     "commitSnapshot": {
       "kind": "value",
       "group": "snapshot",
@@ -1534,6 +1750,30 @@
       "group": "config",
       "declaration": "sha256:ce261a4ebb126435c6701de0535b15d9ce997d3f2e0d9300d29c81d37a3919c7",
       "value": "sha256:d632920a3fd7711f9df7796eddb568fa3be7f10951a04e2540c02a8d4e9ebd80"
+    },
+    "createFileSink": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:a2c634bfd1794767cbe2520603c326079063f0a0eec20801ffa83d551a9ba3f6",
+      "value": "sha256:41b26b706a020c7f437fbc17a9e90660022769b2c36386d5ecfbe193491fc4c6"
+    },
+    "createLogLineSink": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:9d7fefa114c93c8aa7328c827f8367984832b1fa3666667dadfa7716e00c0758",
+      "value": "sha256:5a4b1b0bfbbcaf809d0ac58659078e9660039e6e0fe2a581a2d842715de4e18f"
+    },
+    "createMemorySink": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:1ee871fcb0d7e16d2f28dec1cba7ce2e6690bd89194573e34ccc0330b1b1a1ff",
+      "value": "sha256:33cace797acbea510df7614468a3d51eade01775e04546ddc6b4f7f130d21dd9"
+    },
+    "createObservability": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:93203953416919263346faf44c169ba0e04b033420fc92ea44e0d325a3dbee89",
+      "value": "sha256:930bdb185098afb58ab9bd04c60db09aa3ec043ea2481ecd156ec5513187c207"
     },
     "createPrivateDirectory": {
       "kind": "value",
@@ -1672,6 +1912,12 @@
       "group": "json",
       "declaration": "sha256:d5e115090920688e369111b024be95aea86c9c7313ee0849bd5610537e259af0",
       "value": "sha256:05570484e420fcef028f90bdbd388cd1592b2e9abd7033ee786da58bcfc06dad"
+    },
+    "isObservabilityError": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:93664060254005028352fcc0d3878e5fd6cad132261f29ea694650083ff4054d",
+      "value": "sha256:872d9fb22dbf173ad08cdde1d502396d9d10057d8e8ad91621ffe3b31dd864ca"
     },
     "isPackError": {
       "kind": "value",
@@ -1955,6 +2201,18 @@
       "declaration": "sha256:29699be2e76a14934a9fa0d395825f45e5a5b2db44c0fa354a89b6904193a7d6",
       "value": "sha256:d99ece4e192a7d21255148f034a8c46f545d29ab1f977a8b530d3a091e5e6bfc"
     },
+    "redactAttributes": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:6be0f0576aafab81f601732977ba96fa8d04c186a78ca52b3f4433c763aa247b",
+      "value": "sha256:a865bf1ace428ab940b3d23fa4169019ac4e9c3088ec84e6a4644235717f6900"
+    },
+    "redactText": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:2fa5e337c01c50fa7fad7d05bae59ba1fda5f77be2290c3c20169018f1083576",
+      "value": "sha256:95044bcdfd63f1c19a41c453ed7d89988bcb65ebcee2dcd9a89b8f05fc06e773"
+    },
     "removeTreeNoFollow": {
       "kind": "value",
       "group": "fs-safe",
@@ -2020,6 +2278,12 @@
       "group": "registry",
       "declaration": "sha256:a4a70d785ee2ff02208b4da3a1cb3184b6b98fd607cc3e3df75bf1f96625cae0",
       "value": "sha256:6f8357e4c9fcdc9cdd5535d9497e5cd8994900fbace40448418d992196f1097c"
+    },
+    "serializeLogRecord": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:47456468559031d7960b85e0055481ada7d8a4be6d7f68f6e41ec513491f0f40",
+      "value": "sha256:e12cc1f06687132ba4a9c29ea30a9271a6ab964de98bff90cbc7ffda91bbd6d6"
     },
     "serializeSession": {
       "kind": "value",
@@ -2093,11 +2357,29 @@
       "declaration": "sha256:b156b182f99eae1c72ab944691ba39c2e7aa45c469f3b62492e97d1dcee6f7b3",
       "value": "sha256:58d2d081e2327a376103cfe8991b085489b8f63b778e20bbdaaf09af95791feb"
     },
+    "validateLogRecord": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:e0c633d203cd4de8a36b6edd9848107ac5b6d5fde4942894821f784038dbdce6",
+      "value": "sha256:b87e673fde9a3d78fb6a10ec18d64ed9601518a575a10706952ef94e446d2bea"
+    },
+    "validateMetricRecord": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:524ffc4e72e387662712274cfa0bfdb37409aabaa2e4684534b1eaf051d1d6b7",
+      "value": "sha256:ec82c07ecbac42a7f662951a2cc950e4bc1bf4c1f172d83813e4cf59f2d34598"
+    },
     "validateSnapshotManifest": {
       "kind": "value",
       "group": "snapshot",
       "declaration": "sha256:70dcf549d537b2b87a603b884a5138cec7ba5d0033766f9582a75d6c191dd3e9",
       "value": "sha256:b2b0785bccd24be3c7b72ba714248bb51c4b06f112be689e7811c67989a1beb1"
+    },
+    "validateSpanRecord": {
+      "kind": "value",
+      "group": "observability",
+      "declaration": "sha256:06f879c88c45bff9f1c2bb7639886a1e4a842ce1936a4c13589e2cf07b7b95b9",
+      "value": "sha256:c0a6803c81c39f613f40e81f6bae417d0b01f3cd552dfd14a1f94721c8f4de4b"
     },
     "verifyIndex": {
       "kind": "value",
@@ -2490,6 +2772,61 @@
         "parseSnapshotDocumentId",
         "readDocumentText",
         "readUnitText"
+      ],
+      "removed": [],
+      "changed": []
+    },
+    {
+      "apiVersion": "1.2.0",
+      "change": "update",
+      "added": [
+        "AttributeValue",
+        "Attributes",
+        "FileSink",
+        "FileSinkOptions",
+        "LOG_EVENT_CATALOG",
+        "LOG_LEVELS",
+        "LogContext",
+        "LogEventDefinition",
+        "LogLevel",
+        "LogRecord",
+        "METRIC_CATALOG",
+        "MemorySink",
+        "MetricDefinition",
+        "MetricRecord",
+        "MetricType",
+        "OBSERVABILITY_ERROR_CODES",
+        "OBSERVABILITY_LIMITS",
+        "OBSERVABILITY_SCHEMA_VERSION",
+        "OBSERVABILITY_SIGNALS",
+        "Observability",
+        "ObservabilityError",
+        "ObservabilityErrorCode",
+        "ObservabilityErrorDetails",
+        "ObservabilityOptions",
+        "ObservabilitySignal",
+        "ObservabilitySink",
+        "REDACTION_MARKER",
+        "RedactionOptions",
+        "SECRET_ENV_NAME_PATTERN",
+        "SECRET_KEY_PATTERN",
+        "SPAN_CATALOG",
+        "SpanDefinition",
+        "SpanHandle",
+        "SpanRecord",
+        "StartSpanOptions",
+        "collectSecretEnvValues",
+        "createFileSink",
+        "createLogLineSink",
+        "createMemorySink",
+        "createObservability",
+        "isObservabilityError",
+        "redactAttributes",
+        "redactText",
+        "serializeLogRecord",
+        "validateLogRecord",
+        "validateMetricRecord",
+        "validateSpanRecord"
       ],
       "removed": [],
       "changed": []

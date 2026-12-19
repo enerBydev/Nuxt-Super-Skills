@@ -62,7 +62,8 @@ Every command documented in API §4 is implemented.
 | `@nuxt-skills/core` query parser and versioned BM25 ranking | Available (compiled package) |
 | `@nuxt-skills/core` deterministic token-budget packing | Available (compiled package) |
 | `@nuxt-skills/core` provenance resolution and stable citations | Available (compiled package) |
-| `@nuxt-skills/core` frozen public API contract (`apiVersion` 1.0.0, 332 exports) | Available (`packages/core/api/public-api.json`) |
+| `@nuxt-skills/core` local observability: structured logs, metrics, spans, central redaction and memory/line/file sinks | Available (compiled package; opt-in CLI/MCP wiring via `NUXT_SKILLS_LOG_FORMAT` and `NUXT_SKILLS_OBSERVABILITY_DIR`) |
+| `@nuxt-skills/core` frozen public API contract (`apiVersion` 1.2.0, 400 exports) | Available (`packages/core/api/public-api.json`) |
 | Determinism suite over the full offline pipeline | Available (`packages/core/test/determinism.test.mjs`) |
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
 | Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
