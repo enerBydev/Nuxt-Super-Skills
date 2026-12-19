@@ -49,8 +49,10 @@ only grows in a major.
 
 Supported revisions are `2025-06-18` and `2025-11-25`. The server negotiates
 per connection: `initialize` echoes the requested revision when supported and
-otherwise returns `-32001` `PROTOCOL_VERSION_UNSUPPORTED` with `data.requested`
-and `data.supported`. The two revisions share the lifecycle, capability, list
+otherwise returns a normal result carrying `2025-11-25` (the latest supported
+revision), as the MCP lifecycle requires. Only a malformed `protocolVersion`
+(not a string, empty, over 32 characters, or with control/non-ASCII
+characters) is `-32001` `PROTOCOL_VERSION_INVALID`. The two revisions share the lifecycle, capability, list
 and read methods used here, so the same contract is promised for both: under
 each revision the contract suite executes `initialize`, `tools/list`, every
 `tools/call` (all six tools), `resources/list` and `resources/read` of every
@@ -109,6 +111,46 @@ separately verified by the documented mutation protocol (the contract suite
 fails against the mutated build).
 
 ## History
+
+### 2.0.0 - 2026-12-19
+
+- **Version negotiation follows the MCP lifecycle.** `initialize` with a
+  well-formed revision the server does not implement now returns a normal
+  result whose `protocolVersion` is the latest supported revision
+  (`2025-11-25`) instead of the JSON-RPC error `-32001`. The lifecycle
+  requires a server that does not support the requested version to answer
+  with another version it supports; the previous error was a spec violation.
+  A supported revision is still echoed exactly.
+- **`-32001` is reserved for a malformed `protocolVersion`**: a value that is
+  not a string, is empty, is longer than 32 characters, or contains
+  control/non-ASCII characters. Its `data` is
+  `{ code: "PROTOCOL_VERSION_INVALID", field: "protocolVersion", detail,
+  supported }`. The former `PROTOCOL_VERSION_UNSUPPORTED` data code and its
+  `requested` member are removed.
+- **`get_doc` responses are bounded.** `MAX_RESPONSE_BYTES` (1 MiB, the same
+  envelope as a request) bounds the serialized `tools/call` result. A document
+  that would exceed it is refused whole with `DOCUMENT_TOO_LARGE`
+  (`data: { id, bytes, limit }`), never truncated, whether or not
+  `maxTokens` is given. The full text is returned once, in
+  `structuredContent.content`; the text block is a summary (id, chunk, kind,
+  licence, size, citations), so one document is never serialized twice. The
+  error schema gains the optional `bytes` detail.
+- Not a contract change (same wire shapes): `notifications/cancelled` now
+  aborts the matching in-flight request and suppresses its response, the
+  search index is built once per server instead of per call, and the
+  documented timeout limitation is now exact (it bounds asynchronous handlers
+  only; a synchronous handler cannot be preempted).
+
+**Migration (1.x to 2.0.0):** a client that relied on `-32001` for an unknown
+revision must handle the normal `initialize` result and decide whether it can
+speak the offered `protocolVersion`, which the MCP lifecycle already requires
+of every client. `-32001` keeps its numeric code but now only reports a
+malformed value, with `data.code` `PROTOCOL_VERSION_INVALID` and no
+`data.requested`.
+
+The contract family stays `contracts/v1` (`contractVersion` 1 describes the
+document layout); `apiVersion` versions the host-facing surface
+independently, so a major surface release does not move the directory.
 
 ### 1.0.1 - 2026-12-17
 

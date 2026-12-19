@@ -12,6 +12,11 @@
  *   carries the offending ID; a malformed ID is an argument error;
  * - `maxTokens` bounds the content tokens: a document over the budget is
  *   refused whole (`DOCUMENT_TOO_LARGE`), never truncated;
+ * - the serialized result is bounded by `MAX_RESPONSE_BYTES`: a document that
+ *   would exceed it is refused whole (`DOCUMENT_TOO_LARGE`), never truncated;
+ * - the content is returned exactly once, in `structuredContent.content`; the
+ *   text block is a summary (id, chunk, kind, licence, size, citations), never
+ *   a second copy of the document;
  * - the content carries its provenance (source IDs, licence and citation per
  *   source ID) and is read only from the pinned snapshot.
  */
@@ -24,6 +29,7 @@ import {
   tokenize,
   type ParsedSnapshotDocumentId,
 } from "@nuxt-skills/core";
+import { MAX_RESPONSE_BYTES } from "../limits.js";
 import type { JsonValue } from "../protocol.js";
 import {
   READ_ONLY_ANNOTATIONS,
@@ -133,6 +139,14 @@ function runGetDoc(args: ToolArguments, runtime: ToolRuntime): ToolCallResult {
     }
   }
 
+  // The response bound is enforced on the serialized result: the content is
+  // returned exactly once (structuredContent.content), never mirrored into the
+  // text block, so a document is measured and sent once.
+  const contentBytes = Buffer.byteLength(content, "utf8");
+  if (contentBytes > MAX_RESPONSE_BYTES) {
+    return documentTooLarge(document.id, contentBytes);
+  }
+
   const citations = runtime.citations(document.sourceIds);
   const structured: JsonValue = Object.freeze({
     snapshotId: context.snapshotId,
@@ -151,9 +165,24 @@ function runGetDoc(args: ToolArguments, runtime: ToolRuntime): ToolCallResult {
   });
   const header = [document.id];
   if (id.chunkId !== null) header.push(`chunk: ${id.chunkId}`);
-  header.push(`kind: ${document.kind}`, `licence: ${licence}`);
+  header.push(`kind: ${document.kind}`, `licence: ${licence}`, `bytes: ${document.bytes}`);
   for (const citation of citations) header.push(`citation: ${citation}`);
-  return toolSuccess(structured, `${header.join("\n")}\n---\n${content}`);
+  header.push(`content: ${contentBytes} bytes in structuredContent.content`);
+  const result = toolSuccess(structured, header.join("\n"));
+  const responseBytes = Buffer.byteLength(JSON.stringify(result), "utf8");
+  if (responseBytes > MAX_RESPONSE_BYTES) {
+    return documentTooLarge(document.id, responseBytes);
+  }
+  return result;
+}
+
+/** Stable refusal of a document that would exceed the response bound. */
+function documentTooLarge(id: string, bytes: number): ToolCallResult {
+  return toolFailure(
+    TOOL_ERROR_CODES.DOCUMENT_TOO_LARGE,
+    `document ${id} would produce a ${bytes}-byte response, over the ${MAX_RESPONSE_BYTES}-byte bound`,
+    { id, bytes, limit: MAX_RESPONSE_BYTES },
+  );
 }
 
 /** The `get_doc` tool definition. */

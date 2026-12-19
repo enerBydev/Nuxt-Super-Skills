@@ -21,6 +21,7 @@ import {
   RANKING_LIMITS,
   SNAPSHOT_DOCUMENT_ID_MAX_LENGTH,
   formatSourceCitation,
+  indexDocuments,
   isConfigError,
   isContentError,
   isFsSafeError,
@@ -33,7 +34,9 @@ import {
   isSnapshotError,
   loadSnapshotRegistry,
   openSnapshotContext,
+  readDocumentText,
   resolveSource,
+  type DocumentIndex,
   type OpenSnapshotOptions,
   type SourceProvenance,
   type SourceRegistryBundle,
@@ -151,6 +154,23 @@ export interface ToolRuntime {
   readonly session: ToolSession;
   /** Registry and lockfile of the pinned snapshot, parsed at most once. */
   registry(): SourceRegistryBundle;
+  /**
+   * Shared retrieval index of the pinned snapshot, built at most once per
+   * server: the snapshot is immutable for the server's lifetime, so every
+   * search reuses it instead of re-reading and re-indexing the catalogue.
+   *
+   * Integrity tradeoff: the text is read through the pinned context, which
+   * re-checks each unit's byte length and hash, exactly once. Later searches
+   * reuse the verified text instead of re-reading the file, so a unit changed
+   * on disk after the first build is not detected again while this server
+   * runs; that is the same immutability assumption the session pin already
+   * makes (ADR-0003). Restart the server to re-verify.
+   *
+   * `contentsByChunkId` and `documentsById` are readonly at the type level
+   * only (they are `Map`s at runtime): embedders must not mutate them, and no
+   * tool does.
+   */
+  searchIndex(): DocumentIndex;
   /** Canonical citation per source ID, in the given order. */
   citations(sourceIds: readonly string[]): readonly string[];
   /** Canonical provenance record of one declared and pinned source. */
@@ -167,9 +187,23 @@ export function createToolRuntime(session: ToolSession): ToolRuntime {
     if (bundle === null) bundle = loadSnapshotRegistry(session.context);
     return bundle;
   };
+  let pinnedSearchIndex: DocumentIndex | null = null;
+  const searchIndex = (): DocumentIndex => {
+    if (!session.ok) {
+      throw new Error("the pinned snapshot is unavailable");
+    }
+    if (pinnedSearchIndex === null) {
+      pinnedSearchIndex = indexDocuments({
+        documents: session.context.documents,
+        readText: (document) => readDocumentText(session.context, document),
+      });
+    }
+    return pinnedSearchIndex;
+  };
   return Object.freeze({
     session,
     registry,
+    searchIndex,
     citations(sourceIds: readonly string[]): readonly string[] {
       if (sourceIds.length === 0) return [];
       const source = registry();

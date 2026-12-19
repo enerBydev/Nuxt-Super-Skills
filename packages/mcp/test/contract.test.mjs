@@ -188,6 +188,21 @@ test("contract: initialize negotiates both revisions with the exact capability s
         assert.deepEqual(Object.keys(result.capabilities).sort(), ["resources", "tools"]);
         assert.equal(result.serverInfo.name, "nuxt-skills");
         assert.equal(result.serverInfo.version, packageJson.version);
+
+        // An unknown revision is a normal result carrying the latest supported
+        // version (the MCP lifecycle MUST), never an error.
+        const negotiated = await client.request("initialize", {
+          protocolVersion: "2099-01-01",
+          capabilities: {},
+          clientInfo: { name: "mcp-contract-client", version: "0.0.0" },
+        });
+        assertSchema(negotiated, CONTRACT_SCHEMA.$defs.successResponse, "initialize counter-offer");
+        assertSchema(
+          negotiated.result,
+          CONTRACT_SCHEMA.$defs.initializeResult,
+          "initialize counter-offer",
+        );
+        assert.equal(negotiated.result.protocolVersion, "2025-11-25");
         cover(protocolVersion, "initialize");
       },
       { protocolVersion },
@@ -391,9 +406,10 @@ const ERROR_CASES = {
     client.sendRaw(JSON.stringify({ jsonrpc: "2.0", id: null, method: "ping" }));
     return client.nextMessage();
   },
-  "unsupported-protocol-version": (client) =>
-    client.request("initialize", { protocolVersion: "2099-01-01" }),
-  "initialize-invalid-params": (client) => client.request("initialize", { protocolVersion: 1 }),
+  "malformed-protocol-version": (client) =>
+    client.request("initialize", { protocolVersion: 42 }),
+  "initialize-invalid-params": (client) =>
+    client.request("initialize", { protocolVersion: "2025-11-25", capabilities: "no" }),
   "method-not-found": (client) => client.request("no/such-method", {}),
   "tool-not-found": (client) => client.callTool("no_such_tool", {}),
   "tool-argument-invalid": (client) => client.callTool("get_doc", { id: 5 }),
@@ -404,6 +420,8 @@ const ERROR_CASES = {
   "resource-not-found": (client) => client.readResource("nuxt-skills://skills/nope/NOPE.md"),
   "get-doc-not-found": (client) => client.callTool("get_doc", { id: "skills/nope/SKILL.md" }),
   "get-source-not-found": (client) => client.callTool("get_source", { sourceId: "unknown-source" }),
+  "get-doc-too-large": (client) =>
+    client.callTool("get_doc", { id: "skills/nuxt-routing/SKILL.md", maxTokens: 64 }),
 };
 
 test("contract: the executed error table matches every frozen code and data key", { timeout: 60_000 }, async (t) => {

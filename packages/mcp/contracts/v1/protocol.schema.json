@@ -546,6 +546,7 @@
       "additionalProperties": false,
       "properties": {
         "protocolVersion": {
+          "description": "The negotiated revision: the requested one when the server supports it, otherwise the latest revision the server supports (the MCP lifecycle MUST). Only a malformed protocolVersion is an error (-32001).",
           "enum": [
             "2025-06-18",
             "2025-11-25"
@@ -1783,6 +1784,9 @@
                   "type": "integer"
                 },
                 "size": {
+                  "type": "integer"
+                },
+                "bytes": {
                   "type": "integer"
                 }
               }

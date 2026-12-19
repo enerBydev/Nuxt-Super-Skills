@@ -74,7 +74,7 @@ export const JSON_RPC_ERROR_CODES = Object.freeze({
   INVALID_PARAMS: -32602,
   /** -32603: the handler failed unexpectedly. */
   INTERNAL_ERROR: -32603,
-  /** -32001: initialize asked for a protocol version this server does not support. */
+  /** -32001: initialize carried a malformed protocolVersion value. */
   PROTOCOL_VERSION_UNSUPPORTED: -32001,
   /** -32002: more than `MAX_IN_FLIGHT_REQUESTS` requests are in flight. */
   BUSY: -32002,
@@ -104,7 +104,7 @@ export const PROTOCOL_ERROR_DATA = Object.freeze({
   INVALID_PARAMS: "INVALID_PARAMS",
   METHOD_NOT_FOUND: "METHOD_NOT_FOUND",
   INTERNAL_ERROR: "INTERNAL_ERROR",
-  PROTOCOL_VERSION_UNSUPPORTED: "PROTOCOL_VERSION_UNSUPPORTED",
+  PROTOCOL_VERSION_INVALID: "PROTOCOL_VERSION_INVALID",
   BUSY: "BUSY",
   TIMEOUT: "TIMEOUT",
 } as const);

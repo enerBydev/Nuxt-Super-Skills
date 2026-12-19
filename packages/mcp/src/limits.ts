@@ -18,7 +18,13 @@
  * - `MAX_NESTING_DEPTH` is the repository-wide JSON nesting limit (32) used by
  *   the core parsers.
  * - `MAX_IN_FLIGHT_REQUESTS` and `REQUEST_TIMEOUT_MS` are the API §5.4
- *   concurrency and timeout limits (4 and 5 s).
+ *   concurrency and timeout limits (4 and 5 s). The timeout is enforced by a
+ *   timer on the event loop, so it bounds asynchronous handlers only: a
+ *   synchronous handler that blocks the loop past the deadline cannot be
+ *   interrupted, completes, and its result is returned.
+ * - `MAX_RESPONSE_BYTES` is the API §5.4 response-byte limit (1 MiB): the
+ *   largest serialized `tools/call` result a tool returns. A larger document
+ *   is refused whole with `DOCUMENT_TOO_LARGE`, never truncated.
  *
  * No constant is read from the environment: a host cannot raise a limit.
  *
@@ -45,7 +51,12 @@ export const MAX_NESTING_DEPTH = 32;
 /** Maximum requests being dispatched at the same time. */
 export const MAX_IN_FLIGHT_REQUESTS = 4;
 
-/** Maximum time one request may run before it is aborted with TIMEOUT. */
+/**
+ * Maximum time one asynchronous request may run before it is aborted with
+ * TIMEOUT. The timer lives on the event loop, so it cannot preempt a
+ * synchronous handler: one that blocks longer than this completes normally and
+ * its result is returned (API §5.1 documents the limitation).
+ */
 export const REQUEST_TIMEOUT_MS = 5_000;
 
 /** Maximum time shutdown waits for in-flight requests after EOF or a signal. */
@@ -69,6 +80,16 @@ export const MAX_DIAGNOSTIC_LENGTH = 512;
  */
 export const MAX_RESOURCE_BYTES = 256 * 1024;
 
+/**
+ * Maximum serialized bytes of one `tools/call` result (API §5.4). It equals
+ * the request bound: one exchange stays within the same 1 MiB envelope. A
+ * document that would exceed it is refused whole with `DOCUMENT_TOO_LARGE`
+ * (`get_doc`), never truncated, and its full text is returned in exactly one
+ * place (`structuredContent.content`), so the bound measures the content once.
+ * Resources keep their own, smaller cap (`MAX_RESOURCE_BYTES`).
+ */
+export const MAX_RESPONSE_BYTES = 1_048_576;
+
 /** Maximum length of one resource URI in UTF-16 code units. */
 export const MAX_RESOURCE_URI_LENGTH = 1024;
 
@@ -89,6 +110,7 @@ export const LIMITS = Object.freeze({
   MAX_DIAGNOSTIC_LENGTH,
   MAX_RESOURCE_BYTES,
   MAX_RESOURCE_URI_LENGTH,
+  MAX_RESPONSE_BYTES,
 } as const);
 
 export type Limits = typeof LIMITS;

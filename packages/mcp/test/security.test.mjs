@@ -871,7 +871,12 @@ test("hostile skill content is inert, exact structured data and no canary fires"
   assert.equal(document.result.isError, undefined);
   assert.equal(document.result.content[0].type, "text");
   assert.equal(typeof document.result.content[0].text, "string");
-  assert.ok(document.result.content[0].text.includes("\n---\n" + expected));
+  // The document is returned once, in structuredContent.content: the text
+  // block is a summary, never a second copy of the full content.
+  const summary = document.result.content[0].text;
+  assert.equal(summary.includes(expected), false, "the full content is not duplicated in the text block");
+  assert.ok(summary.includes(documentId));
+  assert.ok(summary.includes(`bytes: ${Buffer.byteLength(expected, "utf8")}`));
 
   assert.deepEqual(Object.keys(resource.result), ["contents"]);
   assert.deepEqual(Object.keys(resource.result.contents[0]), ["uri", "mimeType", "text", "_meta"]);
@@ -1182,12 +1187,13 @@ test("every request-controlled string echoed in an error is bounded", async () =
       JSON.stringify({ jsonrpc: "2.0", id: "echo-a4", method: "m".repeat(128) }),
       // Tool name at its 128-character bound.
       JSON.stringify(toolCall("echo-a5", "t".repeat(128))),
-      // Protocol version at its 32-character bound.
+      // Malformed protocol version at its 32-character bound (control char):
+      // the error never echoes the value, only fixed text and the support list.
       JSON.stringify({
         jsonrpc: "2.0",
         id: "echo-a6",
         method: "initialize",
-        params: { protocolVersion: "v".repeat(32) },
+        params: { protocolVersion: "v".repeat(31) + "\u0000" },
       }),
       // Request id at its 128-unit bound.
       JSON.stringify({ jsonrpc: "2.0", id: "i".repeat(128), method: "unknown/method" }),
