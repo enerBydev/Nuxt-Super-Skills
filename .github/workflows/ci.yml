@@ -131,14 +131,30 @@ jobs:
             echo "supported=false" >> "$GITHUB_OUTPUT"
             echo "::warning::This runner's Node.js has no --experimental-test-coverage; the artifact is skipped."
           fi
+          if node -e "import('node:test/reporters').then((module) => process.exit(Object.hasOwn(module, 'lcov') ? 0 : 1))"; then
+            echo "lcov=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "lcov=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::This runner's Node.js has no lcov test reporter; only the text coverage table is emitted."
+          fi
 
+      # One run, two artifacts: the Node coverage text table and, when the
+      # runner supports the lcov reporter, machine-readable lcov line/branch
+      # data for the quality dashboard (scripts/coverage-report.mjs). The
+      # probe keeps the lcov file optional without hiding a failing test.
       - name: Collect coverage
         if: matrix.coverage && steps.coverage.outputs.supported == 'true'
         timeout-minutes: 30
         run: |
           mkdir -p coverage
           set +e
-          node --test --experimental-test-coverage > coverage/coverage.txt 2>&1
+          if [ "${{ steps.coverage.outputs.lcov }}" = "true" ]; then
+            node --test --experimental-test-coverage \
+              --test-reporter=spec --test-reporter-destination=coverage/coverage.txt \
+              --test-reporter=lcov --test-reporter-destination=coverage/lcov.info
+          else
+            node --test --experimental-test-coverage > coverage/coverage.txt 2>&1
+          fi
           status=$?
           cat coverage/coverage.txt
           exit $status

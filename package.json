@@ -29,7 +29,8 @@
     "docs:audit:strict": "node scripts/audit-docs.mjs --require-internal",
     "bench": "node scripts/benchmark.mjs",
     "eval": "node scripts/eval.mjs",
-    "eval:accept": "node scripts/eval.mjs --accept"
+    "eval:accept": "node scripts/eval.mjs --accept",
+    "quality:report": "node scripts/coverage-report.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

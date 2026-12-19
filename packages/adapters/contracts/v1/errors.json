@@ -1,0 +1,78 @@
+{
+  "contractVersion": 1,
+  "description": "Frozen taxonomy of the adapter error codes exported by @nuxt-skills/adapters. Every code is a stable public identifier carried by AdapterError and mapped to a CLI exit class by packages/cli/src/commands/adapter.ts. test/coverage-report.test.mjs compares this inventory with the built package's ADAPTER_ERROR_CODES export, so the dashboard can never report a code the package does not ship or miss one it does.",
+  "classes": {
+    "path": "The managed path, file type or file content is unsafe or unreadable.",
+    "merge": "Foreign content occupies a managed location.",
+    "state": "The install state (manifest or journal) is missing, invalid or has drifted.",
+    "write": "A write or its rollback failed.",
+    "skills": "The skills source is not a bounded directory of regular, UTF-8 skill files."
+  },
+  "codes": [
+    {
+      "code": "ADAPTER_UNSAFE_PATH",
+      "class": "path",
+      "description": "A target path escapes the declared host configuration root."
+    },
+    {
+      "code": "ADAPTER_SYMLINK_NOT_ALLOWED",
+      "class": "path",
+      "description": "A managed file, directory or skills source is a symbolic link."
+    },
+    {
+      "code": "ADAPTER_NOT_REGULAR_FILE",
+      "class": "path",
+      "description": "A managed target is a FIFO, device, socket or directory where a regular file is required."
+    },
+    {
+      "code": "ADAPTER_FILE_TOO_LARGE",
+      "class": "path",
+      "description": "A managed file exceeds the supported size limit."
+    },
+    {
+      "code": "ADAPTER_FILE_NOT_UTF8",
+      "class": "path",
+      "description": "A managed file is not strict UTF-8 text."
+    },
+    {
+      "code": "ADAPTER_UNMANAGED_COLLISION",
+      "class": "merge",
+      "description": "Foreign content occupies a managed location and force was not requested."
+    },
+    {
+      "code": "ADAPTER_NOT_INSTALLED",
+      "class": "state",
+      "description": "Uninstall was requested without an install manifest for the host."
+    },
+    {
+      "code": "ADAPTER_STATE_INVALID",
+      "class": "state",
+      "description": "The install manifest or the pending journal is missing, malformed, inconsistent or outside the host configuration."
+    },
+    {
+      "code": "ADAPTER_INSTALL_DRIFTED",
+      "class": "state",
+      "description": "An installed file changed after it was recorded, so install refuses to overwrite it silently."
+    },
+    {
+      "code": "ADAPTER_UNINSTALL_DRIFTED",
+      "class": "state",
+      "description": "An installed file changed after it was recorded, so uninstall refuses to restore over it silently."
+    },
+    {
+      "code": "ADAPTER_WRITE_FAILED",
+      "class": "write",
+      "description": "A filesystem write, read or post-plan change could not be completed."
+    },
+    {
+      "code": "ADAPTER_ROLLBACK_FAILED",
+      "class": "write",
+      "description": "A failed operation could not restore every file it had already written."
+    },
+    {
+      "code": "ADAPTER_SKILL_SOURCE_INVALID",
+      "class": "skills",
+      "description": "The skills source is not a bounded directory of regular, UTF-8 skill files."
+    }
+  ]
+}
