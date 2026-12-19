@@ -145,6 +145,7 @@ The full design is in the public documentation:
 │   ├── release-check.mjs    Validate, pack, checksum and verify a release offline
 │   ├── check-licenses.mjs   Block an unknown or disallowed licence in the lockfile
 │   ├── ingest-sources.mjs   Refresh sources and write a reviewable registry diff
+│   ├── publish-snapshot.mjs Publish a verified snapshot and align the lockfile
 │   └── benchmark.mjs        Measure the hot paths and gate p50 ratios
 └── test/                node:test suites and fixture builder
 ```
@@ -221,6 +222,10 @@ npm run ingest:check
 npm run ingest:update
 npm run ingest:apply -- --review reports/ingest
 
+# Snapshot publication (maintainer; --check is the default dry run)
+npm run publish:snapshot:check -- --snapshot snapshots/sha256-<hex>
+npm run publish:snapshot -- --snapshot snapshots/sha256-<hex>
+
 # Documentation audit
 npm run docs:audit
 
@@ -261,7 +266,10 @@ long-form reference, backed by a declared source registry:
 
 Refresh the registry with `npm run ingest:check`, `npm run ingest:update` and
 `npm run ingest:apply -- --review reports/ingest`; the workflow, flags and safety
-rules are in `docs/public/API.md` §9.8.
+rules are in `docs/public/API.md` §9.8. Publish a verified snapshot with
+`npm run publish:snapshot -- --snapshot <dir>` (API.md §10.11): it installs the
+snapshot into the content-addressed store, keeps every previous snapshot for
+rollback and aligns `sources/registry.lock.json` with the manifest.
 
 Ownership is machine-checked: `test/content-package.test.mjs` parses
 the real corpus, proves that every topic has exactly one owner, compares the

@@ -20,6 +20,8 @@
     "ingest:check": "node scripts/ingest-sources.mjs --check",
     "ingest:update": "node scripts/ingest-sources.mjs --update",
     "ingest:apply": "node scripts/ingest-sources.mjs --apply",
+    "publish:snapshot:check": "node scripts/publish-snapshot.mjs --check",
+    "publish:snapshot": "node scripts/publish-snapshot.mjs --publish",
     "release:check": "node scripts/release-check.mjs",
     "release:drill": "node scripts/rollback-drill.mjs",
     "docs:audit": "node scripts/audit-docs.mjs",
