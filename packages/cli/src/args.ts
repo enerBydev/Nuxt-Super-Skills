@@ -33,7 +33,7 @@ export const GLOBAL_OPTIONS: readonly GlobalOptionSpec[] = Object.freeze([
   Object.freeze({ name: "--snapshot", argument: "<id>", description: "Pin a snapshot for this invocation" }),
   Object.freeze({ name: "--json", argument: null, description: "Emit one JSON envelope on stdout" }),
   Object.freeze({ name: "--quiet", argument: null, description: "Suppress non-essential human output" }),
-  Object.freeze({ name: "--no-color", argument: null, description: "Disable ANSI color" }),
+  Object.freeze({ name: "--no-color", argument: null, description: "Accepted for compatibility; output is never colored" }),
   Object.freeze({ name: "--help", argument: null, description: "Show help and exit" }),
   Object.freeze({ name: "--version", argument: null, description: "Show the version and exit" }),
 ]);

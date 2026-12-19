@@ -20,7 +20,7 @@ canonical record and a stable citation, and a determinism suite that runs the
 full offline pipeline in separate processes under different locales, time
 zones and file creation orders and compares raw output bytes. The Nuxt skill package (router, eight domain skills, eight references,
 source registry and lockfile) is canonical content in this repository. The
-runtime CLI has its M2 skeleton and ten commands: `init` (create the
+runtime CLI has eleven commands: `init` (create the
 project configuration and session pin offline), `list`, `get` and `search`
 (consume the session-pinned snapshot), `source` (the pinned provenance
 record and its derived units), `snapshot` (`list`, `show`, `verify` and
@@ -28,7 +28,8 @@ record and its derived units), `snapshot` (`list`, `show`, `verify` and
 optionally activating it), `verify` (check the pinned snapshot or every
 installed one), `doctor` (read-only environment diagnosis with exact
 remediation commands) and `adapter` (detect, plan, install and uninstall the
-host integration surfaces), all with human and `--json` output. The CLI output
+host integration surfaces) and `mcp` (start the read-only MCP server over
+stdio); the ten non-protocol commands emit human or `--json` output. The CLI output
 contract (envelope, per-command data shapes, field order and error classes)
 is frozen and tested against checked-in JSON Schema documents. M3-001 adds
 the read-only MCP server (`@nuxt-skills/mcp`, started by
@@ -86,7 +87,7 @@ dependencies. M5-005 expands the pack to eight domains; M5-006 and M5-007 record
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
 | Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
-| `nuxt-skills` CLI | Skeleton and ten commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`; M3-007: `adapter detect/plan/install/uninstall`) |
+| `nuxt-skills` CLI | Eleven commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`; M3-007: `adapter detect/plan/install/uninstall`; M3-001: `mcp`) |
 | `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
 | MCP wire contract (`apiVersion` 1.0.1, revisions 2025-06-18 and 2025-11-25) | Available (`packages/mcp/contracts/v1/`, change process in `packages/mcp/CONTRACT-CHANGELOG.md`) |
 | Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
@@ -97,7 +98,9 @@ dependencies. M5-005 expands the pack to eight domains; M5-006 and M5-007 record
 | Retrieval evaluation harness | Available (M5-003: `scripts/eval.mjs`, `eval/golden.json`, `eval/holdout.json` and `eval/baseline.json`; `npm run eval` requires a reviewed decision for any ranking change) |
 | Reproducible quality dashboard | Available (M5-004: `scripts/coverage-report.mjs` aggregates coverage, evaluation, benchmark and error-class artifacts into deterministic Markdown and JSON; `--check` gates drift). No ratchet is applied yet: it needs three consecutive green runs per gate |
 
-Nothing in the "planned" rows can be installed or executed today.
+Nothing is published to npm yet: the packages are built from this repository
+and `v0.1.0` is tagged only after the remote steps in
+[`docs/public/RELEASE.md`](docs/public/RELEASE.md).
 
 ## Architecture in brief
 

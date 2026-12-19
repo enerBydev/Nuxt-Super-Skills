@@ -2,10 +2,11 @@
 
 ## Supported scope
 
-This repository is at M4: the documentation federation, the documentation
+This repository is at M5: the documentation federation, the documentation
 audit, the npm workspace (core, CLI, MCP server and adapters), the offline
-release packaging and the security, licence and dependency checks. No version
-has been published to npm yet; `v0.1.0` is planned (M4-008).
+release packaging and the security, licence and dependency checks. The
+`0.1.0` release candidate is prepared (M4-008); no version has been published
+to npm yet and the `v0.1.0` tag is created on `main` after promotion.
 
 | Area | State |
 | --- | --- |
@@ -14,7 +15,7 @@ has been published to npm yet; `v0.1.0` is planned (M4-008).
 | `@nuxt-skills/core` | Supported (source, M1) |
 | CLI `nuxt-skills` | Supported (source, M2) |
 | MCP server and host adapters | Supported (source, M3) |
-| Distribution, release artifacts and supply chain | Dry run only; `v0.1.0` publication planned (M4-008) |
+| Distribution, release artifacts and supply chain | Dry run only; `0.1.0` release candidate prepared, `v0.1.0` publication pending (M4-008) |
 
 Until a release exists, security fixes target `main` and `develop`. After the
 first release, the latest published version is supported and older versions

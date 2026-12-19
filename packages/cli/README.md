@@ -5,25 +5,27 @@ arguments, renders the versioned JSON envelope or human output, maps errors to
 the frozen exit codes and runs the commands over `@nuxt-skills/core`.
 
 Node.js 22 or newer, ESM only. The runtime dependencies are the matching
-`@nuxt-skills/core` and `@nuxt-skills/mcp` versions; there are no external
-production dependencies.
+`@nuxt-skills/adapters`, `@nuxt-skills/core` and `@nuxt-skills/mcp` versions;
+there are no external production dependencies.
 
 ## Status
 
-The M2 CLI is implemented: `init`, `list`, `get`, `search`, `source`,
-`snapshot`, `update`, `verify` and `doctor`, plus the global
-`--help`/`--version` surface. The first npm release is planned with the M4
-release; until then the tarball is built from the repository.
+The CLI is implemented: `init`, `list`, `get`, `search`, `source`,
+`snapshot`, `update`, `verify`, `doctor`, `adapter` and `mcp`, plus the global
+`--help`/`--version` surface. The package is the `0.1.0` release candidate
+(M4-008); nothing is published to npm yet, so the tarball is built from the
+repository until `v0.1.0` is tagged and published.
 
 ## Install
 
 ```bash
-# From the repository: build the workspace and pack the three tarballs
+# From the repository: build the workspace and pack the four tarballs
 npm ci
 npm run build
 mkdir -p dist-pack
 npm pack -w @nuxt-skills/core --pack-destination ./dist-pack
 npm pack -w @nuxt-skills/mcp --pack-destination ./dist-pack
+npm pack -w @nuxt-skills/adapters --pack-destination ./dist-pack
 npm pack -w @nuxt-skills/cli --pack-destination ./dist-pack
 
 # Install the tarballs together into a prefix (a registry release
@@ -32,11 +34,11 @@ npm install --prefix /tmp/nuxt-skills ./dist-pack/*.tgz
 /tmp/nuxt-skills/node_modules/.bin/nuxt-skills --version
 ```
 
-The CLI declares `@nuxt-skills/core` and `@nuxt-skills/mcp` as its runtime
-dependencies. The tarball is not bundled with them: both are separately
-versioned release artifacts, so a registry install resolves the matching
-versions and the local smoke test installs the three tarballs in one
-`npm install`.
+The CLI declares `@nuxt-skills/adapters`, `@nuxt-skills/core` and
+`@nuxt-skills/mcp` as its runtime dependencies. The tarball is not bundled
+with them: they are separately versioned release artifacts, so a registry
+install resolves the matching versions and the local smoke test installs the
+four tarballs in one `npm install`.
 
 ## Use
 
@@ -50,9 +52,10 @@ nuxt-skills --json doctor
 nuxt-skills mcp            # read-only MCP server over stdio
 ```
 
-Every command accepts `--json` and emits the frozen envelope schema
-version 1. Exit codes are `0` success, `2` usage, `3` not found,
-`4` integrity, `5` unavailable and `6` protocol; `1` is an internal error.
+Every command except `mcp` accepts `--json` and emits the frozen envelope
+schema version 1; `mcp` reserves stdout for the JSON-RPC protocol. Exit codes
+are `0` success, `2` usage, `3` not found, `4` integrity, `5` unavailable and
+`6` protocol; `1` is an internal error.
 Run `nuxt-skills --help` for the full global option list.
 
 ## What the package ships

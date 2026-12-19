@@ -192,7 +192,7 @@ export function renderHelp(version: string): string {
     "",
     `Usage: ${data.usage}`,
     "",
-    "Commands are added by later milestones; this build provides:",
+    "Commands:",
     ...data.commands.map((command) => `  ${command}`),
     "",
     "Global options:",

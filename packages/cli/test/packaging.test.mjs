@@ -52,7 +52,7 @@ test("--help prints the usage on stdout and exits 0", () => {
     "--no-color",
     "--help",
     "--version",
-    "Commands are added by later milestones; this build provides:",
+    "Commands:",
     "  init",
   ]) {
     assert.ok(result.stdout.includes(fragment), fragment);
