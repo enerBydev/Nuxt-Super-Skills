@@ -5,15 +5,23 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildInvertedIndex } from "../packages/core/dist/index.js";
+import {
+  activateSession,
+  buildSnapshot,
+  indexDocuments,
+  openSnapshotContext,
+  resolveConfig,
+} from "../packages/core/dist/index.js";
 import {
   BASELINE_SCHEMA,
   BASELINE_PATH,
   GOLDEN_PATH,
+  HOLDOUT_BASELINE_PATH,
   HOLDOUT_PATH,
   METRIC_KEYS,
   QUERY_CATEGORIES,
   SCHEMA_VERSION,
+  buildEvalState,
   checkDeterminism,
   compareWithBaseline,
   createBaseline,
@@ -24,6 +32,7 @@ import {
   loadQuerySet,
   parseArgs,
   querySetDigest,
+  scoreHits,
   validateBaseline,
   validateQuerySet,
 } from "../scripts/eval.mjs";
@@ -77,20 +86,23 @@ test("the harness reads only the checked-in corpus and query sets", () => {
 /* ------------------------------------------------------------------ */
 
 function tinyState() {
-  const chunks = [
-    { documentId: "alpha", chunkId: "alpha#0", ordinal: 0, text: "nuxt routing middleware" },
-    { documentId: "alpha", chunkId: "alpha#1", ordinal: 1, text: "pages layouts" },
-    { documentId: "beta", chunkId: "beta#0", ordinal: 0, text: "nitro server handler" },
+  const documents = [
+    { id: "alpha", unitPath: "content/alpha.md", kind: "skill", skill: "demo", sourceIds: [], licence: "MIT", sha256: "a".repeat(64), bytes: 1 },
+    { id: "beta", unitPath: "content/beta.md", kind: "skill", skill: "demo", sourceIds: [], licence: "MIT", sha256: "b".repeat(64), bytes: 1 },
   ];
+  const texts = new Map([
+    ["alpha", "nuxt routing middleware pages layouts"],
+    ["beta", "nitro server handler"],
+  ]);
+  const search = indexDocuments({
+    documents,
+    readText: (document) => texts.get(document.id),
+  });
   return {
-    index: buildInvertedIndex({ chunks }),
-    documents: [
-      { documentId: "alpha", skill: "demo", source: null, sourcePriority: 1 },
-      { documentId: "beta", skill: "demo", source: null, sourcePriority: 1 },
-    ],
-    documentIds: new Set(["alpha", "beta"]),
-    chunkIds: new Set(["alpha#0", "alpha#1", "beta#0"]),
-    chunkCount: 3,
+    search,
+    documentIds: new Set(documents.map((document) => document.id)),
+    chunkIds: new Set(search.chunks.map((chunk) => chunk.chunkId)),
+    chunkCount: search.chunks.length,
   };
 }
 
@@ -121,14 +133,30 @@ test("recall@k and MRR are computed with known values", () => {
   assert.equal(byId["q-empty"].metrics, null);
   assert.equal(byId["q-empty"].emptyPassed, true);
   assert.deepEqual(evaluation.negative, { total: 1, passed: 1 });
-  // Means over the four scored queries: (1 + 0.5 + 1 + 0) / 4 and RR (1 + 1 + 1 + 0) / 4.
-  assert.deepEqual(evaluation.metrics, {
-    recallAt1: 0.625,
-    recallAt3: 0.625,
-    recallAt5: 0.625,
-    recallAt10: 0.625,
-    mrr: 0.75,
-  });
+  // Means over the four scored queries: recall (1 + 0.5 + 1 + 0) / 4,
+  // precision@10 (0.1 + 0.1 + 0.1 + 0) / 4 and RR (1 + 1 + 1 + 0) / 4.
+  assert.equal(evaluation.metrics.recallAt1, 0.625);
+  assert.equal(evaluation.metrics.recallAt10, 0.625);
+  assert.equal(evaluation.metrics.precisionAt10, 0.075);
+  assert.equal(evaluation.metrics.mrr, 0.75);
+  assert.ok(evaluation.metrics.ndcgAt10 > 0.65 && evaluation.metrics.ndcgAt10 < 0.66);
+  assert.deepEqual(Object.keys(evaluation.metrics), [...METRIC_KEYS]);
+});
+
+test("a rank swap changes nDCG but not recall@1", () => {
+  const hit = (id) => ({ documentId: id, chunkId: id + "#0" });
+  const relevant = ["alpha", "beta"];
+  const before = [hit("alpha"), hit("gamma"), hit("beta")];
+  const swapped = [hit("alpha"), hit("beta"), hit("gamma")];
+  const first = scoreHits(before, relevant);
+  const second = scoreHits(swapped, relevant);
+  assert.equal(first.recallAt1, second.recallAt1, "the top hit is relevant in both orders");
+  assert.equal(first.recallAt1, 0.5);
+  assert.notEqual(first.ndcgAt10, second.ndcgAt10, "nDCG sees the rank of the second relevant document");
+  assert.ok(second.ndcgAt10 > first.ndcgAt10);
+  // Moving the only relevant document out of the top spot does change recall@1.
+  const demoted = [hit("gamma"), hit("alpha"), hit("beta")];
+  assert.equal(scoreHits(demoted, relevant).recallAt1, 0);
 });
 
 test("chunk-level relevance and an expected-empty failure are handled", () => {
@@ -223,16 +251,57 @@ test("golden and holdout never share an ID or a query", () => {
   assert.match(holdout.separationRule, /never used/i);
 });
 
-test("the CLI evaluates the holdout separately from the golden set", () => {
-  const result = runEval(["--holdout", "--json"]);
+test("the CLI gates the holdout separately from the golden set", () => {
+  const result = runEval(["--holdout", "--check", "--json"]);
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.set.id, "holdout");
+  assert.equal(report.baseline.file, "eval/baseline-holdout.json");
+  assert.equal(report.baseline.compared, true);
+  assert.equal(report.baseline.changed, false);
   assert.equal(report.separation.combinedWithGolden, false);
   assert.deepEqual(report.separation.overlap, []);
   assert.equal(report.queries.length, holdout.queries.length);
   for (const row of report.queries) assert.ok(row.id.startsWith("holdout-"), row.id);
   assert.equal(report.determinism.identical, true);
+});
+
+test("the harness index units equal the MCP server's for the same snapshot", () => {
+  const box = mkdtempSync(path.join(tmpdir(), "eval-cross-check-"));
+  const home = path.join(box, "home");
+  const project = path.join(box, "project");
+  mkdirSync(home);
+  mkdirSync(project);
+  const state = buildEvalState(repoRoot);
+  try {
+    const snapshotId = buildSnapshot({
+      corpusRoot: repoRoot,
+      storeDir: path.join(home, "snapshots"),
+      meta: { createdAt: "2026-01-01T00:00:00.000Z", toolVersion: "0.0.0" },
+    }).id;
+    const config = resolveConfig({ overrides: { home }, cwd: project });
+    activateSession({ config, snapshotId });
+    const context = openSnapshotContext({ overrides: { home }, cwd: project });
+    // Same document IDs, same text and same chunking: the harness can only
+    // measure what the MCP server actually serves.
+    assert.deepEqual(
+      context.documents.map((document) => document.id),
+      state.catalogue.documents.map((document) => document.id),
+    );
+    for (const document of context.documents) {
+      assert.equal(context.readText(document), state.catalogue.readText(document), document.id);
+    }
+    const mcpSearch = indexDocuments({
+      documents: context.documents,
+      readText: (document) => context.readText(document),
+    });
+    assert.equal(mcpSearch.index.id, state.search.index.id);
+    assert.deepEqual(mcpSearch.chunks, state.search.chunks);
+    assert.deepEqual(mcpSearch.documents, state.search.documents);
+  } finally {
+    state.dispose();
+    rmSync(box, { recursive: true, force: true });
+  }
 });
 
 /* ------------------------------------------------------------------ */
@@ -247,6 +316,12 @@ test("the registered baseline follows the baseline schema", () => {
   assert.deepEqual(Object.keys(baseline.metrics), [...METRIC_KEYS]);
   assert.equal(baseline.querySet.sha256, querySetDigest(golden));
   assert.deepEqual(Object.keys(baseline.queries).sort(), golden.queries.map((entry) => entry.id).sort());
+  // The holdout has its own baseline and is gated only against it.
+  const holdoutBaseline = JSON.parse(readFileSync(HOLDOUT_BASELINE_PATH, "utf8"));
+  assert.deepEqual(validateBaseline(holdoutBaseline), []);
+  assert.equal(holdoutBaseline.querySet.id, "holdout");
+  assert.equal(holdoutBaseline.querySet.sha256, querySetDigest(holdout));
+  assert.deepEqual(Object.keys(holdoutBaseline.queries).sort(), holdout.queries.map((entry) => entry.id).sort());
 });
 
 test("a metric change produces a delta and requires a decision", () => {
@@ -277,7 +352,9 @@ test("the CLI exits 1 on a change unless --accept records a review note", () => 
   try {
     copyFileSync(BASELINE_PATH, candidate);
     const stale = JSON.parse(readFileSync(candidate, "utf8"));
-    stale.metrics.recallAt1 = Math.round((stale.metrics.recallAt1 + 0.1) * 1e6) / 1e6;
+    // A lower registered value: --check sees a change (an improvement here)
+    // and --accept is allowed because the floor only refuses decreases.
+    stale.metrics.recallAt1 = Math.round(Math.max(0, stale.metrics.recallAt1 - 0.1) * 1e6) / 1e6;
     writeFileSync(candidate, JSON.stringify(stale, null, 2) + "\n");
 
     const blocked = runEval(["--check", "--baseline-file", candidate]);
@@ -293,6 +370,80 @@ test("the CLI exits 1 on a change unless --accept records a review note", () => 
     const clean = runEval(["--check", "--baseline-file", candidate]);
     assert.equal(clean.status, 0);
     assert.match(clean.stdout, /baseline: unchanged/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("--accept refuses a metric below the previous baseline unless --override records it", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "eval-policy-floor-"));
+  const candidate = path.join(directory, "baseline.json");
+  try {
+    copyFileSync(BASELINE_PATH, candidate);
+    const previous = JSON.parse(readFileSync(candidate, "utf8"));
+    // A baseline that is better than the current code: accepting the current
+    // metrics would silently bless a regression.
+    previous.metrics.recallAt1 = Math.min(1, previous.metrics.recallAt1 + 0.1);
+    writeFileSync(candidate, JSON.stringify(previous, null, 2) + "\n");
+
+    const blocked = runEval(["--accept", "--baseline-file", candidate, "--note", "self-bless"]);
+    assert.equal(blocked.status, 2, blocked.stderr);
+    assert.match(blocked.stderr, /refusing to accept/);
+    assert.equal(JSON.parse(readFileSync(candidate, "utf8")).metrics.recallAt1, previous.metrics.recallAt1);
+
+    const overridden = runEval([
+      "--accept", "--override", "--baseline-file", candidate, "--note", "measurement correction",
+    ]);
+    assert.equal(overridden.status, 0, overridden.stderr);
+    const rewritten = JSON.parse(readFileSync(candidate, "utf8"));
+    assert.equal(rewritten.override.reason, "measurement correction");
+    assert.ok(rewritten.override.regressedMetrics.includes("recallAt1"));
+    assert.equal(validateBaseline(rewritten).length, 0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("an unreadable previous baseline is refused unless --override records it", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "eval-policy-corrupt-"));
+  const candidate = path.join(directory, "baseline.json");
+  try {
+    writeFileSync(candidate, "{ not json\n");
+    const blocked = runEval(["--accept", "--baseline-file", candidate, "--note", "probe"]);
+    assert.equal(blocked.status, 2, blocked.stderr);
+    assert.match(blocked.stderr, /unreadable or has no metrics/);
+    assert.equal(readFileSync(candidate, "utf8"), "{ not json\n", "the corrupt baseline is not overwritten");
+
+    const overridden = runEval([
+      "--accept", "--override", "--baseline-file", candidate, "--note", "corrupt baseline reviewed",
+    ]);
+    assert.equal(overridden.status, 0, overridden.stderr);
+    const rewritten = JSON.parse(readFileSync(candidate, "utf8"));
+    assert.ok(rewritten.override.regressedMetrics.includes("previous-baseline-unreadable"));
+    assert.equal(rewritten.override.reason, "corrupt baseline reviewed");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("the acceptance floor refuses a per-query regression hidden by the mean", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "eval-policy-per-query-"));
+  const candidate = path.join(directory, "baseline.json");
+  try {
+    copyFileSync(BASELINE_PATH, candidate);
+    const previous = JSON.parse(readFileSync(candidate, "utf8"));
+    const worse = Object.keys(previous.queries).find(
+      (id) => previous.queries[id].recallAt1 !== undefined && previous.queries[id].recallAt1 < 1,
+    );
+    assert.ok(worse, "the baseline needs a query below 1");
+    previous.queries[worse].recallAt1 = 1;
+    // The aggregate is raised too, so only the per-query floor can refuse.
+    previous.metrics.recallAt1 = 1;
+    writeFileSync(candidate, JSON.stringify(previous, null, 2) + "\n");
+
+    const blocked = runEval(["--accept", "--baseline-file", candidate, "--note", "mean looks fine"]);
+    assert.equal(blocked.status, 2, blocked.stderr);
+    assert.match(blocked.stderr, new RegExp("query:" + worse + ":recallAt1"));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -330,6 +481,16 @@ test("accepting a baseline requires a note", () => {
       }),
     (error) => error.code === "EVAL_USAGE",
   );
+});
+
+test("ci.yml gates the golden and holdout evaluation on Linux and uploads the report", () => {
+  const ci = readFileSync(path.join(repoRoot, ".github", "workflows", "ci.yml"), "utf8");
+  assert.match(ci, /^ {2}eval:$/m);
+  assert.match(ci, /^ {4}runs-on: ubuntu-latest$/m);
+  assert.match(ci, /^ {4}timeout-minutes: \d+$/m);
+  assert.match(ci, /npm run eval -- --json > eval-report\.json/);
+  assert.match(ci, /npm run eval -- --holdout --check --json > eval-holdout-report\.json/);
+  assert.match(ci, /name: eval-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
 });
 
 /* ------------------------------------------------------------------ */
@@ -387,13 +548,20 @@ test("an invalid query set is rejected with a specific error", () => {
 });
 
 test("an invalid CLI invocation is a usage error", () => {
-  assert.throws(() => parseArgs(["--check", "--holdout"]), (error) => error.code === "EVAL_USAGE");
   assert.throws(() => parseArgs(["--accept"]), (error) => error.code === "EVAL_USAGE");
   assert.throws(() => parseArgs(["--note", "x"]), (error) => error.code === "EVAL_USAGE");
+  assert.throws(() => parseArgs(["--override"]), (error) => error.code === "EVAL_USAGE");
   assert.throws(() => parseArgs(["--unknown"]), (error) => error.code === "EVAL_USAGE");
-  assert.equal(parseArgs([]).mode, "check");
-  assert.equal(parseArgs(["--holdout"]).mode, "holdout");
+  const defaults = parseArgs([]);
+  assert.equal(defaults.mode, "check");
+  assert.equal(defaults.baselineFile, BASELINE_PATH);
+  const holdoutArgs = parseArgs(["--holdout"]);
+  assert.equal(holdoutArgs.mode, "check");
+  assert.equal(holdoutArgs.holdout, true);
+  assert.equal(holdoutArgs.baselineFile, HOLDOUT_BASELINE_PATH);
+  assert.equal(parseArgs(["--holdout", "--baseline"]).mode, "baseline");
   assert.equal(parseArgs(["--compare"]).mode, "check");
+  assert.equal(parseArgs(["--accept", "--note", "x", "--override"]).override, true);
 });
 
 /* ------------------------------------------------------------------ */

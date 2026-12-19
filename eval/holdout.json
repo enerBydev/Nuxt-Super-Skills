@@ -14,8 +14,8 @@
         "references/nuxt-routing/pages-and-layouts.md"
       ],
       "relevant": [
-        "content/skills/nuxt-routing/SKILL.md",
-        "content/references/nuxt-routing/pages-and-layouts.md"
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
       ]
     },
     {
@@ -28,9 +28,9 @@
         "references/nuxt-data/use-fetch.md"
       ],
       "relevant": [
-        "content/skills/nuxt-rendering/SKILL.md",
-        "content/references/nuxt-rendering/ssr-ssg-hybrid.md",
-        "content/references/nuxt-data/use-fetch.md"
+        "skills/nuxt-rendering/SKILL.md",
+        "references/nuxt-rendering/ssr-ssg-hybrid.md",
+        "references/nuxt-data/use-fetch.md"
       ]
     },
     {
@@ -42,8 +42,8 @@
         "references/nuxt-server/nitro-handlers.md"
       ],
       "relevant": [
-        "content/skills/nuxt-server/SKILL.md",
-        "content/references/nuxt-server/nitro-handlers.md"
+        "skills/nuxt-server/SKILL.md",
+        "references/nuxt-server/nitro-handlers.md"
       ]
     },
     {
@@ -55,8 +55,8 @@
         "references/nuxt-testing/unit-and-e2e.md"
       ],
       "relevant": [
-        "content/skills/nuxt-testing/SKILL.md",
-        "content/references/nuxt-testing/unit-and-e2e.md"
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
       ]
     },
     {
@@ -68,8 +68,8 @@
         "references/nuxt-deployment/presets-and-env.md"
       ],
       "relevant": [
-        "content/skills/nuxt-deployment/SKILL.md",
-        "content/references/nuxt-deployment/presets-and-env.md"
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
       ]
     },
     {
@@ -81,8 +81,8 @@
         "references/nuxt-deployment/presets-and-env.md"
       ],
       "relevant": [
-        "content/skills/nuxt-deployment/SKILL.md",
-        "content/references/nuxt-deployment/presets-and-env.md"
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
       ]
     },
     {
@@ -94,8 +94,8 @@
         "references/nuxt-data/use-fetch.md"
       ],
       "relevant": [
-        "content/skills/nuxt-data/SKILL.md",
-        "content/references/nuxt-data/use-fetch.md"
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
       ]
     },
     {
@@ -107,8 +107,8 @@
         "references/nuxt-routing/pages-and-layouts.md"
       ],
       "relevant": [
-        "content/skills/nuxt-routing/SKILL.md",
-        "content/references/nuxt-routing/pages-and-layouts.md"
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
       ]
     },
     {
@@ -120,8 +120,8 @@
         "references/nuxt-testing/unit-and-e2e.md"
       ],
       "relevant": [
-        "content/skills/nuxt-testing/SKILL.md",
-        "content/references/nuxt-testing/unit-and-e2e.md"
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
       ]
     },
     {
@@ -133,8 +133,8 @@
         "references/nuxt-deployment/presets-and-env.md"
       ],
       "relevant": [
-        "content/skills/nuxt-deployment/SKILL.md",
-        "content/references/nuxt-deployment/presets-and-env.md"
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
       ]
     }
   ]

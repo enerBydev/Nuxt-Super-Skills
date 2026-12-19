@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "registeredAt": "2026-12-19T05:03:04.640Z",
   "generatedBy": "scripts/benchmark.mjs --register",
-  "provisional": false,
+  "provisional": true,
   "runsRequested": 5,
   "runsUsed": 5,
   "validRuns": 5,
@@ -43,7 +43,17 @@
   },
   "stability": {
     "runs": 5,
-    "betweenRunSpreadMax": 0.5186779753893787
+    "betweenRunSpreadMax": 0.5186779753893787,
+    "noiseCeiling": 0.1,
+    "betweenRunSpreadP95Max": 0.5634826460990804,
+    "unreliableBenchmarks": [
+      "corpus-load",
+      "snapshot-verify",
+      "index-build",
+      "query-rank",
+      "pack",
+      "mcp-roundtrip"
+    ]
   },
   "runSummaries": [
     {
@@ -130,7 +140,8 @@
         0.7725,
         0.7117
       ],
-      "samples": 784
+      "samples": 784,
+      "betweenRunSpreadP95": 0.5634826460990804
     },
     "snapshot-build": {
       "p50Ms": 23.681870000000345,
@@ -159,7 +170,8 @@
         39.3803,
         67.108
       ],
-      "samples": 46
+      "samples": 46,
+      "betweenRunSpreadP95": 0.559518976578558
     },
     "snapshot-verify": {
       "p50Ms": 2.6496194999999716,
@@ -188,7 +200,8 @@
         3.5329,
         5.1703
       ],
-      "samples": 202
+      "samples": 202,
+      "betweenRunSpreadP95": 0.5302460101749249
     },
     "index-build": {
       "p50Ms": 10.25836150000032,
@@ -217,7 +230,8 @@
         12.0421,
         16.7138
       ],
-      "samples": 120
+      "samples": 120,
+      "betweenRunSpreadP95": 0.3562194207349738
     },
     "query-rank": {
       "p50Ms": 0.5173030000005383,
@@ -246,7 +260,8 @@
         0.604,
         0.5095
       ],
-      "samples": 1134
+      "samples": 1134,
+      "betweenRunSpreadP95": 0.5260652225660558
     },
     "pack": {
       "p50Ms": 11.60715399999981,
@@ -275,7 +290,8 @@
         13.4244,
         10.3053
       ],
-      "samples": 120
+      "samples": 120,
+      "betweenRunSpreadP95": 0.44176926762959995
     },
     "mcp-roundtrip": {
       "p50Ms": 11.563473500002146,
@@ -304,7 +320,12 @@
         14.2927,
         15.6396
       ],
-      "samples": 60
+      "samples": 60,
+      "betweenRunSpreadP95": 0.37892302015174567
     }
-  }
+  },
+  "provisionalReasons": [
+    "rows above the noise ceiling: corpus-load, snapshot-verify, index-build, query-rank, pack, mcp-roundtrip",
+    "workload recorded before the shared one-chunk-per-document retrieval pipeline: re-register on a quiet host before gating"
+  ]
 }

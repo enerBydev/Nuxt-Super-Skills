@@ -7,7 +7,7 @@
  *   snapshot-build  buildSnapshot into a fresh store per iteration
  *   snapshot-verify verifySnapshot of one prebuilt snapshot
  *   index-build     buildInvertedIndex over the manifest units' chunks
- *   query-rank      parseQuery + rankIndex for the fixed pipeline queries
+ *   query-rank      parseQuery + searchDocuments for the fixed pipeline queries
  *   pack            packHits for every query x budget
  *   mcp-roundtrip   in-process JSON-RPC tools/call search_docs (optional)
  *
@@ -38,13 +38,14 @@ import {
   activateSession,
   buildInvertedIndex,
   buildSnapshot,
+  catalogueSnapshot,
+  indexDocuments,
   loadCorpus,
   loadSourceRegistry,
   packHits,
-  parseQuery,
-  rankIndex,
   resolveConfig,
   resolveCorpusSources,
+  searchDocuments,
   serializeIndex,
   sha256,
   verifySnapshot,
@@ -83,8 +84,6 @@ const QUERIES = Object.freeze([
 
 /** Budget sweep applied to every query. */
 const BUDGETS = Object.freeze([128, 64, 32, 1]);
-
-const INDEXED_UNIT_KINDS = new Set(["skill", "reference", "source"]);
 
 /** A usage or gate-policy failure, distinguished from a benchmark error. */
 export class BenchmarkPolicyError extends Error {
@@ -168,37 +167,9 @@ export function environmentInfo() {
 /* Workload setup                                                      */
 /* ------------------------------------------------------------------ */
 
-function readUnitText(directory, unit) {
-  return readFileSync(join(directory, ...unit.path.split("/")), "utf8");
-}
-
-/** Paragraph chunks, the same split used by the determinism pipeline. */
-function chunksOfUnit(unit, text) {
-  return text
-    .split(/\n\s*\n/u)
-    .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph.length > 0)
-    .map((paragraph, ordinal) => ({
-      documentId: unit.path,
-      chunkId: unit.path + "#" + ordinal,
-      ordinal,
-      text: paragraph,
-    }));
-}
-
-function metadataOfUnit(unit, corpus) {
-  if (unit.kind === "skill") {
-    const path = unit.path.slice("content/".length);
-    const skill = corpus.skills.find((candidate) => candidate.path === path);
-    return { skill: skill?.name ?? null, source: null, sourcePriority: 200 };
-  }
-  if (unit.kind === "reference") {
-    const path = unit.path.slice("content/".length);
-    const reference = corpus.references.find((candidate) => candidate.path === path);
-    const domain = path.split("/")[1] ?? null;
-    return { skill: domain, source: reference?.sources[0] ?? null, sourcePriority: 100 };
-  }
-  return { skill: null, source: unit.sourceIds[0] ?? null, sourcePriority: 50 };
+function requiredLicence(document) {
+  if (document.licence === null) throw new Error("document " + document.id + " has no licence");
+  return document.licence;
 }
 
 /**
@@ -215,44 +186,33 @@ function createSetup(scratchRoot) {
     join(CORPUS_ROOT, "sources", "registry.lock.json"),
   );
 
-  const chunks = [];
-  const contentsByChunk = new Map();
-  const metadataByDocument = new Map();
-  for (const unit of verification.manifest.units) {
-    if (!INDEXED_UNIT_KINDS.has(unit.kind) || !unit.text) continue;
-    if (unit.license === null) throw new Error("unit " + unit.path + " has no licence");
-    const text = readUnitText(verification.directory, unit);
-    metadataByDocument.set(unit.path, { documentId: unit.path, ...metadataOfUnit(unit, corpus) });
-    for (const chunk of chunksOfUnit(unit, text)) {
-      chunks.push(chunk);
-      contentsByChunk.set(chunk.chunkId, {
-        chunkId: chunk.chunkId,
-        text: chunk.text,
-        sourceIds: [...unit.sourceIds],
-        licence: unit.license,
-      });
-    }
-  }
-
-  const index = buildInvertedIndex({ chunks });
-  const documents = [...metadataByDocument.values()].sort((left, right) =>
-    compareStrings(left.documentId, right.documentId),
-  );
-  const contents = [...contentsByChunk.values()].sort((left, right) =>
-    compareStrings(left.chunkId, right.chunkId),
-  );
-  const rankings = QUERIES.map((query) =>
-    rankIndex(index, parseQuery(query), { documents, limit: 50 }),
-  );
+  // The same catalogue, chunking and metadata the CLI and the MCP server use:
+  // the benchmark must measure the shipped retrieval pipeline, not a variant.
+  const catalogue = catalogueSnapshot(verification.directory, verification.manifest);
+  const search = indexDocuments({
+    documents: catalogue.documents,
+    readText: (document) => catalogue.readText(document),
+  });
+  const contents = [...search.contentsByChunkId.values()]
+    .map((entry) => ({
+      chunkId: entry.chunkId,
+      text: entry.text,
+      sourceIds: [...entry.document.sourceIds],
+      licence: requiredLicence(entry.document),
+    }))
+    .sort((left, right) => compareStrings(left.chunkId, right.chunkId));
+  const rankings = QUERIES.map((query) => searchDocuments(search, { query, limit: 50 }).ranked);
 
   return {
     built,
     verification,
     corpus,
     bundle,
-    chunks,
-    index,
-    documents,
+    catalogue,
+    search,
+    chunks: search.chunks,
+    index: search.index,
+    documents: search.documents,
     contents,
     rankings,
     workload: {
@@ -260,10 +220,10 @@ function createSetup(scratchRoot) {
       skills: corpus.skills.length,
       references: corpus.references.length,
       units: verification.manifest.units.length,
-      chunks: chunks.length,
-      indexDocuments: index.documents.length,
-      indexTerms: index.terms.length,
-      serializedIndexBytes: Buffer.byteLength(serializeIndex(index), "utf8"),
+      chunks: search.chunks.length,
+      indexDocuments: search.index.documents.length,
+      indexTerms: search.index.terms.length,
+      serializedIndexBytes: Buffer.byteLength(serializeIndex(search.index), "utf8"),
     },
   };
 }
@@ -358,16 +318,13 @@ function buildCoreDefinitions(setup, settings) {
     {
       id: "query-rank",
       description: "Parse and rank the fixed query set with BM25 over the index",
-      workload: "parseQuery + rankIndex(6 queries, limit 50)",
+      workload: "parseQuery + searchDocuments(6 queries, limit 50)",
       defaults: { warmup: 5, minIterations: 60, maxIterations: 600, targetMs: 600 },
       createLane: () => ({}),
       run: async () => {
         let total = 0;
         for (const query of QUERIES) {
-          total += rankIndex(setup.index, parseQuery(query), {
-            documents: setup.documents,
-            limit: 50,
-          }).hits.length;
+          total += searchDocuments(setup.search, { query, limit: 50 }).ranked.hits.length;
         }
         return total;
       },
@@ -637,13 +594,12 @@ export function validateBaseline(value) {
     if (typeof entry.p95Ms === "number" && typeof entry.p50Ms === "number" && entry.p95Ms < entry.p50Ms) {
       errors.push("benchmarks." + id + ".p95Ms must be >= p50Ms");
     }
-    if (entry.betweenRunSpread !== undefined && entry.betweenRunSpread !== null) {
-      if (
-        typeof entry.betweenRunSpread !== "number" ||
-        !Number.isFinite(entry.betweenRunSpread) ||
-        entry.betweenRunSpread < 0
-      ) {
-        errors.push("benchmarks." + id + ".betweenRunSpread must be null or a non-negative number");
+    for (const field of ["betweenRunSpread", "betweenRunSpreadP95"]) {
+      const spread = entry[field];
+      if (spread !== undefined && spread !== null) {
+        if (typeof spread !== "number" || !Number.isFinite(spread) || spread < 0) {
+          errors.push("benchmarks." + id + "." + field + " must be null or a non-negative number");
+        }
       }
     }
     for (const field of ["runP50Ms", "runP95Ms", "runP99Ms"]) {
@@ -661,6 +617,18 @@ export function validateBaseline(value) {
     }
     if (value.provisional === false && entry.runP50Ms === undefined) {
       errors.push("benchmarks." + id + ".runP50Ms is required for a non-provisional baseline");
+    }
+  }
+  // A clean baseline cannot contain a row that is noisier than the ceiling:
+  // that row could never gate, so claiming it is clean would be a false green.
+  const noiseCeiling = value.settings?.noiseCeiling;
+  if (value.provisional === false && typeof noiseCeiling === "number") {
+    for (const [id, entry] of Object.entries(value.benchmarks)) {
+      if (typeof entry.betweenRunSpread !== "number" || entry.betweenRunSpread > noiseCeiling) {
+        errors.push(
+          "benchmarks." + id + ".betweenRunSpread must be within the noise ceiling unless the baseline is provisional",
+        );
+      }
     }
   }
   return errors;
@@ -720,6 +688,14 @@ export function evaluateGate(baseline, report, options = {}) {
     // within the ceiling: a missing spread (one run) or a non-number is not
     // evidence of stability.
     const reliable = typeof base.betweenRunSpread === "number" && base.betweenRunSpread <= noiseCeiling;
+    // REQ-NF-006 asks the regression test to compare p95. It is gated with the
+    // same budget, but only for a row whose baseline p95 spread is measured and
+    // within the ceiling (DEC-018).
+    const p95Measured =
+      typeof current.p95Ms === "number" && typeof base.p95Ms === "number" && base.p95Ms > 0;
+    const p95Ratio = p95Measured ? (current.p95Ms * simulatedRegression) / base.p95Ms : null;
+    const p95Reliable =
+      p95Measured && typeof base.betweenRunSpreadP95 === "number" && base.betweenRunSpreadP95 <= noiseCeiling;
     rows.push({
       id,
       baselineP50Ms: base.p50Ms,
@@ -728,8 +704,14 @@ export function evaluateGate(baseline, report, options = {}) {
       ratio,
       reliable,
       baselineSpread: base.betweenRunSpread ?? null,
+      baselineP95Ms: base.p95Ms,
+      currentP95Ms: current.p95Ms,
+      p95Ratio,
+      p95Reliable,
+      baselineSpreadP95: base.betweenRunSpreadP95 ?? null,
       // At the budget is a failure: 1.20 means the 20% margin is used up.
       status: ratio >= threshold ? "regressed" : "ok",
+      p95Status: p95Ratio !== null && p95Ratio >= threshold ? "regressed" : "ok",
     });
   }
   for (const id of Object.keys(report.benchmarks ?? {})) {
@@ -738,19 +720,37 @@ export function evaluateGate(baseline, report, options = {}) {
   // The simulation is a test-only path: it exercises the threshold arithmetic
   // on every row even when the baseline row is too noisy to gate for real.
   const regressions = rows
-    .filter((row) => row.status === "regressed" && (row.reliable || simulatedRegression !== 1))
+    .filter(
+      (row) =>
+        (row.status === "regressed" && (row.reliable || simulatedRegression !== 1)) ||
+        (row.p95Status === "regressed" && (row.p95Reliable || simulatedRegression !== 1)),
+    )
     .map((row) => row.id);
   const unreliableRegressions = simulatedRegression === 1
-    ? rows.filter((row) => row.status === "regressed" && !row.reliable).map((row) => row.id)
+    ? rows
+        .filter(
+          (row) =>
+            (row.status === "regressed" && !row.reliable) ||
+            (row.p95Status === "regressed" && !row.p95Reliable),
+        )
+        .map((row) => row.id)
     : [];
   const unreliable = rows.filter((row) => !row.reliable).map((row) => row.id);
+  const gateableRows = rows.filter((row) => row.reliable).length;
+  const p95GateableRows = rows.filter((row) => row.p95Reliable).length;
   const reasons = [];
   if (!environmentMatch) {
     reasons.push("environment fingerprint differs from the baseline: ratios are not comparable");
   } else if (!workloadMatch) {
     reasons.push("workload differs from the baseline: ratios are not comparable");
   } else if (baselineProvisional) {
-    reasons.push("the baseline is provisional (fewer than three valid runs): the gate is inconclusive");
+    // Report why the baseline is provisional (fewer than three valid runs,
+    // rows above the ceiling, a stale workload): a generic message would
+    // hide the actual reason.
+    const recorded = Array.isArray(baseline.provisionalReasons) && baseline.provisionalReasons.length > 0
+      ? baseline.provisionalReasons.join("; ")
+      : "fewer than three valid runs or rows above the noise ceiling";
+    reasons.push("the baseline is provisional (" + recorded + "): the gate is inconclusive");
   } else if (rows.length === 0) {
     reasons.push("the baseline has no row measured in this run: the gate is inconclusive");
   } else if (!runValid && simulatedRegression === 1) {
@@ -766,6 +766,15 @@ export function evaluateGate(baseline, report, options = {}) {
         : "has no measured between-run spread";
       reasons.push("baseline row " + row.id + " " + spread + ": not gated");
     }
+    if (!row.p95Reliable) {
+      const spread = typeof row.baselineSpreadP95 === "number"
+        ? "varies between runs by " + (row.baselineSpreadP95 * 100).toFixed(1) + "% > ceiling"
+        : "has no measured p95 between-run spread";
+      reasons.push("baseline row " + row.id + " p95 " + spread + ": p95 not gated");
+    }
+  }
+  if (rows.length > 0 && gateableRows === 0 && p95GateableRows === 0) {
+    reasons.push("no gateable rows: every baseline row exceeds the noise ceiling for p50 and p95");
   }
   if (unreliableRegressions.length > 0) {
     reasons.push("regression only on unreliable row(s): " + unreliableRegressions.join(", "));
@@ -800,13 +809,15 @@ export function evaluateGate(baseline, report, options = {}) {
     regressions,
     unreliable,
     unreliableRegressions,
+    gateableRows,
+    p95GateableRows,
     missing,
     unbudgeted,
     reasons,
   };
 }
 
-function composeBaseline(runs, chosen, options) {
+export function composeBaseline(runs, chosen, options) {
   const benchmarks = {};
   const ids = Object.keys(chosen[0].benchmarks).filter((id) =>
     chosen.every((run) => run.benchmarks[id] !== undefined),
@@ -814,16 +825,20 @@ function composeBaseline(runs, chosen, options) {
   for (const id of ids) {
     const entries = chosen.map((run) => run.benchmarks[id]);
     const p50s = entries.map((entry) => entry.p50Ms);
+    const p95s = entries.map((entry) => entry.p95Ms);
     benchmarks[id] = {
       p50Ms: median(p50s),
-      p95Ms: median(entries.map((entry) => entry.p95Ms)),
+      p95Ms: median(p95s),
       p99Ms: median(entries.map((entry) => entry.p99Ms)),
       laneRatioMax: Math.max(...entries.map((entry) => entry.laneRatio)),
       betweenRunSpread: p50s.length < 2
         ? null
         : (Math.max(...p50s) - Math.min(...p50s)) / Math.min(...p50s),
+      betweenRunSpreadP95: p95s.length < 2
+        ? null
+        : (Math.max(...p95s) - Math.min(...p95s)) / Math.min(...p95s),
       runP50Ms: p50s.map((value) => round(value, 4)),
-      runP95Ms: entries.map((entry) => round(entry.p95Ms, 4)),
+      runP95Ms: p95s.map((value) => round(value, 4)),
       runP99Ms: entries.map((entry) => round(entry.p99Ms, 4)),
       samples: Math.min(...entries.map((entry) => entry.samples)),
     };
@@ -831,24 +846,43 @@ function composeBaseline(runs, chosen, options) {
   const spreads = Object.values(benchmarks)
     .map((entry) => entry.betweenRunSpread)
     .filter((spread) => spread !== null);
+  const spreadsP95 = Object.values(benchmarks)
+    .map((entry) => entry.betweenRunSpreadP95)
+    .filter((spread) => spread !== null);
+  const validRuns = runs.filter((run) => run.validity.valid).length;
+  // A row whose own between-run spread exceeds the ceiling cannot gate: a
+  // baseline that claims to be clean while carrying such rows would be a
+  // false green, so registration marks the whole baseline provisional.
+  const unreliableBenchmarks = Object.entries(benchmarks)
+    .filter(([, entry]) => typeof entry.betweenRunSpread !== "number" || entry.betweenRunSpread > options.noiseCeiling)
+    .map(([id]) => id);
+  const provisionalReasons = [];
+  if (validRuns < 3) provisionalReasons.push("fewer than three valid runs");
+  if (unreliableBenchmarks.length > 0) {
+    provisionalReasons.push("rows above the noise ceiling: " + unreliableBenchmarks.join(", "));
+  }
   const first = chosen[0];
   return {
     schema: BASELINE_SCHEMA,
     schemaVersion: SCHEMA_VERSION,
     registeredAt: new Date().toISOString(),
     generatedBy: "scripts/benchmark.mjs --register",
-    // Three clean runs is the policy: one or two runs are always provisional,
-    // however many were requested.
-    provisional: runs.filter((run) => run.validity.valid).length < 3,
+    // Three clean runs and every row within the noise ceiling are required:
+    // one or two runs, or a noisy row, make the baseline informative only.
+    provisional: provisionalReasons.length > 0,
+    provisionalReasons,
     runsRequested: options.runs,
     runsUsed: chosen.length,
-    validRuns: runs.filter((run) => run.validity.valid).length,
+    validRuns,
     environment: first.environment,
     settings: first.settings,
     workload: first.workload,
     stability: {
       runs: chosen.length,
+      noiseCeiling: options.noiseCeiling,
       betweenRunSpreadMax: spreads.length === 0 ? null : Math.max(...spreads),
+      betweenRunSpreadP95Max: spreadsP95.length === 0 ? null : Math.max(...spreadsP95),
+      unreliableBenchmarks,
     },
     runSummaries: runs.map((run) => ({
       generatedAt: run.generatedAt,
@@ -875,6 +909,7 @@ const HELP = `Usage: node scripts/benchmark.mjs [options]
   --register                 Measure and write a baseline (needs --baseline)
   --runs <n>                 Runs used by --register (default 3)
   --allow-provisional        Write the baseline even when fewer than --runs are valid
+                             (a row above the noise ceiling always marks it provisional)
   --force                    Overwrite an existing baseline with --register
   --iterations <n>           Override the measured iterations per lane
   --warmup <n>               Override the warmup iterations per lane
@@ -1021,16 +1056,28 @@ function printGate(gate) {
     " · environment " + (gate.environmentMatch ? "match" : "MISMATCH") +
     " · run " + (gate.runValid ? "valid" : "invalid"),
   );
+  out.push("gateable rows: p50 " + gate.gateableRows + " · p95 " + gate.p95GateableRows);
   for (const reason of gate.reasons) out.push("  - " + reason);
-  out.push("benchmark          baseline    current     ratio  status");
+  out.push("benchmark          baseline    current   p50 ratio  p95 ratio  status");
   for (const row of gate.rows) {
+    const status =
+      row.status === "regressed"
+        ? row.reliable
+          ? "REGRESSED"
+          : "REGRESSED (ungated)"
+        : row.p95Status === "regressed"
+          ? row.p95Reliable
+            ? "P95 REGRESSED"
+            : "P95 REGRESSED (ungated)"
+          : "ok";
     out.push(
       [
         row.id.padEnd(17),
         row.baselineP50Ms.toFixed(3).padStart(9),
         row.currentP50Ms.toFixed(3).padStart(10),
-        row.ratio.toFixed(3).padStart(9),
-        row.status === "ok" ? " ok" : row.reliable ? " REGRESSED" : " REGRESSED (ungated)",
+        row.ratio.toFixed(3).padStart(10),
+        (row.p95Ratio === null ? "-" : row.p95Ratio.toFixed(3)).padStart(10),
+        " " + status,
       ].join(" "),
     );
   }
@@ -1100,6 +1147,9 @@ async function registerBaseline(options) {
     " · " + baseline.runsUsed + "/" + baseline.runsRequested + " runs used · " +
     baseline.validRuns + " valid\n",
   );
+  for (const reason of baseline.provisionalReasons ?? []) {
+    process.stdout.write("  provisional: " + reason + "\n");
+  }
   for (const [id, entry] of Object.entries(baseline.benchmarks)) {
     process.stdout.write("  " + id.padEnd(16) + " p50 " + formatMs(entry.p50Ms).padStart(8) + " ms · p95 " + formatMs(entry.p95Ms).padStart(8) + " ms\n");
   }

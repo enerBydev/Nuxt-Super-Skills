@@ -15,12 +15,12 @@
  * heading-aware chunking, so `maxTokens` operates on whole documents.
  */
 import {
-  buildInvertedIndex,
+  indexDocuments,
   isQueryError,
   packHits,
   parseQuery,
-  rankIndex,
   readDocumentText,
+  searchDocuments,
   type PackResult,
   type PackedChunk,
   type ParsedQuery,
@@ -103,63 +103,28 @@ function runSearch(args: ToolArguments, runtime: ToolRuntime): ToolCallResult {
     }
     throw error;
   }
-  const requiredSources = [
-    ...new Set(
-      [parsedQuery.filters.source, sourceFlag].filter((value): value is string => value !== null),
-    ),
-  ];
-  // Ranking carries one source label per document. The source dimension is
-  // resolved here for both the query filter and the flag: documents must cite
-  // every required source and are labelled with the first one for the core
-  // filter. Skill filters stay in the core, which already ANDs them.
-  const rankQuery: ParsedQuery =
-    requiredSources.length === 0
-      ? parsedQuery
-      : Object.freeze({
-          ...parsedQuery,
-          filters: Object.freeze({ ...parsedQuery.filters, source: null }),
-        });
-
   const session = runtime.session;
   if (!session.ok) {
     return toolFailure(session.error.code, session.error.message, session.error.details ?? {});
   }
   const context = session.context;
-  const contentByChunkId = new Map<string, { document: SnapshotDocument; text: string }>();
-  const chunks: { documentId: string; chunkId: string; ordinal: number; text: string }[] = [];
-  for (const document of context.documents) {
-    const text = readDocumentText(context, document);
-    const chunkId = `${document.id}#0`;
-    contentByChunkId.set(chunkId, { document, text });
-    chunks.push({ documentId: document.id, chunkId, ordinal: 0, text });
-  }
-  const index = buildInvertedIndex({ chunks });
-  const ranked = rankIndex(index, rankQuery, {
-    documents:
-      requiredSources.length === 0
-        ? context.documents.map((document) => ({
-            documentId: document.id,
-            skill: document.skill,
-            source: primarySource(document),
-            sourcePriority: SEARCH_SOURCE_PRIORITY[document.kind],
-          }))
-        : context.documents
-            .filter((document) =>
-              requiredSources.every((source) => document.sourceIds.includes(source)),
-            )
-            .map((document) => ({
-              documentId: document.id,
-              skill: document.skill,
-              source: requiredSources[0] as string,
-              sourcePriority: SEARCH_SOURCE_PRIORITY[document.kind],
-            })),
+  const index = indexDocuments({
+    documents: context.documents,
+    readText: (document) => readDocumentText(context, document),
+  });
+  // The shared pipeline resolves the source dimension for both the query
+  // filter and the flag: documents must cite every required source and are
+  // labelled with the first one for the core filter. Skill filters stay in
+  // the core, which already ANDs them.
+  const { ranked } = searchDocuments(index, {
+    query: parsedQuery,
     skill: skillFlag,
-    source: requiredSources[0] ?? null,
+    source: sourceFlag,
     limit,
   });
 
   const contentOf = (chunkId: string): { document: SnapshotDocument; text: string } => {
-    const content = contentByChunkId.get(chunkId);
+    const content = index.contentsByChunkId.get(chunkId);
     if (content === undefined) {
       throw new Error(`ranked chunk is not catalogued: ${chunkId}`);
     }
@@ -230,7 +195,7 @@ function runSearch(args: ToolArguments, runtime: ToolRuntime): ToolCallResult {
     `ranking: ${ranked.rankingVersion}  total: ${ranked.totalHits}  limit: ${limit}`,
   ];
   for (const [position, hit] of ranked.hits.entries()) {
-    const sourceIds = contentByChunkId.get(hit.chunkId)?.document.sourceIds ?? [];
+    const sourceIds = index.contentsByChunkId.get(hit.chunkId)?.document.sourceIds ?? [];
     lines.push(
       `${position + 1}. ${hit.score.toFixed(6)}  ${hit.chunkId}  sources=${sourceIds.length === 0 ? "-" : sourceIds.join(",")}`,
     );

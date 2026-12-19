@@ -69,6 +69,7 @@ const DOCUMENTED_MODULES = new Set([
   "./pack.js",
   "./provenance.js",
   "./snapshot-context.js",
+  "./retrieval.js",
   "./observability.js",
 ]);
 
@@ -92,6 +93,7 @@ const DOCUMENTED_GROUP_ORDER = Object.freeze([
   "pack",
   "provenance",
   "snapshot-context",
+  "retrieval",
   "observability",
 ]);
 
