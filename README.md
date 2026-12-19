@@ -144,6 +144,7 @@ The full design is in the public documentation:
 │   ├── verify-engines.mjs    Check the Node engine policy
 │   ├── release-check.mjs    Validate, pack, checksum and verify a release offline
 │   ├── check-licenses.mjs   Block an unknown or disallowed licence in the lockfile
+│   ├── ingest-sources.mjs   Refresh sources and write a reviewable registry diff
 │   └── benchmark.mjs        Measure the hot paths and gate p50 ratios
 └── test/                node:test suites and fixture builder
 ```
@@ -215,6 +216,11 @@ npm run typecheck
 npm run lint
 npm run licenses:check
 
+# Source ingestion (maintainer; offline unless --network with NUXT_SKILLS_NETWORK=1)
+npm run ingest:check
+npm run ingest:update
+npm run ingest:apply -- --review reports/ingest
+
 # Documentation audit
 npm run docs:audit
 
@@ -252,6 +258,10 @@ long-form reference, backed by a declared source registry:
   [unit and e2e testing](references/nuxt-testing/unit-and-e2e.md),
   [presets and environment](references/nuxt-deployment/presets-and-env.md)
 - Source registry, lockfile and locked digests: [sources/README.md](sources/README.md)
+
+Refresh the registry with `npm run ingest:check`, `npm run ingest:update` and
+`npm run ingest:apply -- --review reports/ingest`; the workflow, flags and safety
+rules are in `docs/public/API.md` §9.8.
 
 Ownership is machine-checked: `test/content-package.test.mjs` parses
 the real corpus, proves that every topic has exactly one owner, compares the
