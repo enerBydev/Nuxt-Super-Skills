@@ -237,6 +237,20 @@ export function tarballViolations(manifest, entries) {
   if (![...files.keys()].some((entry) => /^dist\/.+\.js$/.test(entry))) {
     violations.push(`${label}: tarball contains no compiled dist/*.js`);
   }
+  // A package that ships the canonical snapshot must really carry it: a
+  // package.json-only content tarball would leave a clean install unable to
+  // answer any query.
+  if (manifest.files?.includes("snapshot")) {
+    const snapshotManifest = files.get("snapshot/manifest.json");
+    if (snapshotManifest === undefined) {
+      violations.push(`${label}: tarball is missing snapshot/manifest.json`);
+    } else if (snapshotManifest === 0) {
+      violations.push(`${label}: snapshot/manifest.json is empty`);
+    }
+    if (![...files.keys()].some((entry) => entry.startsWith("snapshot/content/"))) {
+      violations.push(`${label}: tarball contains no snapshot content units`);
+    }
+  }
   return violations;
 }
 

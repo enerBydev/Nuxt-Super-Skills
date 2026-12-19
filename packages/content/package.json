@@ -1,0 +1,50 @@
+{
+  "name": "@nuxt-skills/content",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Verified Nuxt Super Skills knowledge content: the canonical snapshot bundle used by nuxt-skills init and update",
+  "keywords": [
+    "nuxt",
+    "skills",
+    "content",
+    "snapshot",
+    "ai-agents",
+    "knowledge-base"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/enerBydev/Nuxt-Super-Skills#readme",
+  "bugs": {
+    "url": "https://github.com/enerBydev/Nuxt-Super-Skills/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enerBydev/Nuxt-Super-Skills.git",
+    "directory": "packages/content"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "snapshot",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-content-package.mjs",
+    "check": "node ../../scripts/build-content-package.mjs --check",
+    "test": "npm run check"
+  }
+}

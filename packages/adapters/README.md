@@ -11,7 +11,7 @@ runtime dependencies and performs no I/O on import.
 ## Usage
 
 ```js
-import { capabilities, detectHosts, planInstall } from "@nuxt-skills/adapters";
+import { capabilitiesMatrix, detectHosts, planAdapterInstall } from "@nuxt-skills/adapters";
 ```
 
 The public surface is re-exported from `src/index.ts` and compiled to

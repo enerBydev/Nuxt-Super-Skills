@@ -12,7 +12,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "npm run build -w @nuxt-skills/core && npm run build -w @nuxt-skills/mcp && npm run build -w @nuxt-skills/adapters && npm run build -w @nuxt-skills/cli",
+    "build": "npm run build -w @nuxt-skills/core && npm run build -w @nuxt-skills/content && npm run build -w @nuxt-skills/mcp && npm run build -w @nuxt-skills/adapters && npm run build -w @nuxt-skills/cli",
+    "content:build": "node scripts/build-content-package.mjs",
+    "content:check": "node scripts/build-content-package.mjs --check",
     "test": "npm run build && node --test",
     "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/mcp --noEmit && tsc -p packages/adapters --noEmit && tsc -p packages/cli --noEmit",
     "lint": "eslint .",

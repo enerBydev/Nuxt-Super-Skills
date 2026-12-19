@@ -48,13 +48,13 @@ test("SemVer 2.0.0 is accepted and malformed versions are rejected", () => {
 
 test("the real workspace satisfies the release metadata policy", () => {
   assert.deepEqual(releaseViolations({ version, rootPackage, packages }), []);
-  assert.equal(publishablePackages(packages).length, 4, "core, cli, mcp and adapters are publishable");
+  assert.equal(publishablePackages(packages).length, 5, "core, content, cli, mcp and adapters are publishable");
 });
 
 test("the release version must match the root and every publishable package", () => {
   const violations = releaseViolations({ version: "9.9.9", rootPackage, packages });
   assert.ok(violations.some((violation) => violation.includes("root package.json")), violations.join("; "));
-  for (const name of ["@nuxt-skills/core", "@nuxt-skills/cli", "@nuxt-skills/mcp", "@nuxt-skills/adapters"]) {
+  for (const name of ["@nuxt-skills/core", "@nuxt-skills/content", "@nuxt-skills/cli", "@nuxt-skills/mcp", "@nuxt-skills/adapters"]) {
     assert.ok(violations.some((violation) => violation.includes(name)), name + ": " + violations.join("; "));
   }
 });
@@ -95,7 +95,13 @@ test("the dirty-tree guard refuses any porcelain output", () => {
 
 test("the publish order puts every workspace dependency first", () => {
   const order = publishOrder(packages).map((entry) => entry.manifest.name);
-  assert.deepEqual(order, ["@nuxt-skills/adapters", "@nuxt-skills/core", "@nuxt-skills/mcp", "@nuxt-skills/cli"]);
+  assert.deepEqual(order, [
+    "@nuxt-skills/adapters",
+    "@nuxt-skills/content",
+    "@nuxt-skills/core",
+    "@nuxt-skills/mcp",
+    "@nuxt-skills/cli",
+  ]);
 });
 
 test("packing refuses a non-empty artifacts directory", () => {
@@ -150,6 +156,28 @@ test("a tarball must contain every declared entry point and compiled JavaScript"
   );
 });
 
+test("a content tarball must carry the snapshot manifest and units", () => {
+  const manifest = {
+    name: "@nuxt-skills/content",
+    main: "./dist/index.js",
+    types: "./dist/index.d.ts",
+    exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } },
+    files: ["dist", "snapshot", "README.md", "LICENSE"],
+  };
+  const complete = [
+    { path: "dist/index.d.ts", size: 10 },
+    { path: "dist/index.js", size: 10 },
+    { path: "package.json", size: 10 },
+    { path: "snapshot/manifest.json", size: 10 },
+    { path: "snapshot/content/skills/SKILL.md", size: 10 },
+  ];
+  assert.deepEqual(tarballViolations(manifest, complete), []);
+  const noManifest = complete.filter((entry) => entry.path !== "snapshot/manifest.json");
+  assert.ok(tarballViolations(manifest, noManifest).some((violation) => violation.includes("snapshot/manifest.json")));
+  const noUnits = complete.filter((entry) => !entry.path.startsWith("snapshot/content/"));
+  assert.ok(tarballViolations(manifest, noUnits).some((violation) => violation.includes("no snapshot content units")));
+});
+
 test("SHA-256 uses the exact bytes of the tarball", () => {
   assert.equal(sha256(Buffer.from("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 });
@@ -158,8 +186,14 @@ test("the real tarballs are packed, checksummed and verified byte for byte", () 
   const destination = mkdtempSync(path.join(tmpdir(), "nuxt-skills-release-test-"));
   try {
     const packed = packRelease({ root: repoRoot, packages, destination });
-    assert.equal(packed.length, 4);
-    assert.deepEqual(packed.map((entry) => entry.name), ["@nuxt-skills/adapters", "@nuxt-skills/core", "@nuxt-skills/mcp", "@nuxt-skills/cli"]);
+    assert.equal(packed.length, 5);
+    assert.deepEqual(packed.map((entry) => entry.name), [
+      "@nuxt-skills/adapters",
+      "@nuxt-skills/content",
+      "@nuxt-skills/core",
+      "@nuxt-skills/mcp",
+      "@nuxt-skills/cli",
+    ]);
     for (const entry of packed) {
       assert.ok(readFileSync(entry.path).length > 0, entry.filename);
       assert.match(entry.filename, new RegExp("-" + version.replace(/\./g, "\\.") + "\\.tgz$"));
@@ -167,7 +201,7 @@ test("the real tarballs are packed, checksummed and verified byte for byte", () 
     const checksums = writeChecksums(destination);
     assert.deepEqual(checksumViolations(destination), []);
     assert.equal(readFileSync(path.join(destination, CHECKSUMS_FILE), "utf8"), checksums);
-    assert.equal(checksums.trimEnd().split("\n").length, 4);
+    assert.equal(checksums.trimEnd().split("\n").length, 5);
   } finally {
     rmSync(destination, { recursive: true, force: true });
   }
@@ -207,9 +241,9 @@ test("the CLI runs the full dry run and writes SHA256SUMS plus the publish order
     assert.ok(output.some((line) => line.includes("dry run OK")), output.join("\n"));
     assert.deepEqual(checksumViolations(destination), []);
     const order = readFileSync(path.join(destination, PUBLISH_ORDER_FILE), "utf8").trimEnd().split("\n");
-    assert.equal(order.length, 4);
+    assert.equal(order.length, 5);
     assert.match(order.at(-1), /^nuxt-skills-cli-/);
-    assert.equal(checksumsFor(destination).trimEnd().split("\n").length, 4);
+    assert.equal(checksumsFor(destination).trimEnd().split("\n").length, 5);
   } finally {
     rmSync(destination, { recursive: true, force: true });
   }

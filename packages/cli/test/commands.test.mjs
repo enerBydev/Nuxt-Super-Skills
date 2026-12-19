@@ -235,6 +235,7 @@ function isolatedEnv(home, extra = {}) {
     HOME: home,
     NUXT_SKILLS_HOME: home,
     NUXT_SKILLS_SNAPSHOT: "",
+    NUXT_SKILLS_CONTENT_DIR: "",
     ...extra,
   };
 }
@@ -335,13 +336,61 @@ test("init pins the configured snapshot when --snapshot is absent", (t) => {
   assert.match(readFileSync(configPath(project), "utf8"), new RegExp(`snapshot = "${id}"`));
 });
 
-test("init requires a snapshot when nothing pins one", (t) => {
+test("init requires a snapshot when nothing pins one and no content is bundled", (t) => {
   const { home, project } = sandbox(t);
   const result = runCliIn(project, home, ["init"]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /USAGE_SNAPSHOT_REQUIRED/);
   assert.equal(existsSync(configPath(project)), false);
   assert.equal(existsSync(sessionPath(project)), false);
+});
+
+test("init installs and pins the bundled content when nothing pins one", (t) => {
+  const { root, home, project } = sandbox(t);
+  const bundleStore = path.join(root, "bundle-store");
+  const id = buildSnapshot({ corpusRoot: CORPUS_ROOT, storeDir: bundleStore }).id;
+  const bundle = path.join(bundleStore, id.replace(/^sha256:/, "sha256-"));
+  const result = runCliIn(project, home, ["--json", "init"], { NUXT_SKILLS_CONTENT_DIR: bundle });
+  assert.equal(result.status, 0, result.stderr);
+  const envelope = JSON.parse(result.stdout);
+  assert.equal(envelope.snapshotId, id);
+  assert.equal(envelope.data.snapshotId, id);
+  assert.equal(envelope.data.configAction, "created");
+  assert.equal(envelope.data.sessionAction, "created");
+  assert.equal(readSession(project).snapshotId, id);
+  assert.match(readFileSync(configPath(project), "utf8"), new RegExp(`snapshot = "${id}"`));
+  assert.ok(existsSync(path.join(home, "snapshots", id.replace(/^sha256:/, "sha256-"))), "the bundle is installed");
+});
+
+test("init --bundle installs an explicit bundle before pinning it", (t) => {
+  const { root, home, project } = sandbox(t);
+  const bundleStore = path.join(root, "bundle-store");
+  const id = buildSnapshot({ corpusRoot: CORPUS_ROOT, storeDir: bundleStore }).id;
+  const bundle = path.join(bundleStore, id.replace(/^sha256:/, "sha256-"));
+  const result = runCliIn(project, home, ["--json", "init", "--bundle", bundle]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).snapshotId, id);
+  assert.equal(readSession(project).snapshotId, id);
+});
+
+test("init --bundle classifies a missing path, a non-directory and a conflicting --snapshot", (t) => {
+  const { root, home, project } = sandbox(t);
+  const bundleStore = path.join(root, "bundle-store");
+  const id = buildSnapshot({ corpusRoot: CORPUS_ROOT, storeDir: bundleStore }).id;
+  const bundle = path.join(bundleStore, id.replace(/^sha256:/, "sha256-"));
+  const missing = runCliIn(project, home, ["init", "--bundle", path.join(root, "absent")]);
+  assert.equal(missing.status, 3);
+  assert.match(missing.stderr, /NOT_FOUND_BUNDLE/);
+  const plain = path.join(root, "plain.txt");
+  writeFileSync(plain, "x");
+  const notDirectory = runCliIn(project, home, ["init", "--bundle", plain]);
+  assert.equal(notDirectory.status, 2);
+  assert.match(notDirectory.stderr, /USAGE_BUNDLE_INVALID/);
+  const conflict = runCliIn(project, home, ["init", "--bundle", bundle, "--snapshot", `sha256:${"0".repeat(64)}`]);
+  assert.equal(conflict.status, 2);
+  assert.match(conflict.stderr, /USAGE_SNAPSHOT_CONFLICT/);
+  assert.equal(existsSync(configPath(project)), false, "a rejected init writes nothing");
+  assert.equal(existsSync(path.join(home, "snapshots", id.replace(/^sha256:/, "sha256-"))), false, "a conflict writes no snapshot");
 });
 
 test("init rejects an existing configuration with exit 2 and writes nothing", (t) => {

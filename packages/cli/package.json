@@ -47,6 +47,7 @@
   },
   "dependencies": {
     "@nuxt-skills/adapters": "0.1.0",
+    "@nuxt-skills/content": "0.1.0",
     "@nuxt-skills/core": "0.1.0",
     "@nuxt-skills/mcp": "0.1.0"
   },

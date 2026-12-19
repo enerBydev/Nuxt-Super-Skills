@@ -20,15 +20,17 @@ canonical record and a stable citation, and a determinism suite that runs the
 full offline pipeline in separate processes under different locales, time
 zones and file creation orders and compares raw output bytes. The Nuxt skill package (router, eight domain skills, eight references,
 source registry and lockfile) is canonical content in this repository. The
-runtime CLI has its M2 skeleton and ten commands: `init` (create the
-project configuration and session pin offline), `list`, `get` and `search`
+runtime CLI has eleven commands: `init` (create the
+project configuration and session pin offline; it installs the bundled
+canonical snapshot when nothing is pinned), `list`, `get` and `search`
 (consume the session-pinned snapshot), `source` (the pinned provenance
 record and its derived units), `snapshot` (`list`, `show`, `verify` and
-`activate`), `update` (install a verified snapshot from a local bundle,
-optionally activating it), `verify` (check the pinned snapshot or every
+`activate`), `update` (install a verified snapshot from a local bundle or
+the installed content package, optionally activating it), `verify` (check the pinned snapshot or every
 installed one), `doctor` (read-only environment diagnosis with exact
 remediation commands) and `adapter` (detect, plan, install and uninstall the
-host integration surfaces), all with human and `--json` output. The CLI output
+host integration surfaces) and `mcp` (start the read-only MCP server over
+stdio); the ten non-protocol commands emit human or `--json` output. The CLI output
 contract (envelope, per-command data shapes, field order and error classes)
 is frozen and tested against checked-in JSON Schema documents. M3-001 adds
 the read-only MCP server (`@nuxt-skills/mcp`, started by
@@ -88,9 +90,9 @@ dependencies. M5-005 expands the pack to eight domains; M5-006 and M5-007 record
 | `@nuxt-skills/core` frozen public API contract (`apiVersion` 1.3.0, 410 exports) | Available (`packages/core/api/public-api.json`) |
 | Determinism suite over the full offline pipeline | Available (`packages/core/test/determinism.test.mjs`) |
 | Adversarial security suite over the core surface | Available (`packages/core/test/security.test.mjs`) |
-| Canonical router and domain skills | Available in this repository (`skills/`, `references/`) |
+| Canonical router and domain skills | Available in this repository (`skills/`, `references/`) and shipped to consumers by `@nuxt-skills/content` |
 | Deterministic offline retrieval | Available through the CLI read commands (M1 core: query, ranking, packing and provenance resolution; M2-003: `list`, `get`, `search`) |
-| `nuxt-skills` CLI | Skeleton and ten commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update --bundle [--activate]`; M2-006: `verify [--all]`, `doctor`; M3-007: `adapter detect/plan/install/uninstall`) |
+| `nuxt-skills` CLI | Eleven commands available (M2-001: `--help`, `--version`, strict argument errors, JSON envelope; M2-002: `init`; M2-003: `list`, `get`, `search`; M2-004: `source`, `snapshot list/show/verify/activate`; M2-005: `update [--bundle] [--activate]`; M2-006: `verify [--all]`, `doctor`; M3-007: `adapter detect/plan/install/uninstall`; M3-001: `mcp`) |
 | `nuxt-skills` CLI output contract (schema version 1) | Available (`packages/cli/contracts/v1/`, change process in `packages/cli/CONTRACT-CHANGELOG.md`) |
 | MCP wire contract (`apiVersion` 1.0.1, revisions 2025-06-18 and 2025-11-25) | Available (`packages/mcp/contracts/v1/`, change process in `packages/mcp/CONTRACT-CHANGELOG.md`) |
 | Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
@@ -101,7 +103,9 @@ dependencies. M5-005 expands the pack to eight domains; M5-006 and M5-007 record
 | Retrieval evaluation harness | Available (M5-003: `scripts/eval.mjs`, `eval/golden.json`, `eval/holdout.json`, `eval/baseline.json` and `eval/baseline-holdout.json`; the `eval` CI job gates both sets and `npm run eval` requires a reviewed decision for any ranking change) |
 | Reproducible quality dashboard | Available (M5-004: `scripts/coverage-report.mjs` aggregates coverage, evaluation, benchmark and error-class artifacts into deterministic Markdown and JSON; `--check` gates drift). No ratchet is applied yet: it needs three consecutive green runs per gate |
 
-Nothing in the "planned" rows can be installed or executed today.
+Nothing is published to npm yet: the packages are built from this repository
+and `v0.1.0` is tagged only after the remote steps in
+[`docs/public/RELEASE.md`](docs/public/RELEASE.md).
 
 ## Architecture in brief
 
@@ -132,6 +136,7 @@ The full design is in the public documentation:
 ├── sources/              source registry, lockfile and locked digest content
 ├── packages/
 │   ├── core/            @nuxt-skills/core: schema, content model, source registry, snapshot store, config, session, tokenizer, index, query, ranking, packing, provenance
+│   ├── content/         @nuxt-skills/content: the verified canonical snapshot bundle and its generated ID/directory entry point
 │   │   ├── src/         canonical TypeScript source
 │   │   ├── test/        node:test suite against the built package
 │   │   ├── test-support/ shared pipeline and golden-review helpers
@@ -171,7 +176,7 @@ The full design is in the public documentation:
 
 The content-model fixture corpus is [the router skill](packages/core/test/fixtures/corpus/skills/SKILL.md), [the routing domain skill](packages/core/test/fixtures/corpus/skills/nuxt-routing/SKILL.md) and [the pages reference](packages/core/test/fixtures/corpus/references/nuxt-routing/pages.md). The provenance fixtures are [the source registry](packages/core/test/fixtures/corpus/sources/registry.toml), [its lockfile](packages/core/test/fixtures/corpus/sources/registry.lock.json) and the locked excerpts: [Nuxt getting started](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/getting-started.md), [Nuxt routing](packages/core/test/fixtures/corpus/sources/content/nuxt-docs/docs/routing.md), [Vue reactivity](packages/core/test/fixtures/corpus/sources/content/vue-docs/guide/reactivity.md) and [Vue Router essentials](packages/core/test/fixtures/corpus/sources/content/vue-router-docs/guide/essentials.md), plus a binary image and Nuxt/Vue core source excerpts. They are test fixtures, not shipped canonical content. The snapshot suite builds an immutable snapshot from the same corpus and registry, verifies every unit and exits 4 when a byte is altered. The determinism suite reuses that corpus end to end: one canonical artifact covers content loading, registry/lockfile, snapshot build and verification, index, ranking, packing and provenance citations, and its bytes, snapshot ID and index ID must not change across processes, locales, time zones or file creation order. The adversarial security suite feeds hostile input to the same core surface: traversal, Windows/UNC, encoded, NUL and control paths; external symlinks, FIFOs, sockets, devices and hardlinks; oversized documents, frontmatter, registry, lockfile, manifest, session and index documents; and prompt-injection/HTML/template content that must stay inert text. It also asserts that error messages never expose the home directory, host paths, environment values or secret-looking material, and it carries one regression per finding fixed by the hardening issue.
 
-Each workspace package ships its own entry document and licence: [core](packages/core/README.md), [CLI](packages/cli/README.md), [MCP](packages/mcp/README.md) and [adapters](packages/adapters/README.md), each with a `LICENSE`.
+Each workspace package ships its own entry document and licence: [core](packages/core/README.md), [content](packages/content/README.md), [CLI](packages/cli/README.md), [MCP](packages/mcp/README.md) and [adapters](packages/adapters/README.md), each with a `LICENSE`.
 
 The three goldens (`search-routing.json`, `pack-routing.json` and `determinism-routing.json`) are never rewritten silently: `UPDATE_GOLDEN=1` writes a review diff under `reports/golden-review/` and fails, and `UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1` rewrites only after the diff is accepted.
 
@@ -314,6 +319,7 @@ every locked hash.
 
 - File manifest: [FILE-MANIFEST.md](FILE-MANIFEST.md)
 - Core package: [packages/core/README.md](packages/core/README.md)
+- Content package: [packages/content/README.md](packages/content/README.md)
 - CLI package: [packages/cli/README.md](packages/cli/README.md)
 - MCP package: [packages/mcp/README.md](packages/mcp/README.md)
 - Core public API changelog and change process: [packages/core/API-CHANGELOG.md](packages/core/API-CHANGELOG.md)

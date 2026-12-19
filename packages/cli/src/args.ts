@@ -33,7 +33,7 @@ export const GLOBAL_OPTIONS: readonly GlobalOptionSpec[] = Object.freeze([
   Object.freeze({ name: "--snapshot", argument: "<id>", description: "Pin a snapshot for this invocation" }),
   Object.freeze({ name: "--json", argument: null, description: "Emit one JSON envelope on stdout" }),
   Object.freeze({ name: "--quiet", argument: null, description: "Suppress non-essential human output" }),
-  Object.freeze({ name: "--no-color", argument: null, description: "Disable ANSI color" }),
+  Object.freeze({ name: "--no-color", argument: null, description: "Accepted for compatibility; output is never colored" }),
   Object.freeze({ name: "--help", argument: null, description: "Show help and exit" }),
   Object.freeze({ name: "--version", argument: null, description: "Show the version and exit" }),
 ]);
@@ -49,6 +49,11 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       name: "--force",
       argument: null,
       description: "Overwrite the managed configuration content",
+    }),
+    Object.freeze({
+      name: "--bundle",
+      argument: "<path>",
+      description: "Install the snapshot in this local bundle directory",
     }),
   ]),
   list: Object.freeze([
@@ -158,7 +163,7 @@ export interface GlobalOptions {
   readonly host: string | null;
   /** `adapter install --dry-run` flag; command-scoped. */
   readonly dryRun: boolean;
-  /** `update --bundle` value; validated by the command. */
+  /** `init/update --bundle` value; validated by the command. */
   readonly bundle: string | null;
   /** `update --activate` flag; command-scoped. */
   readonly activate: boolean;

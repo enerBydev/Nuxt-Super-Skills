@@ -161,3 +161,6 @@ reports/
 snapshots/
 .nuxt-skills/
 *.tsbuildinfo
+# Generated canonical content bundle and its staging directory
+packages/content/snapshot/
+packages/content/.snapshot-build/

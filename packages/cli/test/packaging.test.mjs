@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildSnapshot, toPosixPath } from "@nuxt-skills/core";
+import { buildSnapshot, toPosixPath, verifySnapshot } from "@nuxt-skills/core";
 import { binaryPath, cliRoot, indexUrl, parseJson, repoRoot, runBinary } from "../test-support/cli.mjs";
 import { validateEnvelope } from "../dist/index.js";
 
@@ -23,6 +23,7 @@ const cliPackage = JSON.parse(readFileSync(path.join(cliRoot, "package.json"), "
 const corePackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "core", "package.json"), "utf8"));
 const mcpPackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "mcp", "package.json"), "utf8"));
 const adaptersPackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "adapters", "package.json"), "utf8"));
+const contentPackage = JSON.parse(readFileSync(path.join(repoRoot, "packages", "content", "package.json"), "utf8"));
 const FIXTURE_CORPUS = path.join(repoRoot, "packages", "core", "test", "fixtures", "corpus");
 
 const compareStrings = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
@@ -52,7 +53,7 @@ test("--help prints the usage on stdout and exits 0", () => {
     "--no-color",
     "--help",
     "--version",
-    "Commands are added by later milestones; this build provides:",
+    "Commands:",
     "  init",
   ]) {
     assert.ok(result.stdout.includes(fragment), fragment);
@@ -268,6 +269,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
   const coreTarball = packWorkspace(path.join(repoRoot, "packages", "core"), packDir);
   const mcpTarball = packWorkspace(path.join(repoRoot, "packages", "mcp"), packDir);
   const adaptersTarball = packWorkspace(path.join(repoRoot, "packages", "adapters"), packDir);
+  const contentTarball = packWorkspace(path.join(repoRoot, "packages", "content"), packDir);
 
   await t.test("contains exactly the intended files", () => {
     const entries = tarballEntries(cliTarball);
@@ -309,6 +311,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     assert.equal(packed.repository?.directory, "packages/cli");
     assert.deepEqual(packed.dependencies, {
       "@nuxt-skills/adapters": adaptersPackage.version,
+      "@nuxt-skills/content": contentPackage.version,
       "@nuxt-skills/core": corePackage.version,
       "@nuxt-skills/mcp": mcpPackage.version,
     });
@@ -332,6 +335,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
         "--no-package-lock",
         "--offline",
         coreTarball,
+        contentTarball,
         mcpTarball,
         adaptersTarball,
         cliTarball,
@@ -351,6 +355,8 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     assert.ok(realMcp.startsWith(realPrefix + path.sep), `the mcp escapes the prefix: ${realMcp}`);
     const realAdapters = realpathSync(path.join(prefix, "node_modules", "@nuxt-skills", "adapters"));
     assert.ok(realAdapters.startsWith(realPrefix + path.sep), `the adapters escape the prefix: ${realAdapters}`);
+    const realContent = realpathSync(path.join(prefix, "node_modules", "@nuxt-skills", "content"));
+    assert.ok(realContent.startsWith(realPrefix + path.sep), `the content escapes the prefix: ${realContent}`);
 
     const env = {
       ...process.env,
@@ -439,6 +445,40 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
       assert.equal(winEnvelope.data.snapshotStore, path.join(winHome, "snapshots").replace(/\\/g, "/"));
       assertPosixPaths(winEnvelope, { requirePath: true });
     }
+
+    // The acceptance path: a clean install of the published tarballs only,
+    // with no configured snapshot, installs the bundled content and answers a
+    // query offline.
+    const bundledHome = path.join(root, "home-bundled");
+    const bundledProject = path.join(root, "project-bundled");
+    mkdirSync(bundledHome);
+    mkdirSync(bundledProject);
+    const bundledEnv = {
+      ...env,
+      HOME: bundledHome,
+      USERPROFILE: bundledHome,
+      NUXT_SKILLS_HOME: bundledHome,
+      XDG_CONFIG_HOME: path.join(bundledHome, ".config"),
+    };
+    const content = verifySnapshot({
+      directory: path.join(prefix, "node_modules", "@nuxt-skills", "content", "snapshot"),
+    });
+    const bundledInit = runInstalled(bin, ["--json", "init"], { cwd: bundledProject, env: bundledEnv });
+    assert.equal(bundledInit.status, 0, bundledInit.stderr);
+    const bundledEnvelope = JSON.parse(bundledInit.stdout);
+    assert.deepEqual(installed.validateEnvelope(bundledEnvelope), []);
+    assert.equal(bundledEnvelope.snapshotId, content.id, "init pins the bundled canonical snapshot");
+    const search = runInstalled(bin, ["--json", "search", "route middleware"], {
+      cwd: bundledProject,
+      env: bundledEnv,
+    });
+    assert.equal(search.status, 0, search.stderr);
+    const searchEnvelope = JSON.parse(search.stdout);
+    assert.deepEqual(installed.validateEnvelope(searchEnvelope), []);
+    assert.ok(
+      searchEnvelope.data.hits.some((hit) => hit.documentId === "skills/nuxt-routing/SKILL.md"),
+      JSON.stringify(searchEnvelope.data.hits),
+    );
   });
 });
 
