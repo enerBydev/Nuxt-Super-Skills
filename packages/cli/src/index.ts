@@ -63,7 +63,7 @@ export {
   type SuccessEnvelope,
   type VersionData,
 } from "./output.js";
-export { CLI_VERSION, runCli, type CliIO } from "./main.js";
+export { CLI_VERSION, createTelemetryFromEnvironment, runCli, type CliIO } from "./main.js";
 export {
   INIT_CONFIG_HEADER,
   freshConfigText,

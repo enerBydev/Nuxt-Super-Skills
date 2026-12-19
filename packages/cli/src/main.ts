@@ -26,8 +26,10 @@ import { runSnapshotCommand } from "./commands/snapshot.js";
 import { runSourceCommand } from "./commands/source.js";
 import { runUpdateCommand } from "./commands/update.js";
 import { runVerifyCommand } from "./commands/verify.js";
-import { EXIT_CODES, UsageError, exitCodeFor, type ExitCode } from "./exit-codes.js";
+import { CliError, EXIT_CODES, UsageError, exitCodeFor, type ExitCode } from "./exit-codes.js";
+import { createFileSink, createLogLineSink, createObservability, type Observability, type SpanHandle } from "@nuxt-skills/core";
 import {
+  CLI_COMMANDS,
   CLI_NAME,
   errorEnvelope,
   helpData,
@@ -91,6 +93,43 @@ const processIO: CliIO = {
   },
 };
 
+/**
+ * Build the opt-in local telemetry of one CLI invocation from the environment.
+ *
+ * - `NUXT_SKILLS_LOG_FORMAT=json` writes JSON Lines logs to stderr.
+ * - `NUXT_SKILLS_OBSERVABILITY_DIR=<dir>` writes the log, metric and trace
+ *   artifacts under that directory (docs/public/OBSERVABILITY.md section 7).
+ *
+ * With neither variable set there is no telemetry at all: nothing is written
+ * and nothing is sent over the network. Invalid values disable telemetry
+ * instead of changing the command outcome.
+ */
+export function createTelemetryFromEnvironment(
+  env: Readonly<Record<string, string | undefined>>,
+  stderr: (text: string) => void = (text) => {
+    process.stderr.write(text);
+  },
+): Observability | null {
+  const logJson = env["NUXT_SKILLS_LOG_FORMAT"] === "json";
+  const directory = env["NUXT_SKILLS_OBSERVABILITY_DIR"];
+  const hasDirectory = typeof directory === "string" && directory.length > 0;
+  if (!logJson && !hasDirectory) return null;
+  try {
+    const sinks = [
+      ...(logJson ? [createLogLineSink((line) => stderr(`${line}\n`))] : []),
+      ...(hasDirectory ? [createFileSink({ directory })] : []),
+    ];
+    return createObservability({ sinks, env });
+  } catch {
+    return null;
+  }
+}
+
+/** Stable code of a CLI failure for telemetry; matches the JSON envelope. */
+function errorCodeOf(error: unknown): string {
+  return error instanceof CliError ? error.code : "INTERNAL_ERROR";
+}
+
 /** Envelope/human label for a command token: sanitized, bounded and never empty. */
 function commandLabel(command: string | null): string {
   return command === null || command === "" ? CLI_NAME : quoteForDisplay(command);
@@ -120,17 +159,80 @@ type Outcome =
  * Run one invocation and return its exit code without terminating the
  * process, so the CLI is usable programmatically and from tests.
  */
-export async function runCli(argv: readonly string[], io: CliIO = processIO): Promise<number> {
+export async function runCli(
+  argv: readonly string[],
+  io: CliIO = processIO,
+  telemetry: Observability | null = null,
+): Promise<number> {
   const wantsJson = detectJsonIntent(argv);
   let command = CLI_NAME;
   let quiet = false;
   let mcpMode = false;
   let outcome: Outcome;
+  let telemetryCommand = "none";
+  let commandSpan: SpanHandle | null = null;
+
+  // Telemetry is passive: it never changes the outcome, the exit code or the
+  // output of the invocation.
+  const finishTelemetry = (exitCode: ExitCode, errorCode: string | null): void => {
+    if (telemetry === null) return;
+    try {
+      const status = exitCode === EXIT_CODES.OK ? "ok" : "error";
+      if (commandSpan !== null) {
+        telemetry.log(
+          status === "ok" ? "cli.command.completed" : "cli.command.failed",
+          {
+            command: telemetryCommand,
+            exitCode,
+            ...(status === "ok" ? {} : { errorCode: errorCode ?? "INTERNAL_ERROR" }),
+          },
+        );
+        const record = commandSpan.finish({ exitCode });
+        commandSpan = null;
+        telemetry.observe("nss_query_duration_ms", record.durationMs, {
+          command: telemetryCommand,
+        });
+        telemetry.count("nss_query_total", { command: telemetryCommand, status });
+      } else if (status === "error") {
+        telemetry.log("cli.command.failed", {
+          command: telemetryCommand,
+          exitCode,
+          errorCode: errorCode ?? "INTERNAL_ERROR",
+        });
+      }
+      if (status === "error") {
+        telemetry.count("nss_error_total", { code: errorCode ?? "INTERNAL_ERROR" });
+      }
+      telemetry.flush();
+    } catch {
+      // Telemetry never changes the command outcome.
+    }
+  };
 
   try {
     const parsed = parseArgs(argv);
     command = commandLabel(parsed.command);
     quiet = parsed.options.quiet;
+    telemetryCommand =
+      parsed.command !== null && CLI_COMMANDS.includes(parsed.command)
+        ? parsed.command
+        : parsed.command === null
+          ? "none"
+          : "unknown";
+    if (
+      telemetry !== null &&
+      parsed.command !== null &&
+      parsed.command !== "mcp" &&
+      !parsed.options.help &&
+      !parsed.options.version
+    ) {
+      try {
+        commandSpan = telemetry.startSpan("cli.command", { command: telemetryCommand });
+        telemetry.log("cli.command.started", { command: telemetryCommand });
+      } catch {
+        commandSpan = null;
+      }
+    }
     if (parsed.options.help) {
       outcome = { kind: "help" };
     } else if (parsed.options.version) {
@@ -219,7 +321,7 @@ export async function runCli(argv: readonly string[], io: CliIO = processIO): Pr
       };
     } else if (parsed.command === "mcp") {
       mcpMode = true;
-      return await runMcpCommand(parsed);
+      return await runMcpCommand(parsed, undefined, telemetry);
     } else if (parsed.command === "snapshot") {
       const result = runSnapshotCommand(parsed, { toolVersion: CLI_VERSION });
       outcome = {
@@ -258,7 +360,9 @@ export async function runCli(argv: readonly string[], io: CliIO = processIO): Pr
     } else if (!quiet) {
       io.stdout(outcome.human);
     }
-    return outcome.exitCode ?? EXIT_CODES.OK;
+    const commandExitCode = outcome.exitCode ?? EXIT_CODES.OK;
+    finishTelemetry(commandExitCode, null);
+    return commandExitCode;
   }
 
   const exitCode = exitCodeFor(outcome.error);
@@ -273,6 +377,7 @@ export async function runCli(argv: readonly string[], io: CliIO = processIO): Pr
   } else {
     io.stderr(renderHumanError(outcome.error));
   }
+  finishTelemetry(exitCode, errorCodeOf(outcome.error));
   return exitCode;
 }
 
@@ -288,6 +393,9 @@ function isEntryPoint(): boolean {
 
 if (isEntryPoint()) {
   installStreamGuards();
-  const exitCode = await runCli(process.argv.slice(2));
+  const telemetry = createTelemetryFromEnvironment(process.env, (text) => {
+    writeToStream(process.stderr, text);
+  });
+  const exitCode = await runCli(process.argv.slice(2), processIO, telemetry);
   process.exitCode = streamFailure ? EXIT_CODES.INTERNAL : exitCode;
 }

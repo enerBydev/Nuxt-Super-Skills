@@ -14,6 +14,24 @@ Every version in this file must also exist in the `history` array of
 in that version's section. The contract test (`test/public-api.test.mjs`)
 enforces both rules.
 
+## 1.2.0
+
+- Added the `observability` group: local-first structured logs, metrics and
+  spans with frozen catalogs, central redaction and memory/line/file sinks.
+  New exports: `AttributeValue`, `Attributes`, `FileSink`, `FileSinkOptions`,
+  `LOG_EVENT_CATALOG`, `LOG_LEVELS`, `LogContext`, `LogEventDefinition`, `LogLevel`,
+  `LogRecord`, `METRIC_CATALOG`, `MemorySink`, `MetricDefinition`, `MetricRecord`,
+  `MetricType`, `OBSERVABILITY_ERROR_CODES`, `OBSERVABILITY_LIMITS`,
+  `OBSERVABILITY_SCHEMA_VERSION`, `OBSERVABILITY_SIGNALS`, `Observability`,
+  `ObservabilityError`, `ObservabilityErrorCode`, `ObservabilityErrorDetails`,
+  `ObservabilityOptions`, `ObservabilitySignal`, `ObservabilitySink`,
+  `REDACTION_MARKER`, `RedactionOptions`, `SECRET_ENV_NAME_PATTERN`,
+  `SECRET_KEY_PATTERN`, `SPAN_CATALOG`, `SpanDefinition`, `SpanHandle`,
+  `SpanRecord`, `StartSpanOptions`, `collectSecretEnvValues`, `createFileSink`,
+  `createLogLineSink`, `createMemorySink`, `createObservability`,
+  `isObservabilityError`, `redactAttributes`, `redactText`, `serializeLogRecord`,
+  `validateLogRecord`, `validateMetricRecord`, `validateSpanRecord`.
+
 ## 1.1.0
 
 - Added the `snapshot-context` group: the session-pinned snapshot plumbing

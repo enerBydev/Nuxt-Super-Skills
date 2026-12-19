@@ -19,7 +19,11 @@ The package owns the strict, deterministic mechanisms behind the product:
   content formatting;
 - the session-pinned snapshot context shared by the CLI and the MCP server
   (`openSnapshotContext`, `readDocumentText`, `loadSnapshotRegistry`,
-  `parseSnapshotDocumentId`).
+  `parseSnapshotDocumentId`);
+- local-first observability: structured logs, metrics and spans with frozen
+  catalogs, one central redaction layer and memory, JSON Lines and file sinks
+  (`createObservability`, `LOG_EVENT_CATALOG`, `METRIC_CATALOG`,
+  `SPAN_CATALOG`, `redactText`, `createFileSink`).
 
 ## Install and use
 

@@ -8,6 +8,7 @@
  * behavior lives in `@nuxt-skills/mcp`.
  */
 import type { Readable, Writable } from "node:stream";
+import type { Observability } from "@nuxt-skills/core";
 import { runMcpServer } from "@nuxt-skills/mcp";
 import type { ParsedArgs } from "../args.js";
 import { UsageError } from "../exit-codes.js";
@@ -31,6 +32,7 @@ function processIo(): McpCommandIo {
 export async function runMcpCommand(
   parsed: ParsedArgs,
   io: McpCommandIo = processIo(),
+  observability: Observability | null = null,
 ): Promise<number> {
   if (parsed.positionals.length > 1) {
     throw new UsageError("USAGE_UNEXPECTED_ARGUMENT", "mcp does not accept positional arguments");
@@ -47,5 +49,6 @@ export async function runMcpCommand(
   // override that must agree with the pin (loadSession refuses a mismatch).
   return runMcpServer(io, {
     snapshot: { overrides: configOverridesFor(parsed), cwd: process.cwd() },
+    observability,
   });
 }
