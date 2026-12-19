@@ -7,10 +7,10 @@
  * code declared in `./exit-codes.ts`. Argument errors win over help/version;
  * help wins over version; help/version win over command dispatch.
  *
- * M2-002 registers `init`, M2-003 registers `list`, `get` and `search`,
- * M2-004 registers `source` and `snapshot`, M2-005 registers `update` and
- * M2-006 registers `verify` and `doctor`; the remaining commands are added
- * by later M2 issues and still report an unknown command.
+ * Every command is registered: M2-002 `init`, M2-003 `list`, `get` and
+ * `search`, M2-004 `source` and `snapshot`, M2-005 `update`, M2-006 `verify`
+ * and `doctor`, M3-007 `adapter` and M3-001 `mcp`. An unregistered command
+ * token still reports a usage error.
  */
 import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";

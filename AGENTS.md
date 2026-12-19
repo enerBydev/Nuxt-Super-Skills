@@ -1,23 +1,27 @@
 # AGENTS.md — instructions for agents working in this repository
 
 This file is for agents developing **this repository**. The skills consumed by
-end agents are canonical content under `skills/`; they do not exist yet.
+end agents are canonical content under `skills/` and `references/`; they are
+maintained here and shipped through content-addressed snapshots.
 
 ## What this repository is
 
 Nuxt Super Skills: a portable, versioned Nuxt fullstack knowledge pack with a
-CLI and a read-only MCP server. At M1 the repository contains the documentation
-federation, the architecture/requirements contracts, the documentation audit,
-an npm workspace with a strict TypeScript/ESLint toolchain and the first
-compilable `@nuxt-skills/core` package. The runtime is planned in M1–M5.
+CLI and a read-only MCP server. As of M5 the repository contains the
+documentation federation, the architecture/requirements contracts, the
+documentation audit, an npm workspace with a strict TypeScript/ESLint
+toolchain, the canonical skill pack and the offline runtime:
+`@nuxt-skills/core`, the `nuxt-skills` CLI, the read-only MCP server and the
+host adapters. The `0.1.0` release candidate is prepared; nothing is
+published to npm yet.
 
 ## Canonical vs generated
 
 | Kind | Location | Rule |
 | --- | --- | --- |
-| Canonical skills | `skills/` (planned) | Edit and review; one owner per topic |
-| Canonical references | `references/` (planned) | Each declares sources, licence and verification date |
-| Canonical source registry | `sources/registry.toml` (planned) | Declarations only; the lockfile is generated |
+| Canonical skills | `skills/` | Edit and review; one owner per topic |
+| Canonical references | `references/` | Each declares sources, licence and verification date |
+| Canonical source registry | `sources/registry.toml` | Declarations only; the lockfile is generated |
 | Canonical package source | `packages/*/src` | Edit and review; strict TypeScript, no runtime dependencies |
 | Canonical public docs | `docs/public` (submodule) | English; public architecture, API, tests, operations |
 | Canonical internal docs | `docs/internal` (submodule) | Spanish; program, roadmap, evaluation, risk, evidence |
@@ -48,11 +52,15 @@ locked; the workspace has zero runtime dependencies. Use `npm ci`, never
 npm ci
 
 # Build, test, type-check and lint
-npm run build                         # build @nuxt-skills/core into dist/
+npm run build                         # build core, MCP, adapters and CLI into packages/*/dist
 npm test                              # build, then node --test
-npm run typecheck                     # tsc --noEmit for core, MCP and CLI
+npm run typecheck                     # tsc --noEmit for core, MCP, adapters and CLI
 npm run lint                          # eslint .
 npm run licenses:check                # lockfile SPDX allowlist (dev dependencies included)
+
+# Runtime and quality (after the build above)
+npm run bench -- --baseline benchmark/baseline.json --fail-on-regression
+npm run eval
 
 # Documentation and tests
 npm run docs:audit                    # audit main + public + internal if present
@@ -71,8 +79,9 @@ git diff --check
 git status --short
 ```
 
-Runtime commands (`npm run bench`, `npm run eval`) are added when the runtime
-exists. They are not documented here as if they worked today.
+`npm run bench` and `npm run eval` compare against the registered baselines in
+`benchmark/baseline.json` and `eval/baseline.json`; both need the build first.
+
 
 ## Workflow
 

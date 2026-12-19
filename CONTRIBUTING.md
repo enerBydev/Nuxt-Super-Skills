@@ -1,11 +1,11 @@
 # Contributing
 
-Thanks for contributing to Nuxt Super Skills. This guide covers the current M1
+Thanks for contributing to Nuxt Super Skills. This guide covers the current M5
 repository state: documentation, the documentation audit, repository
-governance and the npm workspace toolchain with the first compilable
-`@nuxt-skills/core` package. The runtime (CLI, MCP server, adapters) is planned
-for M1–M5 and is not installable yet; do not document planned commands as if
-they worked.
+governance, the npm workspace toolchain, the canonical skill pack and the
+offline runtime (core, CLI, MCP server and host adapters). The packages are
+built from this repository; nothing is published to npm yet, so do not
+document planned commands as if they worked.
 
 ## Before you start
 
@@ -170,9 +170,9 @@ Run from the worktree root:
 
 ```bash
 npm ci                         # install the locked development toolchain
-npm run build                  # build core, MCP and CLI into packages/*/dist
+npm run build                  # build core, MCP, adapters and CLI into packages/*/dist
 npm test                       # build, then node --test
-npm run typecheck              # tsc --noEmit for core, MCP and CLI
+npm run typecheck              # tsc --noEmit for core, MCP, adapters and CLI
 npm run lint                   # eslint .
 npm run docs:audit             # main + public + internal when present
 npm run docs:audit:public      # public-only; never reads docs/internal
@@ -219,12 +219,17 @@ catalog and rollout commands.
 
 ## Honest limitations
 
-- M1 has a strict TypeScript/ESLint workspace and a compilable core package,
-  but no runtime, no runtime dependencies and no installable CLI or MCP server.
+- The runtime exists as source and built workspace packages
+  (`@nuxt-skills/core`, the `nuxt-skills` CLI, the read-only MCP server and the
+  host adapters) with zero runtime dependencies, but nothing is published to
+  npm: the `0.1.0` release candidate still needs the remote release steps and
+  `v0.1.0` is not tagged.
 - `docs/internal` is private and optional; only maintainers can run the strict audit.
 - With a single GitHub identity, GitHub cannot enforce an independent approval.
   The developer/evaluator loop is procedural and recorded in the internal
   evaluation log.
 - Branch protection, labels and private vulnerability reporting are remote
   settings applied and verified by the orchestrator, not repository files.
-- Local evidence is Linux; other platforms arrive with the M4 CI matrix.
+- Local evidence is Linux. The `ci` matrix runs Linux (blocking) plus macOS
+  and Windows (advisory); the advisory legs are currently red until triaged, so
+  only Linux is a support claim.
