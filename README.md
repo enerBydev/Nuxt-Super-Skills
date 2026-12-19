@@ -5,7 +5,7 @@ agents.
 
 ## Status
 
-**M1: offline knowledge core.** The npm workspace, the strict TypeScript
+**M5: v0.1.0 release candidate; v1.0 readiness review NO-GO.** The npm workspace, the strict TypeScript
 and ESLint toolchain and `@nuxt-skills/core` exist. The core contains the
 schema/version contract, the content model that parses and loads skills and
 references, the source registry that validates provenance declarations,
@@ -63,7 +63,7 @@ evaluation baseline, the benchmark baseline and the CLI/MCP/adapter error-class
 inventories into one deterministic Markdown and JSON report, with a `--check`
 drift gate and an explicit ratchet decision that stays pending until three
 consecutive green runs exist. The workspace still has zero runtime
-dependencies.
+dependencies. M5-005 expands the pack to eight domains; M5-006 and M5-007 record the no-go decisions for a cloud mirror (ADR-0013) and a runtime multi-agent orchestration (ADR-0014); the v1.0 readiness review concludes NO-GO with owner-assigned blockers, so v1.0 is not declared.
 
 | Capability | State |
 | --- | --- |
@@ -123,7 +123,7 @@ The full design is in the public documentation:
 ├── CHANGELOG.md         release history: versions, snapshot ID, limits, rollback
 ├── tsconfig.base.json   shared strict TypeScript options
 ├── eslint.config.js     ESLint flat config for JS/MJS and TypeScript
-├── skills/              router and six Nuxt domain skills (canonical content)
+├── skills/              router and eight Nuxt domain skills (canonical content)
 ├── references/           long-form reference per domain (canonical content)
 ├── sources/              source registry, lockfile and locked digest content
 ├── packages/
