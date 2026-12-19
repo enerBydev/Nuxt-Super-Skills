@@ -1,0 +1,165 @@
+{
+  "schema": "nuxt-skills-benchmark-baseline",
+  "schemaVersion": 1,
+  "registeredAt": "2026-12-19T04:08:16.269Z",
+  "generatedBy": "scripts/benchmark.mjs --register",
+  "provisional": false,
+  "runsRequested": 5,
+  "runsUsed": 4,
+  "validRuns": 4,
+  "environment": {
+    "node": "v24.22.3",
+    "nodeMajor": 24,
+    "platform": "linux",
+    "arch": "x64",
+    "cpus": 4,
+    "cpuModel": "AMD Ryzen 3 3200G with Radeon Vega Graphics",
+    "totalMemoryBytes": 14594777088,
+    "loadAverage": [
+      8.31,
+      15.49,
+      72.15
+    ],
+    "fingerprint": "sha256:53aae7b14150c212ee47a95b0ff76179aab690c19dbde2d68c55bb50f63164d1"
+  },
+  "settings": {
+    "warmup": null,
+    "iterations": null,
+    "noiseCeiling": 0.1,
+    "gateRatio": 1.2,
+    "mcp": true,
+    "only": null,
+    "simulatedRegression": 1
+  },
+  "workload": {
+    "corpusFiles": 12,
+    "skills": 2,
+    "references": 1,
+    "units": 12,
+    "chunks": 45,
+    "indexDocuments": 9,
+    "indexTerms": 360,
+    "serializedIndexBytes": 141686
+  },
+  "stability": {
+    "runs": 4,
+    "betweenRunSpreadMax": 2.919588597453217
+  },
+  "runSummaries": [
+    {
+      "generatedAt": "2026-12-19T04:07:23.637Z",
+      "valid": true,
+      "noiseFloor": 0.08984368763022066,
+      "loadAverage": [
+        8.31,
+        15.49,
+        72.15
+      ],
+      "reasons": []
+    },
+    {
+      "generatedAt": "2026-12-19T04:07:37.614Z",
+      "valid": true,
+      "noiseFloor": 0.07628887801594142,
+      "loadAverage": [
+        7.5,
+        15.08,
+        71.41
+      ],
+      "reasons": []
+    },
+    {
+      "generatedAt": "2026-12-19T04:07:50.849Z",
+      "valid": false,
+      "noiseFloor": 0.2569518173583121,
+      "loadAverage": [
+        10.16,
+        15.32,
+        70.59
+      ],
+      "reasons": [
+        "noise floor 25.7% exceeds the 10% ceiling"
+      ]
+    },
+    {
+      "generatedAt": "2026-12-19T04:08:03.664Z",
+      "valid": true,
+      "noiseFloor": 0.05693674430191087,
+      "loadAverage": [
+        9.56,
+        14.93,
+        69.58
+      ],
+      "reasons": []
+    },
+    {
+      "generatedAt": "2026-12-19T04:08:16.268Z",
+      "valid": true,
+      "noiseFloor": 0.08544843377036782,
+      "loadAverage": [
+        9.56,
+        14.75,
+        68.93
+      ],
+      "reasons": []
+    }
+  ],
+  "benchmarks": {
+    "corpus-load": {
+      "p50Ms": 1.399179749999064,
+      "p95Ms": 3.8683525749995153,
+      "p99Ms": 7.40453478000176,
+      "laneRatioMax": 0.045472029651983714,
+      "betweenRunSpread": 2.919588597453217,
+      "samples": 152
+    },
+    "snapshot-build": {
+      "p50Ms": 78.13421024999843,
+      "p95Ms": 117.23132077500173,
+      "p99Ms": 144.15914761999989,
+      "laneRatioMax": 0.08984368763022066,
+      "betweenRunSpread": 0.7418450541159545,
+      "samples": 40
+    },
+    "snapshot-verify": {
+      "p50Ms": 6.233759250000048,
+      "p95Ms": 11.53065184999964,
+      "p99Ms": 15.077822774999941,
+      "laneRatioMax": 0.08544843377036782,
+      "betweenRunSpread": 0.8783112160405356,
+      "samples": 84
+    },
+    "index-build": {
+      "p50Ms": 19.1860570000008,
+      "p95Ms": 35.533538550000046,
+      "p99Ms": 44.821089680000235,
+      "laneRatioMax": 0.0524481970524624,
+      "betweenRunSpread": 0.4127303358037848,
+      "samples": 120
+    },
+    "query-rank": {
+      "p50Ms": 0.6055355000007694,
+      "p95Ms": 2.790885125001182,
+      "p99Ms": 5.321298005000407,
+      "laneRatioMax": 0.015069580001774607,
+      "betweenRunSpread": 0.11249528795332757,
+      "samples": 550
+    },
+    "pack": {
+      "p50Ms": 17.494663250000485,
+      "p95Ms": 38.96691659999961,
+      "p99Ms": 48.373371529998224,
+      "laneRatioMax": 0.07628887801594142,
+      "betweenRunSpread": 0.13434102661050365,
+      "samples": 120
+    },
+    "mcp-roundtrip": {
+      "p50Ms": 20.825113750000128,
+      "p95Ms": 41.02562974999917,
+      "p99Ms": 52.4656658399994,
+      "laneRatioMax": 0.07720090221079134,
+      "betweenRunSpread": 0.46350433171424066,
+      "samples": 60
+    }
+  }
+}
