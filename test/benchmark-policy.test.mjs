@@ -121,12 +121,12 @@ const SYNTHETIC_WORKLOAD = { units: 12, chunks: 45, indexTerms: 360 };
 const syntheticBaseline = {
   schema: BASELINE_SCHEMA,
   schemaVersion: SCHEMA_VERSION,
-  provisional: true,
+  provisional: false,
   environment: { fingerprint: "sha256:" + "a".repeat(64) },
   workload: SYNTHETIC_WORKLOAD,
   benchmarks: {
-    "index-build": { p50Ms: 10, p95Ms: 20, betweenRunSpread: 0.02 },
-    "query-rank": { p50Ms: 1, p95Ms: 2, betweenRunSpread: 0.02 },
+    "index-build": { p50Ms: 10, p95Ms: 20, betweenRunSpread: 0.02, runP50Ms: [10, 10, 10] },
+    "query-rank": { p50Ms: 1, p95Ms: 2, betweenRunSpread: 0.02, runP50Ms: [1, 1, 1] },
   },
 };
 
@@ -202,6 +202,51 @@ test("an unreliable baseline row makes the gate inconclusive", () => {
   assert.equal(evaluateGate(unstable, syntheticReport(20)).status, "fail");
 });
 
+test("an empty baseline is rejected and can never pass", () => {
+  const empty = { ...syntheticBaseline, benchmarks: {} };
+  const errors = validateBaseline(empty);
+  assert.ok(errors.some((error) => error.includes("must not be empty")));
+  assert.throws(
+    () => evaluateGate(empty, syntheticReport(10)),
+    (error) => error instanceof Error && error.code === "BASELINE_INVALID",
+  );
+});
+
+test("a baseline with no row measured in this run is inconclusive", () => {
+  const other = { ...syntheticBaseline, benchmarks: { "mcp-roundtrip": { p50Ms: 5, p95Ms: 6, betweenRunSpread: 0.02, runP50Ms: [5, 5, 5] } } };
+  const gate = evaluateGate(other, syntheticReport(10));
+  assert.equal(gate.status, "inconclusive");
+  assert.deepEqual(gate.missing, ["mcp-roundtrip"]);
+  assert.match(gate.reasons.join(" "), /not measured/);
+});
+
+test("a provisional baseline is always inconclusive", () => {
+  const provisional = { ...syntheticBaseline, provisional: true };
+  const gate = evaluateGate(provisional, syntheticReport(100));
+  assert.equal(gate.status, "inconclusive");
+  assert.match(gate.reasons.join(" "), /provisional/);
+  // Even the simulation cannot turn a provisional baseline into a failure.
+  const simulated = evaluateGate(provisional, syntheticReport(100), { simulateRegression: 1.2 });
+  assert.equal(simulated.status, "inconclusive");
+});
+
+test("a non-provisional baseline must carry per-run p50s", () => {
+  const withoutRuns = JSON.parse(JSON.stringify(syntheticBaseline));
+  delete withoutRuns.benchmarks["index-build"].runP50Ms;
+  assert.ok(validateBaseline(withoutRuns).some((error) => error.includes("runP50Ms is required")));
+  withoutRuns.benchmarks["index-build"].runP50Ms = [10, 10];
+  assert.ok(validateBaseline(withoutRuns).some((error) => error.includes("at least three runs")));
+});
+
+test("the registered baseline records per-run p50, p95 and p99", () => {
+  for (const [id, entry] of Object.entries(baseline.benchmarks)) {
+    for (const field of ["runP50Ms", "runP95Ms", "runP99Ms"]) {
+      assert.ok(Array.isArray(entry[field]), id + " " + field);
+      assert.equal(entry[field].length, baseline.runsUsed, id + " " + field);
+    }
+  }
+});
+
 test("a workload mismatch is inconclusive, never a silent pass", () => {
   const changed = syntheticReport(10.5, { workload: { units: 13, chunks: 45, indexTerms: 360 } });
   const gate = evaluateGate(syntheticBaseline, changed);
@@ -270,7 +315,7 @@ test("the CLI gate fails above the baseline and passes below it", () => {
     const baselineOf = (factor) => ({
       schema: BASELINE_SCHEMA,
       schemaVersion: SCHEMA_VERSION,
-      provisional: true,
+      provisional: false,
       environment: report.environment,
       workload: report.workload,
       benchmarks: {
@@ -278,6 +323,7 @@ test("the CLI gate fails above the baseline and passes below it", () => {
           p50Ms: measured.p50Ms * factor,
           p95Ms: measured.p95Ms * factor,
           betweenRunSpread: 0.01,
+          runP50Ms: [measured.p50Ms, measured.p50Ms, measured.p50Ms],
         },
       },
     });

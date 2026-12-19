@@ -620,6 +620,10 @@ export function validateBaseline(value) {
     errors.push("benchmarks must be an object");
     return errors;
   }
+  if (Object.keys(value.benchmarks).length === 0) {
+    errors.push("benchmarks must not be empty: a baseline needs at least one measured benchmark");
+    return errors;
+  }
   for (const [id, entry] of Object.entries(value.benchmarks)) {
     if (typeof entry !== "object" || entry === null) {
       errors.push("benchmarks." + id + " must be an object");
@@ -642,17 +646,20 @@ export function validateBaseline(value) {
         errors.push("benchmarks." + id + ".betweenRunSpread must be null or a non-negative number");
       }
     }
-    if (entry.runP50Ms !== undefined) {
+    for (const field of ["runP50Ms", "runP95Ms", "runP99Ms"]) {
+      const samples = entry[field];
+      if (samples === undefined) continue;
       if (
-        !Array.isArray(entry.runP50Ms) ||
-        entry.runP50Ms.length === 0 ||
-        entry.runP50Ms.some((sample) => typeof sample !== "number" || !Number.isFinite(sample) || sample <= 0)
+        !Array.isArray(samples) ||
+        samples.length === 0 ||
+        samples.some((sample) => typeof sample !== "number" || !Number.isFinite(sample) || sample <= 0)
       ) {
-        errors.push("benchmarks." + id + ".runP50Ms must be a non-empty array of positive finite numbers");
-      } else if (value.provisional === false && entry.runP50Ms.length < 3) {
-        errors.push("benchmarks." + id + ".runP50Ms needs at least three runs for a non-provisional baseline");
+        errors.push("benchmarks." + id + "." + field + " must be a non-empty array of positive finite numbers");
+      } else if (value.provisional === false && samples.length < 3) {
+        errors.push("benchmarks." + id + "." + field + " needs at least three runs for a non-provisional baseline");
       }
-    } else if (value.provisional === false) {
+    }
+    if (value.provisional === false && entry.runP50Ms === undefined) {
       errors.push("benchmarks." + id + ".runP50Ms is required for a non-provisional baseline");
     }
   }
@@ -695,6 +702,9 @@ export function evaluateGate(baseline, report, options = {}) {
     report.workload !== undefined &&
     isDeepStrictEqual(baseline.workload, report.workload);
   const runValid = report.validity?.valid === true;
+  // A provisional baseline has fewer than three clean runs: it can inform,
+  // never gate.
+  const baselineProvisional = baseline.provisional === true;
   const noiseCeiling = baseline.settings?.noiseCeiling ?? DEFAULT_NOISE_CEILING;
   const rows = [];
   const missing = [];
@@ -739,6 +749,10 @@ export function evaluateGate(baseline, report, options = {}) {
     reasons.push("environment fingerprint differs from the baseline: ratios are not comparable");
   } else if (!workloadMatch) {
     reasons.push("workload differs from the baseline: ratios are not comparable");
+  } else if (baselineProvisional) {
+    reasons.push("the baseline is provisional (fewer than three valid runs): the gate is inconclusive");
+  } else if (rows.length === 0) {
+    reasons.push("the baseline has no row measured in this run: the gate is inconclusive");
   } else if (!runValid && simulatedRegression === 1) {
     reasons.push(
       "run is not valid (noise floor " + ((report.validity?.noiseFloor ?? 0) * 100).toFixed(1) +
@@ -765,7 +779,10 @@ export function evaluateGate(baseline, report, options = {}) {
   // and within budget.
   const simulated = simulatedRegression !== 1;
   let status = "pass";
-  if (!environmentMatch || !workloadMatch) {
+  if (!environmentMatch || !workloadMatch || baselineProvisional) {
+    status = "inconclusive";
+  } else if (rows.length === 0) {
+    // A baseline that measures nothing is never a pass, simulation or not.
     status = "inconclusive";
   } else if (regressions.length > 0) {
     status = simulated || runValid ? "fail" : "inconclusive";
@@ -806,6 +823,8 @@ function composeBaseline(runs, chosen, options) {
         ? null
         : (Math.max(...p50s) - Math.min(...p50s)) / Math.min(...p50s),
       runP50Ms: p50s.map((value) => round(value, 4)),
+      runP95Ms: entries.map((entry) => round(entry.p95Ms, 4)),
+      runP99Ms: entries.map((entry) => round(entry.p99Ms, 4)),
       samples: Math.min(...entries.map((entry) => entry.samples)),
     };
   }
