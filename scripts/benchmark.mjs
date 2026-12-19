@@ -7,7 +7,7 @@
  *   snapshot-build  buildSnapshot into a fresh store per iteration
  *   snapshot-verify verifySnapshot of one prebuilt snapshot
  *   index-build     buildInvertedIndex over the manifest units' chunks
- *   query-rank      parseQuery + rankIndex for the fixed pipeline queries
+ *   query-rank      parseQuery + searchDocuments for the fixed pipeline queries
  *   pack            packHits for every query x budget
  *   mcp-roundtrip   in-process JSON-RPC tools/call search_docs (optional)
  *
@@ -318,7 +318,7 @@ function buildCoreDefinitions(setup, settings) {
     {
       id: "query-rank",
       description: "Parse and rank the fixed query set with BM25 over the index",
-      workload: "parseQuery + rankIndex(6 queries, limit 50)",
+      workload: "parseQuery + searchDocuments(6 queries, limit 50)",
       defaults: { warmup: 5, minIterations: 60, maxIterations: 600, targetMs: 600 },
       createLane: () => ({}),
       run: async () => {
@@ -744,7 +744,13 @@ export function evaluateGate(baseline, report, options = {}) {
   } else if (!workloadMatch) {
     reasons.push("workload differs from the baseline: ratios are not comparable");
   } else if (baselineProvisional) {
-    reasons.push("the baseline is provisional (fewer than three valid runs): the gate is inconclusive");
+    // Report why the baseline is provisional (fewer than three valid runs,
+    // rows above the ceiling, a stale workload): a generic message would
+    // hide the actual reason.
+    const recorded = Array.isArray(baseline.provisionalReasons) && baseline.provisionalReasons.length > 0
+      ? baseline.provisionalReasons.join("; ")
+      : "fewer than three valid runs or rows above the noise ceiling";
+    reasons.push("the baseline is provisional (" + recorded + "): the gate is inconclusive");
   } else if (rows.length === 0) {
     reasons.push("the baseline has no row measured in this run: the gate is inconclusive");
   } else if (!runValid && simulatedRegression === 1) {

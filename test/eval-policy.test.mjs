@@ -404,6 +404,51 @@ test("--accept refuses a metric below the previous baseline unless --override re
   }
 });
 
+test("an unreadable previous baseline is refused unless --override records it", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "eval-policy-corrupt-"));
+  const candidate = path.join(directory, "baseline.json");
+  try {
+    writeFileSync(candidate, "{ not json\n");
+    const blocked = runEval(["--accept", "--baseline-file", candidate, "--note", "probe"]);
+    assert.equal(blocked.status, 2, blocked.stderr);
+    assert.match(blocked.stderr, /unreadable or has no metrics/);
+    assert.equal(readFileSync(candidate, "utf8"), "{ not json\n", "the corrupt baseline is not overwritten");
+
+    const overridden = runEval([
+      "--accept", "--override", "--baseline-file", candidate, "--note", "corrupt baseline reviewed",
+    ]);
+    assert.equal(overridden.status, 0, overridden.stderr);
+    const rewritten = JSON.parse(readFileSync(candidate, "utf8"));
+    assert.ok(rewritten.override.regressedMetrics.includes("previous-baseline-unreadable"));
+    assert.equal(rewritten.override.reason, "corrupt baseline reviewed");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("the acceptance floor refuses a per-query regression hidden by the mean", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "eval-policy-per-query-"));
+  const candidate = path.join(directory, "baseline.json");
+  try {
+    copyFileSync(BASELINE_PATH, candidate);
+    const previous = JSON.parse(readFileSync(candidate, "utf8"));
+    const worse = Object.keys(previous.queries).find(
+      (id) => previous.queries[id].recallAt1 !== undefined && previous.queries[id].recallAt1 < 1,
+    );
+    assert.ok(worse, "the baseline needs a query below 1");
+    previous.queries[worse].recallAt1 = 1;
+    // The aggregate is raised too, so only the per-query floor can refuse.
+    previous.metrics.recallAt1 = 1;
+    writeFileSync(candidate, JSON.stringify(previous, null, 2) + "\n");
+
+    const blocked = runEval(["--accept", "--baseline-file", candidate, "--note", "mean looks fine"]);
+    assert.equal(blocked.status, 2, blocked.stderr);
+    assert.match(blocked.stderr, new RegExp("query:" + worse + ":recallAt1"));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("--accept without a review note is a usage error", () => {
   const result = runEval(["--accept"]);
   assert.equal(result.status, 2);

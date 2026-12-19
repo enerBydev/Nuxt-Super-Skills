@@ -248,6 +248,24 @@ test("a provisional baseline is always inconclusive", () => {
   assert.equal(simulated.status, "inconclusive");
 });
 
+test("a provisional baseline reports its recorded reasons, not a generic run count", () => {
+  const provisional = {
+    ...syntheticBaseline,
+    provisional: true,
+    provisionalReasons: ["rows above the noise ceiling: index-build"],
+  };
+  const gate = evaluateGate(provisional, syntheticReport(10));
+  assert.equal(gate.status, "inconclusive");
+  assert.match(gate.reasons.join(" "), /rows above the noise ceiling: index-build/);
+  assert.doesNotMatch(gate.reasons.join(" "), /fewer than three valid runs/);
+});
+
+test("the query-rank workload names the shipped search entry point", () => {
+  assert.match(source, /query-rank\s+parseQuery \+ searchDocuments/);
+  assert.match(source, /workload: "parseQuery \+ searchDocuments\(6 queries, limit 50\)"/);
+  assert.doesNotMatch(source, /parseQuery \+ rankIndex/);
+});
+
 test("a non-provisional baseline must carry per-run p50s", () => {
   const withoutRuns = JSON.parse(JSON.stringify(syntheticBaseline));
   delete withoutRuns.benchmarks["index-build"].runP50Ms;

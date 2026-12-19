@@ -1171,19 +1171,33 @@ function readBaseline(file) {
 }
 
 /**
- * Read the previous baseline only for the acceptance floor. Unlike
- * readBaseline it tolerates an older schema: metrics that no longer exist are
- * simply not compared, and a malformed file contributes no floor.
+ * Read the previous baseline for the acceptance floor.
+ *
+ * A missing file is a first registration: there is nothing to compare. An
+ * existing but unreadable file (invalid JSON, no metrics) is refused unless
+ * the review explicitly passed --override, because silently skipping the
+ * floor would let a renamed or corrupted baseline self-bless a regression.
+ * Unlike readBaseline it tolerates an older schema: metrics that no longer
+ * exist are simply not compared.
  */
-function readFloorBaseline(file) {
-  if (!existsSync(file)) return null;
+function readFloorBaseline(file, options = {}) {
+  if (!existsSync(file)) return { previous: null, unreadable: false };
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch {
-    return null;
+    parsed = null;
   }
-  return isPlainObject(parsed) && isPlainObject(parsed.metrics) ? parsed : null;
+  if (!isPlainObject(parsed) || !isPlainObject(parsed.metrics)) {
+    if (options.override !== true) {
+      throw new EvalError(
+        "EVAL_BASELINE_INVALID",
+        "the previous baseline at " + file + " is unreadable or has no metrics: fix it, or pass --override to record the exception",
+      );
+    }
+    return { previous: null, unreadable: true };
+  }
+  return { previous: parsed, unreadable: false };
 }
 
 function writeJsonAtomic(file, value) {
@@ -1280,31 +1294,44 @@ function runAccept(options) {
   const report = buildReport({ mode: "accept", querySet, evaluation, corpus: evaluation.corpus });
   // Acceptance floor: a reviewed note is not enough to bless a regression.
   // Every aggregate metric present in the previous baseline must stay at or
-  // above its value, and a passing expected-empty query must not start
-  // failing. An intentional exception needs --override and its reason (the
-  // note) is written into the new baseline.
-  const previous = readFloorBaseline(options.baselineFile);
-  const regressedMetrics = [];
+  // above its value, every per-query metric must stay at or above its value,
+  // and no expected-empty query may fail (including a newly added one). An
+  // unreadable previous baseline is refused above. An intentional exception
+  // needs --override and its reason (the note) is written into the baseline.
+  const { previous, unreadable } = readFloorBaseline(options.baselineFile, {
+    override: options.override,
+  });
+  const regressed = new Set();
+  if (unreadable) regressed.add("previous-baseline-unreadable");
   if (previous !== null) {
     for (const metric of METRIC_KEYS) {
       const before = previous.metrics[metric];
       const after = report.metrics[metric];
       if (typeof before === "number" && typeof after === "number" && after < before) {
-        regressedMetrics.push(metric);
+        regressed.add(metric);
       }
     }
     for (const row of report.queries) {
-      const before = previous.queries[row.id];
-      if (
-        row.expectedEmpty === true &&
-        before?.expectedEmpty === true &&
-        before.passed === true &&
-        row.emptyPassed === false
-      ) {
-        regressedMetrics.push("query:" + row.id + ":expectedEmpty");
+      const before = previous.queries?.[row.id];
+      if (row.expectedEmpty === true) {
+        if (row.emptyPassed === false) regressed.add("query:" + row.id + ":expectedEmpty");
+        continue;
+      }
+      if (before === undefined || before.expectedEmpty === true) continue;
+      for (const metric of QUERY_METRIC_KEYS) {
+        const beforeValue = before[metric];
+        const afterValue = row.metrics[metric];
+        if (
+          typeof beforeValue === "number" &&
+          typeof afterValue === "number" &&
+          afterValue < beforeValue
+        ) {
+          regressed.add("query:" + row.id + ":" + metric);
+        }
       }
     }
   }
+  const regressedMetrics = [...regressed].sort(compareStrings);
   if (regressedMetrics.length > 0 && !options.override) {
     throw new EvalError(
       "EVAL_ACCEPT_REGRESSION",
