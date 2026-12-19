@@ -18,6 +18,7 @@ const corePackageJson = readJson("packages/core/package.json");
 const cliPackageJson = readJson("packages/cli/package.json");
 const mcpPackageJson = readJson("packages/mcp/package.json");
 const adaptersPackageJson = readJson("packages/adapters/package.json");
+const contentPackageJson = readJson("packages/content/package.json");
 const lockfile = readJson("package-lock.json");
 const baseTsconfig = readJson("tsconfig.base.json");
 
@@ -170,16 +171,22 @@ test("the workspace test policy rejects the old directory argument", () => {
   assert.ok(violations.some((violation) => /directory argument/.test(violation)), violations.join("; "));
 });
 
-test("the cli package depends only on the workspace core, MCP and adapters packages and ships the nuxt-skills bin", () => {
+test("the cli package depends only on the workspace core, content, MCP and adapters packages and ships the nuxt-skills bin", () => {
   assert.deepEqual(
     productionDependencyViolations(
       cliPackageJson,
-      new Set(["@nuxt-skills/core", "@nuxt-skills/mcp", "@nuxt-skills/adapters"]),
+      new Set([
+        "@nuxt-skills/core",
+        "@nuxt-skills/content",
+        "@nuxt-skills/mcp",
+        "@nuxt-skills/adapters",
+      ]),
     ),
     [],
   );
   assert.deepEqual(cliPackageJson.dependencies, {
     "@nuxt-skills/adapters": adaptersPackageJson.version,
+    "@nuxt-skills/content": contentPackageJson.version,
     "@nuxt-skills/core": corePackageJson.version,
     "@nuxt-skills/mcp": mcpPackageJson.version,
   });
@@ -190,6 +197,16 @@ test("the cli package depends only on the workspace core, MCP and adapters packa
   for (const [name, version] of Object.entries(cliPackageJson.devDependencies ?? {})) {
     assert.match(version, /^\d+\.\d+\.\d+$/, name);
   }
+});
+
+test("the content package has no runtime dependency and ships the snapshot with its entry point", () => {
+  assert.deepEqual(productionDependencyViolations(contentPackageJson), []);
+  assert.notEqual(contentPackageJson.private, true, "the content package must be publishable");
+  assert.equal(contentPackageJson.type, "module");
+  assert.equal(contentPackageJson.engines?.node, ">=22");
+  assert.match(contentPackageJson.exports?.["."]?.import ?? "", /^\.\/dist\//);
+  assert.ok(contentPackageJson.files?.includes("dist"));
+  assert.ok(contentPackageJson.files?.includes("snapshot"));
 });
 
 test("the mcp package has no external runtime dependency and ships built output", () => {

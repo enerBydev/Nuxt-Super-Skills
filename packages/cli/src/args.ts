@@ -50,6 +50,11 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       argument: null,
       description: "Overwrite the managed configuration content",
     }),
+    Object.freeze({
+      name: "--bundle",
+      argument: "<path>",
+      description: "Install the snapshot in this local bundle directory",
+    }),
   ]),
   list: Object.freeze([
     Object.freeze({
@@ -158,7 +163,7 @@ export interface GlobalOptions {
   readonly host: string | null;
   /** `adapter install --dry-run` flag; command-scoped. */
   readonly dryRun: boolean;
-  /** `update --bundle` value; validated by the command. */
+  /** `init/update --bundle` value; validated by the command. */
   readonly bundle: string | null;
   /** `update --activate` flag; command-scoped. */
   readonly activate: boolean;

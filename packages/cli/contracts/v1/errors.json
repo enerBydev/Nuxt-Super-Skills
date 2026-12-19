@@ -53,6 +53,18 @@
         "code": "CONFIG_NOT_FOUND"
       },
       {
+        "exit": 2,
+        "code": "USAGE_BUNDLE_INVALID"
+      },
+      {
+        "exit": 2,
+        "code": "USAGE_SNAPSHOT_CONFLICT"
+      },
+      {
+        "exit": 3,
+        "code": "NOT_FOUND_BUNDLE"
+      },
+      {
         "exit": 4,
         "code": "SESSION_SNAPSHOT_INVALID"
       },
@@ -355,7 +367,6 @@
     "version:4": "The version path renders and returns 0.",
     "version:5": "The version path renders and returns 0.",
     "version:6": "No CLI path throws ProtocolError in M2.",
-    "init:3": "init never performs a lookup that misses: a missing snapshot or store is the documented exit 5.",
     "init:6": "No CLI path throws ProtocolError in M2.",
     "list:3": "list opens exactly the session pin; a missing snapshot is exit 5, never a plain not-found.",
     "list:6": "No CLI path throws ProtocolError in M2.",

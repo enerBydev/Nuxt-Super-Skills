@@ -5,7 +5,10 @@
  *
  * - `nuxt-skills.toml` is created in the project root, or at an explicit
  *   `--config` path that must already exist;
- * - the session pin is the `--snapshot` value, else the configured one;
+ * - the session pin is the `--snapshot` value, else the configured one; when
+ *   neither exists, the bundle from `--bundle` or the installed
+ *   `@nuxt-skills/content` package is verified, installed into the snapshot
+ *   store and pinned;
  * - the snapshot is fully verified before anything is written, so a missing
  *   snapshot (exit 5) or a corrupt one (exit 4) leaves the project untouched;
  * - an existing configuration or session is refused with exit 2 unless
@@ -62,6 +65,8 @@ import {
   UnavailableError,
   UsageError,
 } from "../exit-codes.js";
+import { bundleDirectory, installBundle } from "./bundle.js";
+import { bundledContentDirectory } from "./content-bundle.js";
 
 /** Header written when `init` creates the project configuration. */
 export const INIT_CONFIG_HEADER: readonly string[] = Object.freeze([
@@ -416,11 +421,25 @@ function init(parsed: ParsedArgs, options: InitOptions): InitOutcome {
       "configuration already exists; use --force to update the managed content",
     );
   }
-  const snapshotId = config.snapshotId;
+  // An explicit --bundle always installs; the bundled content is the default
+  // only when no pin is configured. Both are verified before the first write.
+  let bundlePath: string | null = null;
+  if (parsed.options.bundle !== null) bundlePath = bundleDirectory(parsed.options.bundle);
+  else if (config.snapshotId === null) bundlePath = bundledContentDirectory();
+  const installed =
+    bundlePath === null
+      ? null
+      : installBundle({
+          bundlePath,
+          snapshotStore: config.snapshotStore,
+          toolVersion,
+          expectedId: config.snapshotId,
+        });
+  const snapshotId = installed === null ? config.snapshotId : installed.id;
   if (snapshotId === null) {
     throw new UsageError(
       "USAGE_SNAPSHOT_REQUIRED",
-      "no snapshot is configured; pass --snapshot <id> or set snapshot in the configuration",
+      "no snapshot is configured or bundled; pass --snapshot <id>, --bundle <path> or set snapshot in the configuration",
     );
   }
 

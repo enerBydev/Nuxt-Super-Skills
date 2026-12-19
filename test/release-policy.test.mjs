@@ -138,9 +138,10 @@ test("CHANGELOG.md is Keep a Changelog and names the snapshot, limits and rollba
     "the changelog must have a dated section for the current package version",
   );
   assert.ok(
-    changelog.includes("sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578"),
-    "the verified fixture snapshot ID must be recorded",
+    changelog.includes("sha256:00803f06510ca7bc439da3c3031ca73d3235ca3e2728e40064d2ab175e7f0322"),
+    "the canonical release snapshot ID must be recorded",
   );
+  assert.match(changelog, /test-only/, "the fixture snapshot is labelled test-only");
   assert.match(changelog, /nuxt-skills snapshot activate <previous-id>/);
   assert.match(changelog, /known limitations/i);
 });
