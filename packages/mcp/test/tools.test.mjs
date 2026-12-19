@@ -624,7 +624,7 @@ test("the search index is built once per pinned server and reused", async (t) =>
   const second = runtime.searchIndex();
   assert.equal(second, first, "the same index object is reused, so it was built once");
   assert.equal(second.index, first.index);
-  assert.ok(first.contentByChunkId.size > 0);
+  assert.ok(first.contentsByChunkId.size > 0);
   // The cache is per pinned session: another server runtime builds its own.
   const other = createToolRuntime(
     openToolSession({ overrides: { home: box.home }, cwd: box.project }),

@@ -15,8 +15,8 @@ both, and the installed session records both.
   revisions are counter-offered with `2025-11-25`, as the MCP lifecycle
   requires), and `get_doc` responses are bounded at 1 MiB
   (`DOCUMENT_TOO_LARGE`) with the content returned once in
-  `structuredContent`. The core public API (`1.2.0`) and the CLI contract
-  (`1.3.1`) are unchanged.
+  `structuredContent`. The core public API (`1.3.0`) and the CLI contract
+  (`1.4.0`) keep their own histories; this wave only moves the MCP contract.
 
 ## [0.1.0] - 2026-12-19
 
@@ -114,10 +114,9 @@ Known limitations:
 - Root and workspace package versions, `package-lock.json` and every internal
   dependency range move from `0.0.0` to `0.1.0`. The CLI and MCP advertised
   versions follow their package version.
-- The core public API and CLI **contract** versions are unchanged
-  (`1.2.0` and `1.3.1`); the MCP contract moved to `2.0.0` (major) in the
-  post-review hardening wave, see [Unreleased]. The package versions they
-  report move to `0.1.0`.
+- Contract versions: core public API `1.3.0`, CLI contract `1.4.0` and
+  MCP contract `2.0.0` (major: the post-review hardening wave described in
+  [Unreleased]). The package versions they report move to `0.1.0`.
 
 ### Fixed
 
