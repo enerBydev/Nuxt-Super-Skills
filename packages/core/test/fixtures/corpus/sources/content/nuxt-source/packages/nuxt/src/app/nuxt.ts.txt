@@ -1,0 +1,4 @@
+export interface NuxtApp {
+  vueApp: import("vue").App
+  hook: (name: string, callback: (...args: unknown[]) => void) => void
+}

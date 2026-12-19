@@ -1,0 +1,6 @@
+[submodule "docs/public"]
+	path = docs/public
+	url = https://github.com/enerBydev/Nuxt-Super-Skills-docs.git
+[submodule "docs/internal"]
+	path = docs/internal
+	url = git@github.com:enerBydev/Nuxt-Super-Skills-docs-internal.git

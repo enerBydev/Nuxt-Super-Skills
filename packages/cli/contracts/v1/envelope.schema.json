@@ -1,0 +1,2443 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nuxt-skills.dev/contracts/cli/v1/envelope.schema.json",
+  "title": "nuxt-skills CLI envelope contract v1",
+  "description": "Frozen output contract of the nuxt-skills CLI: the schema-version-1 JSON envelope, one data shape per command and the field order each object must serialize in. Validated by packages/cli/test/contract.test.mjs with the dependency-free subset validator in packages/cli/test-support/contract-schema.mjs. Change process: packages/cli/CONTRACT-CHANGELOG.md.",
+  "x-contract": {
+    "schemaVersion": "1",
+    "commands": {
+      "help": {
+        "data": "#/$defs/help",
+        "snapshotId": "forbidden"
+      },
+      "version": {
+        "data": "#/$defs/version",
+        "snapshotId": "forbidden"
+      },
+      "init": {
+        "data": "#/$defs/init",
+        "snapshotId": "required"
+      },
+      "list": {
+        "data": "#/$defs/list",
+        "snapshotId": "required"
+      },
+      "get": {
+        "data": "#/$defs/get",
+        "snapshotId": "required"
+      },
+      "search": {
+        "data": "#/$defs/search",
+        "snapshotId": "required"
+      },
+      "source": {
+        "data": "#/$defs/source",
+        "snapshotId": "required"
+      },
+      "snapshot": {
+        "data": "#/$defs/snapshot",
+        "snapshotId": "optional",
+        "snapshotIdByAction": {
+          "list": "forbidden",
+          "show": "required",
+          "verify": "optional",
+          "activate": "required"
+        }
+      },
+      "update": {
+        "data": "#/$defs/update",
+        "snapshotId": "required"
+      },
+      "verify": {
+        "data": "#/$defs/verify",
+        "snapshotId": "optional"
+      },
+      "doctor": {
+        "data": "#/$defs/doctor",
+        "snapshotId": "forbidden"
+      },
+      "adapter": {
+        "data": "#/$defs/adapter",
+        "snapshotId": "forbidden"
+      }
+    }
+  },
+  "$defs": {
+    "snapshotId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stringArray": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "commit": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      ]
+    },
+    "successEnvelope": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "command",
+        "ok",
+        "data"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "1"
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ok": {
+          "const": true
+        },
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "data": {}
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "schemaVersion",
+        "command",
+        "ok",
+        "snapshotId",
+        "data"
+      ]
+    },
+    "errorEnvelope": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "command",
+        "ok",
+        "error"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "1"
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "$ref": "#/$defs/error"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "schemaVersion",
+        "command",
+        "ok",
+        "error"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message",
+        "exitCode"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
+        },
+        "exitCode": {
+          "type": "integer",
+          "enum": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "code",
+        "message",
+        "exitCode"
+      ]
+    },
+    "optionSpec": {
+      "type": "object",
+      "required": [
+        "name",
+        "argument",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^--[a-z][a-z-]*$"
+        },
+        "argument": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "name",
+        "argument",
+        "description"
+      ]
+    },
+    "helpExitCode": {
+      "type": "object",
+      "required": [
+        "code",
+        "name",
+        "meaning"
+      ],
+      "properties": {
+        "code": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "meaning": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "code",
+        "name",
+        "meaning"
+      ]
+    },
+    "help": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "usage",
+        "commands",
+        "globalOptions",
+        "exitCodes"
+      ],
+      "properties": {
+        "name": {
+          "const": "nuxt-skills"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$"
+        },
+        "usage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "init",
+              "list",
+              "get",
+              "search",
+              "source",
+              "snapshot",
+              "update",
+              "verify",
+              "doctor",
+              "adapter",
+              "mcp"
+            ]
+          }
+        },
+        "globalOptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/optionSpec"
+          }
+        },
+        "exitCodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/helpExitCode"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "name",
+        "version",
+        "usage",
+        "commands",
+        "globalOptions",
+        "exitCodes"
+      ]
+    },
+    "version": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "const": "nuxt-skills"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "name",
+        "version"
+      ]
+    },
+    "init": {
+      "type": "object",
+      "required": [
+        "configFile",
+        "sessionFile",
+        "home",
+        "snapshotStore",
+        "snapshotId",
+        "configAction",
+        "sessionAction"
+      ],
+      "properties": {
+        "configFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sessionFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "home": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshotStore": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "configAction": {
+          "enum": [
+            "created",
+            "updated",
+            "unchanged"
+          ]
+        },
+        "sessionAction": {
+          "enum": [
+            "created",
+            "replaced",
+            "unchanged"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "configFile",
+        "sessionFile",
+        "home",
+        "snapshotStore",
+        "snapshotId",
+        "configAction",
+        "sessionAction"
+      ]
+    },
+    "listSkillItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "role",
+        "sourceIds",
+        "licence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "enum": [
+            "router",
+            "domain"
+          ]
+        },
+        "sourceIds": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "licence": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "name",
+        "role",
+        "sourceIds",
+        "licence"
+      ]
+    },
+    "listSourceItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "url",
+        "version",
+        "commit",
+        "licence",
+        "retrievedAt",
+        "contentSha256",
+        "units"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "$ref": "#/$defs/commit"
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retrievedAt": {
+          "$ref": "#/$defs/date"
+        },
+        "contentSha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "units": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "url",
+        "version",
+        "commit",
+        "licence",
+        "retrievedAt",
+        "contentSha256",
+        "units"
+      ]
+    },
+    "listDocumentItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "skill",
+        "sourceIds",
+        "licence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "skill",
+            "reference",
+            "source"
+          ]
+        },
+        "skill": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "sourceIds": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "licence": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "kind",
+        "skill",
+        "sourceIds",
+        "licence"
+      ]
+    },
+    "listSnapshotItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "unitCount",
+        "sourceCount",
+        "byteCount"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "unitCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sourceCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "byteCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "unitCount",
+        "sourceCount",
+        "byteCount"
+      ]
+    },
+    "list": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "items"
+          ],
+          "properties": {
+            "kind": {
+              "const": "skill"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/listSkillItem"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-field-order": [
+            "kind",
+            "items"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "items"
+          ],
+          "properties": {
+            "kind": {
+              "const": "source"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/listSourceItem"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-field-order": [
+            "kind",
+            "items"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "items"
+          ],
+          "properties": {
+            "kind": {
+              "const": "document"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/listDocumentItem"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-field-order": [
+            "kind",
+            "items"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "items"
+          ],
+          "properties": {
+            "kind": {
+              "const": "snapshot"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/listSnapshotItem"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-field-order": [
+            "kind",
+            "items"
+          ]
+        }
+      ]
+    },
+    "get": {
+      "type": "object",
+      "required": [
+        "id",
+        "documentId",
+        "chunkId",
+        "ordinal",
+        "kind",
+        "sourceIds",
+        "licence",
+        "citations",
+        "contentSha256",
+        "content"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 529
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "chunkId": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "ordinal": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "kind": {
+          "enum": [
+            "skill",
+            "reference",
+            "source"
+          ]
+        },
+        "sourceIds": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "licence": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "citations": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "contentSha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "documentId",
+        "chunkId",
+        "ordinal",
+        "kind",
+        "sourceIds",
+        "licence",
+        "citations",
+        "contentSha256",
+        "content"
+      ]
+    },
+    "searchHit": {
+      "type": "object",
+      "required": [
+        "chunkId",
+        "documentId",
+        "ordinal",
+        "score",
+        "skill",
+        "source",
+        "sourcePriority",
+        "sourceIds",
+        "licence"
+      ],
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "score": {
+          "type": "number"
+        },
+        "skill": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "sourcePriority": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceIds": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "chunkId",
+        "documentId",
+        "ordinal",
+        "score",
+        "skill",
+        "source",
+        "sourcePriority",
+        "sourceIds",
+        "licence"
+      ]
+    },
+    "packOverhead": {
+      "type": "object",
+      "required": [
+        "chunkId",
+        "licence",
+        "sourceIds",
+        "separators"
+      ],
+      "properties": {
+        "chunkId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "licence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceIds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "separators": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "chunkId",
+        "licence",
+        "sourceIds",
+        "separators"
+      ]
+    },
+    "packedChunk": {
+      "type": "object",
+      "required": [
+        "chunkId",
+        "documentId",
+        "ordinal",
+        "score",
+        "skill",
+        "source",
+        "sourcePriority",
+        "sourceIds",
+        "licence",
+        "contentTokens",
+        "overheadTokens",
+        "totalTokens",
+        "overhead",
+        "text"
+      ],
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "documentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "score": {
+          "type": "number"
+        },
+        "skill": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "sourcePriority": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sourceIds": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contentTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overheadTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overhead": {
+          "$ref": "#/$defs/packOverhead"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "chunkId",
+        "documentId",
+        "ordinal",
+        "score",
+        "skill",
+        "source",
+        "sourcePriority",
+        "sourceIds",
+        "licence",
+        "contentTokens",
+        "overheadTokens",
+        "totalTokens",
+        "overhead",
+        "text"
+      ]
+    },
+    "skippedChunk": {
+      "type": "object",
+      "required": [
+        "chunkId",
+        "totalTokens",
+        "remainingTokens",
+        "reason"
+      ],
+      "properties": {
+        "chunkId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "totalTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remainingTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "enum": [
+            "CHUNK_TOO_LARGE",
+            "BUDGET_EXHAUSTED"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "chunkId",
+        "totalTokens",
+        "remainingTokens",
+        "reason"
+      ]
+    },
+    "pack": {
+      "type": "object",
+      "required": [
+        "packVersion",
+        "maxTokens",
+        "usedTokens",
+        "remainingTokens",
+        "totalHits",
+        "packedCount",
+        "reason",
+        "packed",
+        "skipped"
+      ],
+      "properties": {
+        "packVersion": {
+          "const": "pack-v1"
+        },
+        "maxTokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "usedTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remainingTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalHits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "packedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "enum": [
+            "PACKED",
+            "NO_HITS",
+            "BUDGET_INSUFFICIENT"
+          ]
+        },
+        "packed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/packedChunk"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skippedChunk"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "packVersion",
+        "maxTokens",
+        "usedTokens",
+        "remainingTokens",
+        "totalHits",
+        "packedCount",
+        "reason",
+        "packed",
+        "skipped"
+      ]
+    },
+    "searchFilters": {
+      "type": "object",
+      "required": [
+        "skill",
+        "source"
+      ],
+      "properties": {
+        "skill": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "source": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "skill",
+        "source"
+      ]
+    },
+    "search": {
+      "type": "object",
+      "required": [
+        "query",
+        "filters",
+        "rankingVersion",
+        "totalHits",
+        "limit",
+        "hits",
+        "pack"
+      ],
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "filters": {
+          "$ref": "#/$defs/searchFilters"
+        },
+        "rankingVersion": {
+          "const": "bm25-v1"
+        },
+        "totalHits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/searchHit"
+          }
+        },
+        "pack": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/pack"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "query",
+        "filters",
+        "rankingVersion",
+        "totalHits",
+        "limit",
+        "hits",
+        "pack"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "url",
+        "version",
+        "commit",
+        "licence",
+        "retrievedAt",
+        "contentSha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "$ref": "#/$defs/commit"
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retrievedAt": {
+          "$ref": "#/$defs/date"
+        },
+        "contentSha256": {
+          "$ref": "#/$defs/sha256Hex"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "title",
+        "url",
+        "version",
+        "commit",
+        "licence",
+        "retrievedAt",
+        "contentSha256"
+      ]
+    },
+    "sourceUnit": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "bytes",
+        "sha256",
+        "text"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "skill",
+            "reference",
+            "source",
+            "registry",
+            "lock"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "text": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "path",
+        "kind",
+        "bytes",
+        "sha256",
+        "text"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "provenance",
+        "citation",
+        "units"
+      ],
+      "properties": {
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "citation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceUnit"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "provenance",
+        "citation",
+        "units"
+      ]
+    },
+    "snapshotListEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "status",
+        "errorCode"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "status": {
+          "enum": [
+            "verified",
+            "broken"
+          ]
+        },
+        "errorCode": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "status",
+        "errorCode"
+      ]
+    },
+    "snapshotListData": {
+      "type": "object",
+      "required": [
+        "action",
+        "snapshots"
+      ],
+      "properties": {
+        "action": {
+          "const": "list"
+        },
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/snapshotListEntry"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "snapshots"
+      ]
+    },
+    "snapshotSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "sourceCount",
+        "unitCount",
+        "byteCount"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "sourceCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unitCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "byteCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "sourceCount",
+        "unitCount",
+        "byteCount"
+      ]
+    },
+    "snapshotShowData": {
+      "type": "object",
+      "required": [
+        "action",
+        "snapshot"
+      ],
+      "properties": {
+        "action": {
+          "const": "show"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/snapshotSummary"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "snapshot"
+      ]
+    },
+    "snapshotVerifyEntry": {
+      "type": "object",
+      "required": [
+        "id",
+        "ok",
+        "errorCode",
+        "unitPath"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "ok": {
+          "const": true
+        },
+        "errorCode": {
+          "type": "null"
+        },
+        "unitPath": {
+          "type": "null"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "ok",
+        "errorCode",
+        "unitPath"
+      ]
+    },
+    "snapshotVerifyData": {
+      "type": "object",
+      "required": [
+        "action",
+        "verified",
+        "failed",
+        "snapshots"
+      ],
+      "properties": {
+        "action": {
+          "const": "verify"
+        },
+        "verified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "const": 0
+        },
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/snapshotVerifyEntry"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "verified",
+        "failed",
+        "snapshots"
+      ]
+    },
+    "snapshotActivateData": {
+      "type": "object",
+      "required": [
+        "action",
+        "snapshotId",
+        "previousSnapshotId",
+        "sessionFile"
+      ],
+      "properties": {
+        "action": {
+          "const": "activate"
+        },
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "previousSnapshotId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/snapshotId"
+            }
+          ]
+        },
+        "sessionFile": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "snapshotId",
+        "previousSnapshotId",
+        "sessionFile"
+      ]
+    },
+    "snapshot": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/snapshotListData"
+        },
+        {
+          "$ref": "#/$defs/snapshotShowData"
+        },
+        {
+          "$ref": "#/$defs/snapshotVerifyData"
+        },
+        {
+          "$ref": "#/$defs/snapshotActivateData"
+        }
+      ]
+    },
+    "update": {
+      "type": "object",
+      "required": [
+        "action",
+        "snapshotId",
+        "created",
+        "activated",
+        "previousSnapshotId",
+        "sessionFile"
+      ],
+      "properties": {
+        "action": {
+          "const": "update"
+        },
+        "snapshotId": {
+          "$ref": "#/$defs/snapshotId"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "activated": {
+          "type": "boolean"
+        },
+        "previousSnapshotId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/snapshotId"
+            }
+          ]
+        },
+        "sessionFile": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "snapshotId",
+        "created",
+        "activated",
+        "previousSnapshotId",
+        "sessionFile"
+      ]
+    },
+    "verify": {
+      "$ref": "#/$defs/snapshotVerifyData"
+    },
+    "doctorNode": {
+      "type": "object",
+      "required": [
+        "version",
+        "major",
+        "supported",
+        "required"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "major": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "supported": {
+          "type": "boolean"
+        },
+        "required": {
+          "const": ">=22"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "version",
+        "major",
+        "supported",
+        "required"
+      ]
+    },
+    "doctorOrigins": {
+      "type": "object",
+      "required": [
+        "home",
+        "config",
+        "snapshot",
+        "store"
+      ],
+      "properties": {
+        "home": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "store": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "home",
+        "config",
+        "snapshot",
+        "store"
+      ]
+    },
+    "doctorConfig": {
+      "type": "object",
+      "required": [
+        "resolved",
+        "home",
+        "projectRoot",
+        "userConfigFile",
+        "projectConfigFile",
+        "configFile",
+        "sessionFile",
+        "snapshotStore",
+        "configuredSnapshot",
+        "origins",
+        "errorCode"
+      ],
+      "properties": {
+        "resolved": {
+          "type": "boolean"
+        },
+        "home": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "projectRoot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "userConfigFile": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "projectConfigFile": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "configFile": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "sessionFile": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "snapshotStore": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "configuredSnapshot": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/snapshotId"
+            }
+          ]
+        },
+        "origins": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/doctorOrigins"
+            }
+          ]
+        },
+        "errorCode": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "resolved",
+        "home",
+        "projectRoot",
+        "userConfigFile",
+        "projectConfigFile",
+        "configFile",
+        "sessionFile",
+        "snapshotStore",
+        "configuredSnapshot",
+        "origins",
+        "errorCode"
+      ]
+    },
+    "doctorStore": {
+      "type": "object",
+      "required": [
+        "path",
+        "exists",
+        "readable",
+        "valid",
+        "snapshotCount",
+        "errorCode"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "readable": {
+          "type": "boolean"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "snapshotCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "errorCode": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "path",
+        "exists",
+        "readable",
+        "valid",
+        "snapshotCount",
+        "errorCode"
+      ]
+    },
+    "doctorSession": {
+      "type": "object",
+      "required": [
+        "path",
+        "exists",
+        "valid",
+        "snapshotId",
+        "errorCode"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "snapshotId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/snapshotId"
+            }
+          ]
+        },
+        "errorCode": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "path",
+        "exists",
+        "valid",
+        "snapshotId",
+        "errorCode"
+      ]
+    },
+    "doctorSnapshot": {
+      "type": "object",
+      "required": [
+        "pinned",
+        "source",
+        "installed",
+        "verified",
+        "errorCode",
+        "unitPath"
+      ],
+      "properties": {
+        "pinned": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/snapshotId"
+            }
+          ]
+        },
+        "source": {
+          "enum": [
+            "session",
+            "config",
+            "none"
+          ]
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "errorCode": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "unitPath": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "pinned",
+        "source",
+        "installed",
+        "verified",
+        "errorCode",
+        "unitPath"
+      ]
+    },
+    "doctorIndex": {
+      "type": "object",
+      "required": [
+        "persisted",
+        "available",
+        "state",
+        "reason"
+      ],
+      "properties": {
+        "persisted": {
+          "const": false
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "invalid",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "persisted",
+        "available",
+        "state",
+        "reason"
+      ]
+    },
+    "doctorDocs": {
+      "type": "object",
+      "required": [
+        "name",
+        "path",
+        "state"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "public",
+            "internal"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "enum": [
+            "present",
+            "absent",
+            "invalid"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "name",
+        "path",
+        "state"
+      ]
+    },
+    "doctorPath": {
+      "type": "object",
+      "required": [
+        "role",
+        "path",
+        "kind",
+        "mode",
+        "readable",
+        "writable",
+        "executable"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "config",
+            "session",
+            "store",
+            "sessionDirectory"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "directory",
+            "absent",
+            "other"
+          ]
+        },
+        "mode": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-7]{4}$"
+            }
+          ]
+        },
+        "readable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "writable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "executable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "role",
+        "path",
+        "kind",
+        "mode",
+        "readable",
+        "writable",
+        "executable"
+      ]
+    },
+    "doctorProblem": {
+      "type": "object",
+      "required": [
+        "id",
+        "severity",
+        "message",
+        "remediation",
+        "remediationExecutable"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]+$"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "remediation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "remediationExecutable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "id",
+        "severity",
+        "message",
+        "remediation",
+        "remediationExecutable"
+      ]
+    },
+    "doctor": {
+      "type": "object",
+      "required": [
+        "action",
+        "healthy",
+        "node",
+        "config",
+        "store",
+        "session",
+        "snapshot",
+        "index",
+        "docs",
+        "paths",
+        "problems"
+      ],
+      "properties": {
+        "action": {
+          "const": "doctor"
+        },
+        "healthy": {
+          "type": "boolean"
+        },
+        "node": {
+          "$ref": "#/$defs/doctorNode"
+        },
+        "config": {
+          "$ref": "#/$defs/doctorConfig"
+        },
+        "store": {
+          "$ref": "#/$defs/doctorStore"
+        },
+        "session": {
+          "$ref": "#/$defs/doctorSession"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/doctorSnapshot"
+        },
+        "index": {
+          "$ref": "#/$defs/doctorIndex"
+        },
+        "docs": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/doctorDocs"
+          }
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/doctorPath"
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/doctorProblem"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "healthy",
+        "node",
+        "config",
+        "store",
+        "session",
+        "snapshot",
+        "index",
+        "docs",
+        "paths",
+        "problems"
+      ]
+    },
+    "adapterFile": {
+      "type": "object",
+      "required": [
+        "path",
+        "role",
+        "action",
+        "beforeSha256",
+        "afterSha256",
+        "diff",
+        "note"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "enum": [
+            "instructions",
+            "mcp",
+            "skill",
+            "state",
+            "backup",
+            "directory"
+          ]
+        },
+        "action": {
+          "enum": [
+            "create",
+            "update",
+            "unchanged",
+            "delete",
+            "restore"
+          ]
+        },
+        "beforeSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256Hex"
+            }
+          ]
+        },
+        "afterSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256Hex"
+            }
+          ]
+        },
+        "diff": {
+          "type": "string"
+        },
+        "note": {
+          "$ref": "#/$defs/nullableString"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "path",
+        "role",
+        "action",
+        "beforeSha256",
+        "afterSha256",
+        "diff",
+        "note"
+      ]
+    },
+    "adapterCollision": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "detail",
+        "forceable"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "forceable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "path",
+        "kind",
+        "detail",
+        "forceable"
+      ]
+    },
+    "adapterSkills": {
+      "type": "object",
+      "required": [
+        "status",
+        "reason",
+        "files"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "planned",
+            "installed",
+            "unsupported",
+            "skipped",
+            "removed"
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "status",
+        "reason",
+        "files"
+      ]
+    },
+    "adapterHostDetection": {
+      "type": "object",
+      "required": [
+        "host",
+        "displayName",
+        "level",
+        "detected",
+        "installed",
+        "skillsDirectory",
+        "instructionFile",
+        "mcpFile",
+        "mcpFormat",
+        "evidence"
+      ],
+      "properties": {
+        "host": {
+          "enum": [
+            "opencode",
+            "claude-code",
+            "codex",
+            "gemini-cli"
+          ]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "level": {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3"
+          ]
+        },
+        "detected": {
+          "type": "boolean"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "skillsDirectory": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "instructionFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mcpFile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mcpFormat": {
+          "enum": [
+            "json",
+            "toml"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "missing",
+                  "file",
+                  "directory",
+                  "symlink",
+                  "other"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "x-field-order": [
+              "path",
+              "kind"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "host",
+        "displayName",
+        "level",
+        "detected",
+        "installed",
+        "skillsDirectory",
+        "instructionFile",
+        "mcpFile",
+        "mcpFormat",
+        "evidence"
+      ]
+    },
+    "adapter": {
+      "type": "object",
+      "required": [
+        "action",
+        "host",
+        "operation",
+        "dryRun",
+        "force",
+        "stateDirectory",
+        "requiresForce",
+        "blocked",
+        "upToDate",
+        "skills",
+        "files",
+        "collisions",
+        "hosts",
+        "installed",
+        "alreadyInstalled",
+        "uninstalled"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "detect",
+            "plan",
+            "install",
+            "uninstall"
+          ]
+        },
+        "host": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "opencode",
+                "claude-code",
+                "codex",
+                "gemini-cli"
+              ]
+            }
+          ]
+        },
+        "operation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "install",
+                "uninstall"
+              ]
+            }
+          ]
+        },
+        "dryRun": {
+          "type": "boolean"
+        },
+        "force": {
+          "type": "boolean"
+        },
+        "stateDirectory": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "requiresForce": {
+          "type": "boolean"
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "upToDate": {
+          "type": "boolean"
+        },
+        "skills": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/adapterSkills"
+            }
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adapterFile"
+          }
+        },
+        "collisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adapterCollision"
+          }
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adapterHostDetection"
+          }
+        },
+        "installed": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        },
+        "alreadyInstalled": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        },
+        "uninstalled": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-field-order": [
+        "action",
+        "host",
+        "operation",
+        "dryRun",
+        "force",
+        "stateDirectory",
+        "requiresForce",
+        "blocked",
+        "upToDate",
+        "skills",
+        "files",
+        "collisions",
+        "hosts",
+        "installed",
+        "alreadyInstalled",
+        "uninstalled"
+      ]
+    }
+  }
+}

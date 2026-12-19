@@ -1,0 +1,58 @@
+{
+  "name": "@nuxt-skills/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "nuxt-skills command line interface: argument parsing, JSON envelope, human rendering, exit-code mapping and commands over the workspace core",
+  "keywords": [
+    "nuxt",
+    "skills",
+    "cli",
+    "ai-agents",
+    "documentation",
+    "knowledge-base"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/enerBydev/Nuxt-Super-Skills#readme",
+  "bugs": {
+    "url": "https://github.com/enerBydev/Nuxt-Super-Skills/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enerBydev/Nuxt-Super-Skills.git",
+    "directory": "packages/cli"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "nuxt-skills": "./dist/main.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@nuxt-skills/adapters": "0.1.0",
+    "@nuxt-skills/core": "0.1.0",
+    "@nuxt-skills/mcp": "0.1.0"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "npm run build && node --test"
+  }
+}

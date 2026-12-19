@@ -1,0 +1,310 @@
+{
+  "schema": "nuxt-skills-benchmark-baseline",
+  "schemaVersion": 1,
+  "registeredAt": "2026-12-19T05:03:04.640Z",
+  "generatedBy": "scripts/benchmark.mjs --register",
+  "provisional": false,
+  "runsRequested": 5,
+  "runsUsed": 5,
+  "validRuns": 5,
+  "environment": {
+    "node": "v24.22.3",
+    "nodeMajor": 24,
+    "platform": "linux",
+    "arch": "x64",
+    "cpus": 4,
+    "cpuModel": "AMD Ryzen 3 3200G with Radeon Vega Graphics",
+    "totalMemoryBytes": 14594777088,
+    "loadAverage": [
+      0.51,
+      0.89,
+      4.18
+    ],
+    "fingerprint": "sha256:53aae7b14150c212ee47a95b0ff76179aab690c19dbde2d68c55bb50f63164d1"
+  },
+  "settings": {
+    "warmup": null,
+    "iterations": null,
+    "noiseCeiling": 0.1,
+    "gateRatio": 1.2,
+    "mcp": true,
+    "only": null,
+    "simulatedRegression": 1
+  },
+  "workload": {
+    "corpusFiles": 12,
+    "skills": 2,
+    "references": 1,
+    "units": 12,
+    "chunks": 45,
+    "indexDocuments": 9,
+    "indexTerms": 360,
+    "serializedIndexBytes": 141686
+  },
+  "stability": {
+    "runs": 5,
+    "betweenRunSpreadMax": 0.5186779753893787
+  },
+  "runSummaries": [
+    {
+      "generatedAt": "2026-12-19T05:02:35.817Z",
+      "valid": true,
+      "noiseFloor": 0.018168306214585872,
+      "loadAverage": [
+        0.51,
+        0.89,
+        4.18
+      ],
+      "reasons": []
+    },
+    {
+      "generatedAt": "2026-12-19T05:02:42.874Z",
+      "valid": true,
+      "noiseFloor": 0.021637590041574395,
+      "loadAverage": [
+        0.82,
+        0.94,
+        4.16
+      ],
+      "reasons": []
+    },
+    {
+      "generatedAt": "2026-12-19T05:02:50.091Z",
+      "valid": true,
+      "noiseFloor": 0.010569899299006869,
+      "loadAverage": [
+        0.83,
+        0.94,
+        4.15
+      ],
+      "reasons": []
+    },
+    {
+      "generatedAt": "2026-12-19T05:02:57.309Z",
+      "valid": true,
+      "noiseFloor": 0.012854131803164304,
+      "loadAverage": [
+        0.93,
+        0.96,
+        4.12
+      ],
+      "reasons": []
+    },
+    {
+      "generatedAt": "2026-12-19T05:03:04.638Z",
+      "valid": true,
+      "noiseFloor": 0.03334115906089696,
+      "loadAverage": [
+        0.94,
+        0.96,
+        4.1
+      ],
+      "reasons": []
+    }
+  ],
+  "benchmarks": {
+    "corpus-load": {
+      "p50Ms": 0.623993999999584,
+      "p95Ms": 0.7919339999993098,
+      "p99Ms": 0.8407708099998671,
+      "laneRatioMax": 0.009222482331676218,
+      "betweenRunSpread": 0.27818422943985494,
+      "runP50Ms": [
+        0.7238,
+        0.624,
+        0.6539,
+        0.5761,
+        0.5663
+      ],
+      "runP95Ms": [
+        1.0541,
+        0.7974,
+        0.7919,
+        0.6947,
+        0.6742
+      ],
+      "runP99Ms": [
+        1.2748,
+        1.4635,
+        0.8408,
+        0.7725,
+        0.7117
+      ],
+      "samples": 784
+    },
+    "snapshot-build": {
+      "p50Ms": 23.681870000000345,
+      "p95Ms": 32.502077849999914,
+      "p99Ms": 39.78390435000043,
+      "laneRatioMax": 0.03334115906089696,
+      "betweenRunSpread": 0.05585757839960521,
+      "runP50Ms": [
+        24.6964,
+        23.6819,
+        23.6794,
+        23.3899,
+        23.9586
+      ],
+      "runP95Ms": [
+        33.5993,
+        32.5021,
+        31.5066,
+        31.2833,
+        48.7869
+      ],
+      "runP99Ms": [
+        41.8772,
+        39.7839,
+        37.1567,
+        39.3803,
+        67.108
+      ],
+      "samples": 46
+    },
+    "snapshot-verify": {
+      "p50Ms": 2.6496194999999716,
+      "p95Ms": 3.1718147499998395,
+      "p99Ms": 4.134650399998644,
+      "laneRatioMax": 0.021637590041574395,
+      "betweenRunSpread": 0.5186779753893787,
+      "runP50Ms": [
+        2.7564,
+        2.6412,
+        2.6496,
+        2.5749,
+        3.9105
+      ],
+      "runP95Ms": [
+        3.1718,
+        3.0588,
+        3.2186,
+        2.8698,
+        4.3915
+      ],
+      "runP99Ms": [
+        3.6315,
+        4.4841,
+        4.1347,
+        3.5329,
+        5.1703
+      ],
+      "samples": 202
+    },
+    "index-build": {
+      "p50Ms": 10.25836150000032,
+      "p95Ms": 11.9006480500002,
+      "p99Ms": 12.118641209999296,
+      "laneRatioMax": 0.007997023249941781,
+      "betweenRunSpread": 0.2766951529352885,
+      "runP50Ms": [
+        11.3465,
+        10.2584,
+        10.2463,
+        10.2455,
+        13.0804
+      ],
+      "runP95Ms": [
+        14.3455,
+        11.2004,
+        11.9006,
+        11.7086,
+        15.1902
+      ],
+      "runP99Ms": [
+        16.2612,
+        11.5387,
+        12.1186,
+        12.0421,
+        16.7138
+      ],
+      "samples": 120
+    },
+    "query-rank": {
+      "p50Ms": 0.5173030000005383,
+      "p95Ms": 0.5707539999997606,
+      "p99Ms": 0.7591521000019192,
+      "laneRatioMax": 0.0063422403557651386,
+      "betweenRunSpread": 0.30086936673596404,
+      "runP50Ms": [
+        0.5014,
+        0.5243,
+        0.5173,
+        0.5235,
+        0.4031
+      ],
+      "runP95Ms": [
+        0.6173,
+        0.6411,
+        0.5708,
+        0.5586,
+        0.4201
+      ],
+      "runP99Ms": [
+        0.8146,
+        0.8152,
+        0.7592,
+        0.604,
+        0.5095
+      ],
+      "samples": 1134
+    },
+    "pack": {
+      "p50Ms": 11.60715399999981,
+      "p95Ms": 12.739473000002363,
+      "p99Ms": 13.008210499998313,
+      "laneRatioMax": 0.01098896030087193,
+      "betweenRunSpread": 0.26824452550833544,
+      "runP50Ms": [
+        11.6072,
+        10.0903,
+        11.845,
+        12.525,
+        9.8759
+      ],
+      "runP95Ms": [
+        12.4818,
+        14.7431,
+        12.7395,
+        13.1202,
+        10.2257
+      ],
+      "runP99Ms": [
+        12.7481,
+        15.2169,
+        13.0082,
+        13.4244,
+        10.3053
+      ],
+      "samples": 120
+    },
+    "mcp-roundtrip": {
+      "p50Ms": 11.563473500002146,
+      "p95Ms": 13.359378000001563,
+      "p99Ms": 14.292711479998756,
+      "laneRatioMax": 0.018168306214585872,
+      "betweenRunSpread": 0.1741121211821886,
+      "runP50Ms": [
+        11.7798,
+        10.3758,
+        12.1823,
+        10.5443,
+        11.5635
+      ],
+      "runP95Ms": [
+        13.6908,
+        11.1107,
+        13.1361,
+        13.3594,
+        15.3208
+      ],
+      "runP99Ms": [
+        15.2566,
+        11.6651,
+        13.768,
+        14.2927,
+        15.6396
+      ],
+      "samples": 60
+    }
+  }
+}

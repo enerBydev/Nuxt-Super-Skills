@@ -1,0 +1,7 @@
+export interface Ref<T> {
+  value: T
+}
+
+export interface RefImpl<T> extends Ref<T> {
+  readonly __v_isRef: true
+}

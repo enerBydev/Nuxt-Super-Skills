@@ -1,0 +1,174 @@
+{
+  "contractVersion": 1,
+  "description": "Frozen error table of the MCP contract: one executed case per frozen failure, with its exact JSON-RPC code and message (rpc-error) or its exact tool error code inside an isError result (tool-error), and the exact sorted key set of error.data / structuredContent.error. The contract test executes every entry through the real stdio server and fails when a case is missing, extra or changed.",
+  "cases": [
+    {
+      "id": "parse-error",
+      "kind": "rpc-error",
+      "code": -32700,
+      "message": "Parse error",
+      "dataCode": null,
+      "dataKeys": []
+    },
+    {
+      "id": "invalid-request",
+      "kind": "rpc-error",
+      "code": -32600,
+      "message": "Invalid Request",
+      "dataCode": "INVALID_REQUEST",
+      "dataKeys": [
+        "code"
+      ]
+    },
+    {
+      "id": "batch-not-supported",
+      "kind": "rpc-error",
+      "code": -32600,
+      "message": "Invalid Request",
+      "dataCode": "BATCH_NOT_SUPPORTED",
+      "dataKeys": [
+        "code"
+      ]
+    },
+    {
+      "id": "invalid-id",
+      "kind": "rpc-error",
+      "code": -32600,
+      "message": "Invalid Request",
+      "dataCode": "INVALID_ID",
+      "dataKeys": [
+        "code"
+      ]
+    },
+    {
+      "id": "unsupported-protocol-version",
+      "kind": "rpc-error",
+      "code": -32001,
+      "message": "Unsupported protocol version",
+      "dataCode": "PROTOCOL_VERSION_UNSUPPORTED",
+      "dataKeys": [
+        "code",
+        "requested",
+        "supported"
+      ]
+    },
+    {
+      "id": "initialize-invalid-params",
+      "kind": "rpc-error",
+      "code": -32602,
+      "message": "Invalid params",
+      "dataCode": "INVALID_PARAMS",
+      "dataKeys": [
+        "code",
+        "detail",
+        "field"
+      ]
+    },
+    {
+      "id": "method-not-found",
+      "kind": "rpc-error",
+      "code": -32601,
+      "message": "Method not found",
+      "dataCode": "METHOD_NOT_FOUND",
+      "dataKeys": [
+        "code",
+        "method"
+      ]
+    },
+    {
+      "id": "tool-not-found",
+      "kind": "rpc-error",
+      "code": -32602,
+      "message": "Invalid params",
+      "dataCode": "TOOL_NOT_FOUND",
+      "dataKeys": [
+        "code",
+        "detail",
+        "field",
+        "tool"
+      ]
+    },
+    {
+      "id": "tool-argument-invalid",
+      "kind": "rpc-error",
+      "code": -32602,
+      "message": "Invalid params",
+      "dataCode": "TOOL_ARGUMENT_INVALID",
+      "dataKeys": [
+        "code",
+        "detail",
+        "field",
+        "tool"
+      ]
+    },
+    {
+      "id": "tool-params-unknown-member",
+      "kind": "rpc-error",
+      "code": -32602,
+      "message": "Invalid params",
+      "dataCode": "TOOL_ARGUMENT_INVALID",
+      "dataKeys": [
+        "code",
+        "detail",
+        "field"
+      ]
+    },
+    {
+      "id": "resource-uri-invalid",
+      "kind": "rpc-error",
+      "code": -32602,
+      "message": "Invalid params",
+      "dataCode": "RESOURCE_URI_INVALID",
+      "dataKeys": [
+        "code",
+        "detail",
+        "uri"
+      ]
+    },
+    {
+      "id": "resource-read-missing-uri",
+      "kind": "rpc-error",
+      "code": -32602,
+      "message": "Invalid params",
+      "dataCode": "INVALID_PARAMS",
+      "dataKeys": [
+        "code",
+        "detail",
+        "field"
+      ]
+    },
+    {
+      "id": "resource-not-found",
+      "kind": "rpc-error",
+      "code": -32002,
+      "message": "Resource not found",
+      "dataCode": "RESOURCE_NOT_FOUND",
+      "dataKeys": [
+        "code",
+        "uri"
+      ]
+    },
+    {
+      "id": "get-doc-not-found",
+      "kind": "tool-error",
+      "tool": "get_doc",
+      "dataCode": "NOT_FOUND_DOCUMENT",
+      "dataKeys": [
+        "code",
+        "id",
+        "message"
+      ]
+    },
+    {
+      "id": "get-source-not-found",
+      "kind": "tool-error",
+      "tool": "get_source",
+      "dataCode": "NOT_FOUND_SOURCE",
+      "dataKeys": [
+        "code",
+        "id",
+        "message"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+version: 2
+
+# Dependency updates are reviewed like any other change: grouped by ecosystem,
+# capped so the queue stays short, and never auto-merged by this file.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    # Every npm dependency here is a development dependency. Minor and patch
+    # updates arrive together; a major update keeps its own PR and its ADR.
+    groups:
+      npm-development:
+        dependency-type: development
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+      include: scope
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "ci(deps)"
+      include: scope
+    labels: [dependencies]

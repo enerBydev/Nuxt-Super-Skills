@@ -1,0 +1,141 @@
+{
+  "schema": "nuxt-skills-eval-queries",
+  "schemaVersion": 1,
+  "id": "holdout",
+  "description": "Reviewed holdout retrieval queries over the checked-in Nuxt Skills corpus, kept separate from the golden set so tuning cannot overfit to it.",
+  "separationRule": "This set is evaluated only. It is never used to choose queries, ranking parameters, weights or tie-breakers; the harness scans ranking-relevant code for a reference to it and reports its metrics separately from the golden set.",
+  "queries": [
+    {
+      "id": "holdout-routing-layout-selection",
+      "category": "routing",
+      "query": "definePageMeta layout selection",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "holdout-rendering-payload",
+      "category": "rendering",
+      "query": "payload extraction hydration",
+      "provenance": [
+        "skills/nuxt-rendering/SKILL.md",
+        "references/nuxt-rendering/ssr-ssg-hybrid.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-rendering/SKILL.md",
+        "content/references/nuxt-rendering/ssr-ssg-hybrid.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "holdout-server-validation-helpers",
+      "category": "server",
+      "query": "readValidatedBody getValidatedQuery",
+      "provenance": [
+        "skills/nuxt-server/SKILL.md",
+        "references/nuxt-server/nitro-handlers.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-server/SKILL.md",
+        "content/references/nuxt-server/nitro-handlers.md"
+      ]
+    },
+    {
+      "id": "holdout-testing-snapshots",
+      "category": "testing",
+      "query": "snapshot testing rendered HTML",
+      "provenance": [
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-testing/SKILL.md",
+        "content/references/nuxt-testing/unit-and-e2e.md"
+      ]
+    },
+    {
+      "id": "holdout-deployment-base-url",
+      "category": "deployment",
+      "query": "base URL cdn assets",
+      "provenance": [
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-deployment/SKILL.md",
+        "content/references/nuxt-deployment/presets-and-env.md"
+      ]
+    },
+    {
+      "id": "holdout-deployment-runtime-config",
+      "category": "deployment",
+      "query": "useRuntimeConfig public private",
+      "provenance": [
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-deployment/SKILL.md",
+        "content/references/nuxt-deployment/presets-and-env.md"
+      ]
+    },
+    {
+      "id": "holdout-data-request-fetch",
+      "category": "data",
+      "query": "$fetch server-side request headers",
+      "provenance": [
+        "skills/nuxt-data/SKILL.md",
+        "references/nuxt-data/use-fetch.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-data/SKILL.md",
+        "content/references/nuxt-data/use-fetch.md"
+      ]
+    },
+    {
+      "id": "holdout-routing-route-groups",
+      "category": "routing",
+      "query": "route groups organization",
+      "provenance": [
+        "skills/nuxt-routing/SKILL.md",
+        "references/nuxt-routing/pages-and-layouts.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-routing/SKILL.md",
+        "content/references/nuxt-routing/pages-and-layouts.md"
+      ]
+    },
+    {
+      "id": "holdout-testing-coverage",
+      "category": "testing",
+      "query": "coverage v8 provider",
+      "provenance": [
+        "skills/nuxt-testing/SKILL.md",
+        "references/nuxt-testing/unit-and-e2e.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-testing/SKILL.md",
+        "content/references/nuxt-testing/unit-and-e2e.md"
+      ]
+    },
+    {
+      "id": "holdout-deployment-vercel",
+      "category": "deployment",
+      "query": "vercel netlify cloudflare preset",
+      "provenance": [
+        "skills/nuxt-deployment/SKILL.md",
+        "references/nuxt-deployment/presets-and-env.md"
+      ],
+      "relevant": [
+        "content/skills/nuxt-deployment/SKILL.md",
+        "content/references/nuxt-deployment/presets-and-env.md"
+      ]
+    }
+  ]
+}
