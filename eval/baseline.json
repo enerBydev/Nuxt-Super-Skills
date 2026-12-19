@@ -2,18 +2,18 @@
   "schema": "nuxt-skills-eval-baseline",
   "schemaVersion": 1,
   "rankingVersion": "bm25-v1",
-  "registeredAt": "2026-12-19T10:17:12.272Z",
+  "registeredAt": "2026-12-19T13:09:20.940Z",
   "generatedBy": "scripts/eval.mjs --accept",
-  "reviewNote": "Initial baseline: 37 reviewed golden queries (34 scored, 3 expected-empty) over the checked-in corpus with bm25-v1; recall is capped by chunk crowding because one document's chunks fill the top-k.",
+  "reviewNote": "Corpus expansion: nuxt-modules and nuxt-content add 5 documents (25 documents, 681 chunks, new index ID); all recall@k and MRR values are identical to the previous baseline. The edge-unknown-filter query changed from skill:nuxt-modules to skill:nuxt-unknown because nuxt-modules now exists; the expected-empty intent is unchanged and empty:ok passes.",
   "querySet": {
     "id": "golden",
-    "sha256": "47a25739bd8156f5df0de28d2c50c57aa465938a6ef3ea565af47deb8419e72b",
+    "sha256": "e47cbac4d598b40360bfd0298ec1e5987f8cb430d5b0eb770b277dacd34a5784",
     "queryCount": 37
   },
   "corpus": {
-    "documents": 20,
-    "chunks": 515,
-    "indexId": "sha256:904b9da74a7a17ed16d12170f5342109ced2403b4edf679ec9c3e5ccfdc89afb"
+    "documents": 25,
+    "chunks": 681,
+    "indexId": "sha256:04b972e157b22d33e7678706e9e2923041bfa48514f89cbd04e4df04e133f9c5"
   },
   "metricConvention": "Mean over queries with at least one expected relevant ID; recall@k counts distinct expected IDs matched in the first k hits; MRR is the mean reciprocal rank of the first relevant hit; expected-empty queries are reported separately; six-decimal rounding.",
   "metrics": {

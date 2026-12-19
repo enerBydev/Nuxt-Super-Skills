@@ -21,10 +21,12 @@ const DOMAINS = Object.freeze([
   "nuxt-server",
   "nuxt-testing",
   "nuxt-deployment",
+  "nuxt-modules",
+  "nuxt-content",
 ]);
 // Frozen expectation: removing a topic from both the router table and the
 // owns list must still fail. Update deliberately when the topic space grows.
-const EXPECTED_TOPIC_COUNT = 105;
+const EXPECTED_TOPIC_COUNT = 130;
 const EXPECTED_DOMAIN_COUNTS = Object.freeze({
   "nuxt-routing": 17,
   "nuxt-data": 19,
@@ -32,12 +34,14 @@ const EXPECTED_DOMAIN_COUNTS = Object.freeze({
   "nuxt-server": 18,
   "nuxt-testing": 12,
   "nuxt-deployment": 17,
+  "nuxt-modules": 13,
+  "nuxt-content": 12,
 });
-const EXPECTED_TOPICS_SHA256 = "f96d7929ae5594caeabfe2655ce1f5c208691dad4c3dc99db8d88c11ca83bafb";
+const EXPECTED_TOPICS_SHA256 = "42f023f4516bc5e3e35b27318f659e543cb4377728c73ac8f729e2347b6cda5c";
 
 const corpus = loadCorpus(ROOT);
 
-test("the shipped corpus has one router and the six initial domain skills", () => {
+test("the shipped corpus has one router and the domain skills", () => {
   assert.equal(corpus.router.path, "skills/SKILL.md");
   assert.equal(corpus.router.role, "router");
   assert.deepEqual(corpus.router.owns, []);
@@ -87,7 +91,7 @@ test("the router table matches the ownership exactly", () => {
   assert.equal(tableOwners.size, corpus.ownership.length);
 });
 
-test("every topic belongs to its domain and all six domains are covered", () => {
+test("every topic belongs to its domain and all domains are covered", () => {
   const covered = new Set();
   for (const { topic, skill } of corpus.ownership) {
     const prefix = topic.slice(0, topic.indexOf("/"));
@@ -107,11 +111,11 @@ test("every skill declares English and Spanish triggers", () => {
   }
 });
 
-test("the six references exist with complete metadata", () => {
-  assert.equal(corpus.references.length, 6);
+test("the references exist with complete metadata", () => {
+  assert.equal(corpus.references.length, 8);
   for (const domain of DOMAINS) {
     const references = corpus.references.filter((reference) => reference.path.startsWith(`references/${domain}/`));
-    assert.equal(references.length, 1, `${domain} must have exactly one initial reference`);
+    assert.equal(references.length, 1, `${domain} must have exactly one reference`);
     const reference = references[0];
     assert.ok(reference.title, `${reference.path} has no title`);
     assert.ok(reference.sources.length > 0);

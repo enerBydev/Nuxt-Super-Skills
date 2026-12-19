@@ -17,6 +17,21 @@
       ]
     },
     {
+      "id": "nuxt-content-docs",
+      "version": "unpinned",
+      "retrieved_at": "2026-12-19",
+      "content_sha256": "d6e8f0cd97feab356c5f1bcf7a0c9054f086aafbfd517dc777261c4dd9ea2715",
+      "snapshot_path": "sources/content/nuxt-content-docs",
+      "files": [
+        {
+          "path": "digest/overview.md",
+          "sha256": "9027a761a5c458b6846a1e007b4fd523881eec9faac48cbcfadbe49377ccfc68",
+          "bytes": 514,
+          "text": true
+        }
+      ]
+    },
+    {
       "id": "nuxt-docs",
       "version": "unpinned",
       "retrieved_at": "2026-12-16",
