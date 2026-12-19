@@ -42,7 +42,7 @@ import {
 } from "./output.js";
 
 /** Single source of the reported version; a contract test keeps it equal to package.json. */
-export const CLI_VERSION = "0.0.0";
+export const CLI_VERSION = "0.1.0";
 
 export interface CliIO {
   readonly stdout: (text: string) => void;

@@ -81,7 +81,7 @@ history is clean. The workspace still has zero runtime dependencies.
 | MCP wire contract (`apiVersion` 1.0.1, revisions 2025-06-18 and 2025-11-25) | Available (`packages/mcp/contracts/v1/`, change process in `packages/mcp/CONTRACT-CHANGELOG.md`) |
 | Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
 | Host adapters | Available (M3-007: `@nuxt-skills/adapters` and `nuxt-skills adapter detect/plan/install/uninstall` for OpenCode, Claude Code, Codex CLI and Gemini CLI; user-level configuration only. M3-008 records Claude Code at L2 after a real MCP handshake; every other host stays L0/L1 and no host is claimed at L3) |
-| Release packaging and provenance | Manual dry-run workflow available (`.github/workflows/release.yml`, M4-002); the `v0.1.0` publication is still planned (M4-008) |
+| Release packaging and provenance | Manual dry-run workflow available (`.github/workflows/release.yml`, M4-002); `0.1.0` release candidate prepared with a scripted rollback drill (M4-008). The `v0.1.0` tag and npm publication are still pending the remote steps in `docs/public/RELEASE.md` |
 | Security review and dependency policy | Available (M4-006: threat model in `SECURITY.md`, offline SPDX licence check in CI, secret scan, zero runtime dependencies) |
 | Performance baseline and ratio gate | Available (M4-005: `scripts/benchmark.mjs`, `benchmark/baseline.json` and the `benchmark` CI job). The baseline is scoped by an environment fingerprint and was registered on a loaded development host, so CI reports it as inconclusive until a runner baseline is registered |
 
@@ -221,6 +221,9 @@ npm run docs:audit
 # Release packaging check (offline; requires a clean worktree and a build)
 npm run build
 npm run release:check
+
+# Rollback drill (offline; builds a previous and a candidate snapshot in a temp HOME)
+npm run release:drill
 
 # Performance benchmark (offline; ratio gate against benchmark/baseline.json)
 npm run build

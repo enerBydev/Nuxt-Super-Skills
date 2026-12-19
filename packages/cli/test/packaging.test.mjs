@@ -41,7 +41,7 @@ test("--help prints the usage on stdout and exits 0", () => {
   const result = runBinary(["--help"]);
   assert.equal(result.status, 0);
   assert.equal(result.stderr, "");
-  assert.match(result.stdout, /^nuxt-skills 0\.0\.0\n/);
+  assert.equal(result.stdout.split("\n", 1)[0], `nuxt-skills ${cliPackage.version}`);
   assert.match(result.stdout, /Usage: nuxt-skills \[global options\] <command> \[command options\]/);
   for (const fragment of [
     "--home <dir>",
@@ -364,7 +364,7 @@ test("the packed CLI tarball is clean, installable and runs from the prefix", { 
     const help = runInstalled(bin, ["--help"], { cwd: project, env });
     assert.equal(help.status, 0, help.stderr);
     assert.equal(help.stderr, "");
-    assert.match(help.stdout, /^nuxt-skills 0\.0\.0\n/);
+    assert.equal(help.stdout.split("\n", 1)[0], `nuxt-skills ${cliPackage.version}`);
     assert.match(help.stdout, /Usage: nuxt-skills \[global options\] <command> \[command options\]/);
 
     const version = runInstalled(bin, ["--version"], { cwd: project, env });
