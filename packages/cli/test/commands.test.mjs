@@ -21,6 +21,9 @@ import { runBinary, parseJson, repoRoot } from "../test-support/cli.mjs";
 import { validateEnvelope } from "../dist/index.js";
 
 const USAGE = /Usage: nuxt-skills \[global options\] <command> \[command options\]/;
+const cliVersion = JSON.parse(
+  readFileSync(path.join(repoRoot, "packages", "cli", "package.json"), "utf8"),
+).version;
 
 test("mcp validates its invocation before starting the server and never writes an envelope to stdout", () => {
   const json = runBinary(["mcp", "--json"]);
@@ -150,7 +153,7 @@ test("--help wins over --version", () => {
   const result = runBinary(["--version", "--help"]);
   assert.equal(result.status, 0);
   assert.match(result.stdout, /Global options:/);
-  assert.doesNotMatch(result.stdout, /^nuxt-skills 0\.0\.0\n$/);
+  assert.doesNotMatch(result.stdout, /^nuxt-skills \d+\.\d+\.\d+\n$/);
 });
 
 test("a JSON error envelope goes to stdout, not stderr", () => {
@@ -311,7 +314,7 @@ test("init creates the configuration and the session pin offline", (t) => {
   ]);
   assert.equal(session.schemaVersion, 1);
   assert.equal(session.snapshotId, id);
-  assert.equal(session.toolVersion, "0.0.0");
+  assert.equal(session.toolVersion, cliVersion);
   assert.match(session.configHash, /^[0-9a-f]{64}$/);
   assert.match(session.createdAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 

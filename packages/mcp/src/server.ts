@@ -63,7 +63,7 @@ import { listResources, readResource } from "./resources/index.js";
 export const MCP_SERVER_NAME = "nuxt-skills";
 
 /** Version reported in `initialize.serverInfo`; kept equal to package.json by a test. */
-export const MCP_SERVER_VERSION = "0.0.0";
+export const MCP_SERVER_VERSION = "0.1.0";
 
 /**
  * MCP protocol revisions this server implements. Both revisions share the

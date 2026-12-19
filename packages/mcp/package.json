@@ -1,6 +1,6 @@
 {
   "name": "@nuxt-skills/mcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Read-only Model Context Protocol server for Nuxt Super Skills: JSON-RPC 2.0 over stdio with bounded framing, version negotiation and tools/resources capabilities",
   "keywords": [
@@ -44,7 +44,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@nuxt-skills/core": "0.0.0"
+    "@nuxt-skills/core": "0.1.0"
   },
   "scripts": {
     "build": "tsc -p .",

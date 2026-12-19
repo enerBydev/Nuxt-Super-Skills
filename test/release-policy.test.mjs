@@ -132,7 +132,11 @@ test("CHANGELOG.md is Keep a Changelog and names the snapshot, limits and rollba
   assert.match(changelog, /keepachangelog\.com/);
   assert.match(changelog, /semver\.org/);
   assert.match(changelog, /^## \[Unreleased\](?! - \d{4})/m);
-  assert.match(changelog, /0\.0\.0/);
+  const rootPackage = JSON.parse(read("package.json"));
+  assert.ok(
+    changelog.includes(`## [${rootPackage.version}] - `),
+    "the changelog must have a dated section for the current package version",
+  );
   assert.ok(
     changelog.includes("sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578"),
     "the verified fixture snapshot ID must be recorded",

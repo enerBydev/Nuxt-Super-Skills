@@ -1,6 +1,6 @@
 {
   "name": "@nuxt-skills/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "nuxt-skills command line interface: argument parsing, JSON envelope, human rendering, exit-code mapping and commands over the workspace core",
   "keywords": [
@@ -46,9 +46,9 @@
     "access": "public"
   },
   "dependencies": {
-    "@nuxt-skills/adapters": "0.0.0",
-    "@nuxt-skills/core": "0.0.0",
-    "@nuxt-skills/mcp": "0.0.0"
+    "@nuxt-skills/adapters": "0.1.0",
+    "@nuxt-skills/core": "0.1.0",
+    "@nuxt-skills/mcp": "0.1.0"
   },
   "scripts": {
     "build": "tsc -p .",

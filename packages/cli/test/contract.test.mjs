@@ -311,9 +311,9 @@ test("init imports only configuration and session symbols from the core", () => 
 
 test("the CLI depends only on the workspace core, MCP and adapters packages and has exact dev pins", () => {
   assert.deepEqual(cliPackage.dependencies, {
-    "@nuxt-skills/adapters": "0.0.0",
-    "@nuxt-skills/core": "0.0.0",
-    "@nuxt-skills/mcp": "0.0.0",
+    "@nuxt-skills/adapters": cliPackage.version,
+    "@nuxt-skills/core": cliPackage.version,
+    "@nuxt-skills/mcp": cliPackage.version,
   });
   for (const field of ["peerDependencies", "optionalDependencies", "bundledDependencies"]) {
     const value = cliPackage[field];

@@ -1,6 +1,6 @@
 {
   "name": "nuxt-super-skills",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Universal, versioned Nuxt fullstack knowledge skills, CLI and MCP for AI agents",
@@ -18,6 +18,7 @@
     "lint": "eslint .",
     "licenses:check": "node scripts/check-licenses.mjs",
     "release:check": "node scripts/release-check.mjs",
+    "release:drill": "node scripts/rollback-drill.mjs",
     "docs:audit": "node scripts/audit-docs.mjs",
     "docs:audit:public": "node scripts/audit-docs.mjs --scope public",
     "docs:audit:strict": "node scripts/audit-docs.mjs --require-internal",

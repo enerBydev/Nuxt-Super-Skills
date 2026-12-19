@@ -9,25 +9,62 @@ both, and the installed session records both.
 
 ## [Unreleased]
 
-Current package version: `0.0.0` (unreleased). Nothing has been published to
-the npm registry yet; the release workflow runs as a dry run by default.
+Nothing since `0.1.0`. The next package version or content snapshot adds
+entries here.
+
+## [0.1.0] - 2026-12-19
+
+First release candidate of the MVP: the portable Nuxt fullstack skill pack,
+the `nuxt-skills` CLI, the read-only MCP server and the host adapters, built
+on `@nuxt-skills/core`.
+
+Status: **release candidate**. The `v0.1.0` annotated tag and the npm
+publication are created on `main` after the promotion decision; no package is
+in the npm registry yet (ISS-M4-008). The four publishable packages and every
+internal dependency range are `0.1.0`.
 
 Release snapshot: `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
-(the verified fixture-corpus snapshot). Rollback: there is no previous release
-yet, so there is no previous snapshot ID to activate; once a release exists,
-roll back with `nuxt-skills snapshot activate <previous-id>`.
+(the verified fixture-corpus snapshot). The snapshot is named by the release
+notes and pinned by the installed session; it is independent of the package
+version.
 
-Known limitations: `0.0.0` is not a release and no tag exists; the packaged
-content is the initial six-domain skill pack plus the fixture snapshot, not a
-complete upstream Nuxt corpus; host support is L2 only for Claude Code (L0/L1
-elsewhere, no L3); only Linux is a support claim (the advisory macOS and
-Windows CI legs are red and untriaged); `docs/internal` is private and needs
-SSH for the strict audit; the first real publish must bootstrap each package
-with a maintainer credential before npm trusted publishing can be configured
-(planned for ISS-M4-008), and npm has no transactional multi-package publish.
+Rollback: `nuxt-skills snapshot activate <previous-id>` (or reinstall the
+previous package version with `npm install -g @nuxt-skills/cli@<previous>`).
+`activate` writes the session pin but never rewrites `nuxt-skills.toml`: after
+a rollback, realign the managed `snapshot` assignment (for example
+`nuxt-skills init --force --snapshot <previous-id>`) before querying.
+`0.1.0` is the first release, so there is no published previous snapshot ID to
+name; the ISS-M4-008 drill builds a previous fixture and proves the rollback
+against it.
+
+Known limitations:
+
+- The tag, the npm publication and the npm trusted-publisher configuration are
+  remote steps that happen after promotion; the workflow has not run on GitHub
+  Actions and the publish path is unexecuted.
+- npm only lets a trusted publisher be configured for a package that already
+  exists: the first publish of each of the four packages needs a maintainer
+  credential once, outside the workflow, and then OIDC trusted publishing
+  replaces it.
+- The packaged content is the initial six-domain skill pack plus the fixture
+  snapshot, not a complete upstream Nuxt corpus.
+- Host support is L2 only for Claude Code; OpenCode is L1, Codex and Gemini
+  are L0 and no host reaches L3.
+- Only Linux is a support claim: the advisory macOS and Windows CI legs are
+  red and untriaged.
+- `docs/internal` is private and needs SSH for the strict documentation audit.
+- npm has no transactional multi-package publish, so a partial publish is
+  recovered with a fixed version, never a silent rebuild.
 
 ### Added
 
+- The MVP surface across M1–M4: the content model and registry, immutable
+  snapshots with session pinning, deterministic lexical retrieval, packing and
+  provenance; the `nuxt-skills` CLI (init, list, get, search, source,
+  snapshot, update, verify, doctor, adapter, mcp); the read-only MCP server;
+  the OpenCode, Claude Code, Codex CLI and Gemini CLI adapters; local-first
+  observability; the offline benchmark; the host matrix and the
+  documentation federation.
 - Manual release workflow (`.github/workflows/release.yml`) with SemVer and
   package-version validation, a clean-tree guard, workspace packing,
   `SHA256SUMS`, a dependency-ordered `PUBLISH-ORDER`, SLSA-style build
@@ -37,12 +74,26 @@ with a maintainer credential before npm trusted publishing can be configured
   dirty worktree, packs every publishable package into a temporary directory,
   writes `SHA256SUMS` and proves the checksum file matches the tarballs byte
   for byte.
+- Scripted rollback drill (`scripts/rollback-drill.mjs`, `npm run release:drill`):
+  install a previous fixture snapshot, upgrade to the verified candidate,
+  query the new content, roll back with `snapshot activate`, prove the old
+  content is served again byte for byte and record the session bytes at every
+  step.
 - `CHANGELOG.md` (this file) with the release snapshot, limitations and
   rollback procedure.
 - Publishable package metadata: `@nuxt-skills/core` is no longer private and
   every published package declares `files`, `exports`, `engines.node` and
   `publishConfig.access: public`.
-- `@nuxt-skills/adapters` now ships its `README.md` and MIT `LICENSE`.
+- `@nuxt-skills/adapters` ships its `README.md` and MIT `LICENSE`.
+
+### Changed
+
+- Root and workspace package versions, `package-lock.json` and every internal
+  dependency range move from `0.0.0` to `0.1.0`. The CLI and MCP advertised
+  versions follow their package version.
+- The public API, CLI and MCP **contract** versions are unchanged
+  (`1.2.0`, `1.3.1` and `1.0.1`): this release changes no export, schema
+  field, error code or exit code, only the package version they report.
 
 ### Fixed
 
@@ -54,3 +105,4 @@ with a maintainer credential before npm trusted publishing can be configured
   `main`, and uses a per-run artifact name.
 
 [Unreleased]: https://github.com/enerBydev/Nuxt-Super-Skills/commits/main
+[0.1.0]: https://github.com/enerBydev/Nuxt-Super-Skills/releases/tag/v0.1.0

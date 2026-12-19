@@ -1,6 +1,6 @@
 {
   "name": "@nuxt-skills/adapters",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Host installation adapters for Nuxt Super Skills: capability matrix, read-only detection, idempotent managed-block merging, reversible install and uninstall for OpenCode, Claude Code, Codex CLI and Gemini CLI",
   "keywords": [
