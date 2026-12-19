@@ -982,8 +982,13 @@ function planInstall(options: AdapterInstallOptions): PlanInternals {
       // uninstall restores the user's content instead of the pre-install one.
       const refreshedSha = sha256Hex(current.text);
       const backupName = `${ADAPTER_BACKUP_DIRECTORY}/${refreshedSha}.orig`;
+      const backupPath = join(state.stateDirectory, backupName);
       if (!refreshedBackups.some((backup) => backup.name === backupName)) {
-        refreshedBackups.push({ name: backupName, text: current.text });
+        if (pathKind(backupPath) === "missing") {
+          refreshedBackups.push({ name: backupName, text: current.text });
+        } else if (readStateText(backupPath) !== current.text) {
+          throw new AdapterError("ADAPTER_STATE_INVALID", "an existing backup does not match its name", backupPath);
+        }
       }
       existing.set(
         path,
@@ -1293,9 +1298,11 @@ export function installAdapter(options: AdapterInstallOptions): AdapterInstallRe
   const anchors = [...internals.anchors, options.nuxtHome];
   ensureDirectory(state.stateDirectory, anchors, 0o700);
   ensureDirectory(state.backupDirectory, anchors, 0o700);
+  const createdBackups: string[] = [];
   for (const backup of internals.newBackups) {
     const backupPath = join(state.stateDirectory, backup.name);
     if (pathKind(backupPath) === "missing") {
+      createdBackups.push(backup.name);
       writeAtomic(backupPath, backup.text, 0o600, null);
     } else if (readStateText(backupPath) !== backup.text) {
       // A refreshed backup reuses the content-addressed name: the bytes on
@@ -1363,9 +1370,11 @@ export function installAdapter(options: AdapterInstallOptions): AdapterInstallRe
     } catch {
       rollbackFailures.push(toPosixPath(state.manifestFile));
     }
-    for (const backup of internals.newBackups) {
+    // Only backups this run created: a pre-existing content-addressed backup
+    // may be shared with a manifest entry that the rollback just restored.
+    for (const name of createdBackups) {
       try {
-        unlinkSync(join(state.stateDirectory, backup.name));
+        unlinkSync(join(state.stateDirectory, name));
       } catch {
         // Already gone.
       }
@@ -1597,9 +1606,11 @@ export function uninstallAdapter(options: AdapterOptions): AdapterUninstallResul
     const first = internals.plan.collisions[0];
     throw new AdapterError("ADAPTER_UNINSTALL_DRIFTED", first?.detail ?? "installed files changed", first?.path ?? null);
   }
-  const applied: typeof internals.restores[number][] = [];
+  const applied: (typeof internals.restores)[number][] = [];
+  let failing: (typeof internals.restores)[number] | null = null;
   try {
     for (const restore of internals.restores) {
+      failing = restore;
       if (restore.afterText === null) {
         removeFileExclusive(restore.file.path, restore.file.installedSha256);
       } else {
@@ -1611,10 +1622,24 @@ export function uninstallAdapter(options: AdapterOptions): AdapterUninstallResul
         );
       }
       applied.push(restore);
+      failing = null;
     }
   } catch (error) {
     const rollbackFailures: string[] = [];
-    for (const restore of [...applied].reverse()) {
+    const rollback = [...applied].reverse();
+    if (failing !== null) {
+      // The failing restore may have renamed before its directory fsync
+      // failed: include it when the restored bytes are already published.
+      try {
+        const current = readHostFileOrNull(failing.file.path);
+        const currentSha = current === null ? null : sha256Hex(current.text);
+        const restoredSha = failing.afterText === null ? null : sha256Hex(failing.afterText);
+        if (currentSha === restoredSha) rollback.unshift(failing);
+      } catch {
+        rollbackFailures.push(toPosixPath(failing.file.path));
+      }
+    }
+    for (const restore of rollback) {
       try {
         writeAtomic(
           restore.file.path,

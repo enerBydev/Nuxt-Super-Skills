@@ -1406,3 +1406,65 @@ test("the README usage example imports only real exports", async () => {
     }
   }
 });
+
+test("a failed forced install never deletes a pre-existing shared backup", (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("running as root: a read-only directory does not fail the write");
+    return;
+  }
+  const root = sandbox(t);
+  const home = makeHome(root);
+  mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+  const instruction = join(home, ".config", "opencode", "AGENTS.md");
+  const mcp = join(home, ".config", "opencode", "opencode.json");
+  // Identical original bytes: both manifest entries share one backup.
+  writeFileSync(instruction, "{}\n");
+  writeFileSync(mcp, "{}\n");
+  const options = baseOptions(root);
+  installAdapter(options);
+  const backupDirectory = join(root, "nuxt-home", "adapters", "opencode", "files");
+  const backups = readdirSync(backupDirectory);
+  assert.equal(backups.length, 1, "one content-addressed backup is shared");
+  const shared = join(backupDirectory, backups[0]);
+  const sharedBytes = readFileSync(shared);
+  const installedInstruction = readFileSync(instruction, "utf8");
+  // Drift back to exactly the original bytes: the refresh would reuse that backup.
+  writeFileSync(instruction, "{}\n");
+  chmodSync(join(home, ".config", "opencode"), 0o555);
+  try {
+    assert.throws(() => installAdapter({ ...options, force: true }));
+  } finally {
+    chmodSync(join(home, ".config", "opencode"), 0o755);
+  }
+  assert.deepEqual(readFileSync(shared), sharedBytes, "the shared backup survives the rollback");
+  // Undo the drift the failed install could not rewrite, then uninstall.
+  writeFileSync(instruction, installedInstruction);
+  uninstallAdapter(options);
+  assert.equal(readFileSync(instruction, "utf8"), "{}\n");
+  assert.equal(readFileSync(mcp, "utf8"), "{}\n");
+});
+
+test("a failed uninstall restore is rolled back so the retry succeeds", (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("running as root: a write-only directory does not fail the fsync");
+    return;
+  }
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const directory = join(home, ".config", "opencode");
+  mkdirSync(directory, { recursive: true });
+  const instruction = join(directory, "AGENTS.md");
+  writeFileSync(instruction, "# original\n");
+  const options = baseOptions(root);
+  installAdapter(options);
+  // Write+execute: the rename still works but the directory fsync cannot open.
+  chmodSync(directory, 0o300);
+  try {
+    assert.throws(() => uninstallAdapter(options));
+  } finally {
+    chmodSync(directory, 0o755);
+  }
+  uninstallAdapter(options);
+  assert.equal(readFileSync(instruction, "utf8"), "# original\n");
+});
+
