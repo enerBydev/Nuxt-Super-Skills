@@ -49,7 +49,11 @@ M4-005 adds the offline benchmark and its ratio gate: `scripts/benchmark.mjs`
 measures the hot paths over the fixture corpus with two interleaved lanes,
 records p50/p95/p99, the load average and a measured noise floor, registers a
 baseline only after three valid runs, and fails CI on a p50 ratio at or above
-1.20. The registered baseline is `benchmark/baseline.json`.
+1.20. The registered baseline is `benchmark/baseline.json`. M4-006 completes
+the security review: the final threat model is in `SECURITY.md`, the lockfile
+licence scan (`scripts/check-licenses.mjs`) runs in CI over development
+dependencies too, and the secret scan of the three repositories and their
+history is clean. The workspace still has zero runtime dependencies.
 
 | Capability | State |
 | --- | --- |
@@ -78,6 +82,7 @@ baseline only after three valid runs, and fails CI on a p50 ratio at or above
 | Read-only MCP server | Available (M3-001: `nuxt-skills mcp`, `initialize`/`ping`/`tools/list` over stdio; M3-002: the six read-only tools over the snapshot pinned at startup; M3-003: `nuxt-skills://` resources through `resources/list` and `resources/read`; M3-004: determinism and isolation suite; M3-005: adversarial security and limits suite; M3-006: frozen stdio contract suite) |
 | Host adapters | Available (M3-007: `@nuxt-skills/adapters` and `nuxt-skills adapter detect/plan/install/uninstall` for OpenCode, Claude Code, Codex CLI and Gemini CLI; user-level configuration only. M3-008 records Claude Code at L2 after a real MCP handshake; every other host stays L0/L1 and no host is claimed at L3) |
 | Release packaging and provenance | Manual dry-run workflow available (`.github/workflows/release.yml`, M4-002); the `v0.1.0` publication is still planned (M4-008) |
+| Security review and dependency policy | Available (M4-006: threat model in `SECURITY.md`, offline SPDX licence check in CI, secret scan, zero runtime dependencies) |
 | Performance baseline and ratio gate | Available (M4-005: `scripts/benchmark.mjs`, `benchmark/baseline.json` and the `benchmark` CI job). The baseline is scoped by an environment fingerprint and was registered on a loaded development host, so CI reports it as inconclusive until a runner baseline is registered |
 
 Nothing in the "planned" rows can be installed or executed today.
@@ -138,6 +143,7 @@ The full design is in the public documentation:
 │   ├── verify-snapshot.mjs   Verify a stored snapshot (exit 4 on tampering)
 │   ├── verify-engines.mjs    Check the Node engine policy
 │   ├── release-check.mjs    Validate, pack, checksum and verify a release offline
+│   ├── check-licenses.mjs   Block an unknown or disallowed licence in the lockfile
 │   └── benchmark.mjs        Measure the hot paths and gate p50 ratios
 └── test/                node:test suites and fixture builder
 ```
@@ -156,9 +162,9 @@ action is pinned to a full commit SHA with a version comment, and
 
 - `docs`: the public documentation audit and the Node 22 toolchain on Ubuntu.
 - `ci`: the quality matrix on Linux, macOS and Windows with Node 22, plus
-  Node 24 on Linux. Each leg runs typecheck, lint, unit/integration,
-  contract, determinism and security suites and the public documentation
-  audit. The Linux legs are blocking; the Node 22 leg publishes a coverage
+  Node 24 on Linux. Each leg runs typecheck, lint, the licence check,
+  unit/integration, contract, determinism and security suites and the public
+  documentation audit. The Linux legs are blocking; the Node 22 leg publishes a coverage
   artifact. A separate `benchmark` job runs the offline benchmark against
   `benchmark/baseline.json` with the 1.20 p50 ratio gate and uploads its JSON
   report; a foreign environment or an unstable baseline makes it inconclusive
@@ -207,6 +213,7 @@ npm run build
 npm test
 npm run typecheck
 npm run lint
+npm run licenses:check
 
 # Documentation audit
 npm run docs:audit

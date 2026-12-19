@@ -44,6 +44,32 @@ Public work must never require `docs/internal`: `npm test`,
 [docs/README.md](docs/README.md) for submodule access and pinning. Never put a
 token, key or private content in `.gitmodules`, a document, a test or a log.
 
+## Dependencies, licences and secrets
+
+The workspace has **zero runtime dependencies**, and the documentation audit
+reports zero external production dependencies. That is the default, not a
+temporary state:
+
+- **Adding a runtime dependency requires all of**: an ADR (public, under
+  `docs/public/adr/`), an SPDX licence that the allowlist accepts, a written
+  size and security justification in the PR, and a pinned exact version
+  (`save-exact`, committed lockfile). A dependency without an ADR is rejected
+  even if it is small.
+- **Development dependencies** are pinned exact and locked. Adding, removing
+  or updating one is a reviewed change with `npm ci`, the licence check and
+  the `npm audit` output in the PR.
+- **Licence check.** `npm run licenses:check` (`scripts/check-licenses.mjs`)
+  reads every entry in `package-lock.json`, development dependencies included,
+  and blocks on anything outside the allowlist: MIT, ISC, BSD-2-Clause,
+  BSD-3-Clause, Apache-2.0, CC0-1.0, CC-BY-4.0 (documentation) and
+  BlueOak-1.0.0 (permissive, OSI-approved, transitive ESLint dependency).
+  MPL-2.0 needs a recorded justification. Unknown, missing or disallowed is a
+  failure, never a warning.
+- **Secrets.** No token, key, password or private content in any repository,
+  workflow, lockfile, test or log. The documentation audit scans tracked files
+  for high-confidence patterns; a finding blocks and is reported by path and
+  line, never by value.
+
 ## One issue, one branch, one worktree, one PR
 
 Work is never committed directly to `main` or `develop`. Both are protected:
