@@ -344,7 +344,7 @@
     "global:3": "Exit 3 is thrown by commands after routing (unknown document, chunk, source or snapshot); an argv-level failure never reaches it.",
     "global:4": "Exit 4 is thrown by commands after routing (integrity failures); an argv-level failure never reaches it.",
     "global:5": "Exit 5 is thrown by commands after routing (unavailable resources); an argv-level failure never reaches it.",
-    "global:6": "PROTOCOL belongs to the MCP/JSON-RPC server (API §2, §5). No M2 CLI command throws ProtocolError; the 0-6 table and the total mapping are unit-tested and the M3 MCP command adds the reachable case.",
+    "global:6": "No CLI path throws ProtocolError; the MCP server reports protocol errors in-band and exits 0/1 (API §2, §4.11, §5). The 0-6 table and the total mapping are unit-tested.",
     "help:2": "Argument errors win over --help and are the global exit-2 cases; the routed help outcome returns 0.",
     "help:3": "The help path renders and returns 0; argument errors are the global exit 2.",
     "help:4": "The help path renders and returns 0.",

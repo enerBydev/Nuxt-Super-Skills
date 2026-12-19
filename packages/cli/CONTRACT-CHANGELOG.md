@@ -57,6 +57,12 @@ either executed or documented as unreachable.
 
 ## History
 
+### 1.3.1 - 2026-12-19
+
+- Wording only: the `global:6` unreachable reason now states that no CLI
+  path throws `ProtocolError` and that the MCP server reports protocol errors
+  in-band and exits 0/1. No schema, field, code or exit code changed.
+
 ### 1.3.0 - 2026-12-17
 
 - `adapter` joins the contract (API §4.10): `adapter detect|plan|install|uninstall`
