@@ -527,4 +527,3 @@ test("replaceRegistryLicense preserves the rest of the document", () => {
   assert.match(edited, /id = "other-docs"\nlicense = "ISC"/);
   assert.throws(() => replaceRegistryLicense(text, "missing", "MIT"), /not declared/);
 });
-
