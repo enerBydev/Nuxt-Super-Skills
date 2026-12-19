@@ -29,8 +29,8 @@ configuration is not.
 ## 2. Configuration and collections
 
 `content.config.ts` (project root) exports `defineContentConfig` with a
-`collections` map. Each entry is `defineCollection({ type, source, schema,
-indexes })`.
+`collections` map. Each entry is `defineCollection({ type, source?, schema?,
+indexes? })`.
 
 - `type: "page"`: one file maps to one URL; Content generates `path`,
   `title`, `description`, `seo`, `body` and `navigation`.
@@ -45,8 +45,8 @@ indexes })`.
 ## 3. Schema and indexes
 
 The schema is a Zod object applied to frontmatter (page) or file data
-(data). It both validates and types the query result. Use the exported `z`
-to avoid a second Zod instance.
+(data). It both validates and types the query result. Import `z` from `zod`; the
+re-export from `@nuxt/content` is deprecated.
 
 Page built-ins can be overridden by declaring them in the schema. Fields not
 in the schema remain under `meta` but are untyped and cannot be filtered by
@@ -83,10 +83,10 @@ to use it.
 | `select(...fields)` | Return only these fields |
 | `order(field, "ASC"|"DESC")` | Sort |
 | `limit(n)` / `skip(n)` | Pagination |
-| `all()` / `first()` / `count()` | Execute |
+| `all()` / `first()` / `count(field?, distinct?)` | Execute |
 
-Operators: `=`, `>`, `<`, `<>`, `IN`, `BETWEEN`, `NOT BETWEEN`,
-`IS NULL`, `IS NOT NULL`, `LIKE`, `NOT LIKE`.
+Operators: `=`, `>=`, `<=`, `>`, `<`, `<>`, `IN`, `NOT IN`, `BETWEEN`,
+`NOT BETWEEN`, `IS NULL`, `IS NOT NULL`, `LIKE`, `NOT LIKE`.
 
 ```ts
 // List pages under a path without matching a sibling prefix.
@@ -103,22 +103,23 @@ an event handler is enough.
 
 ## 6. Navigation utilities
 
-- `queryCollectionNavigation(collection, extraFields?)` builds the tree from
+- `queryCollectionNavigation(collection, fields?)` builds the tree from
   `navigation` frontmatter and `.navigation.yml`; entries can be excluded
   with `navigation: false`.
 - `queryCollectionItemSurroundings(collection, path, opts?)` returns the
   previous/next items.
-- `queryCollectionSearchSections(collection)` flattens headings into
+- `queryCollectionSearchSections(collection, opts?)` flattens headings into
   searchable sections.
-- `useSearchCollection(collection)` provides full-text search on top of
-  SQLite FTS5 with BM25 ranking and snippets.
+- `useSearchCollection(collection)` provides client-only full-text search on
+  top of SQLite FTS5 in the browser, with BM25 ranking and snippets.
 
-All are chainable promises and accept `where`, `andWhere`, `orWhere` and
-`order`.
+The three `queryCollection*` helpers return chainable promises that accept
+`where`, `andWhere`, `orWhere` and `order`; `useSearchCollection` returns
+`{ status, search, init }`.
 
 ## 7. Rendering
 
-`<ContentRenderer :value="doc" />` renders the AST. Props worth knowing:
+`<ContentRenderer :value="doc" />` renders the AST of a Markdown document. Props worth knowing:
 `tag` (root element), `excerpt` (render only the excerpt), `components`
 (per-render MDC overrides), `data` (variables for `{{ $doc.x }}` binding),
 `prose` (Prose components or plain HTML tags) and `unwrap`.

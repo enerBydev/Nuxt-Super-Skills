@@ -35,10 +35,12 @@ export default defineNuxtModule({
 ```
 
 Modules are loaded from the `modules` array in `nuxt.config.ts`, from the
-`modules/` directory (auto-registered), or from a layer. A module package
-keeps `module.ts` (or `src/module.ts`), `runtime/` for code injected into
-the app and `runtime/server/` for server code. Published runtime files do
-not get auto-imports: import explicitly from `#imports`.
+`modules/` directory (auto-registered), or from a layer. Config modules run
+first; `modules/` runs after them in alphabetical order. Local modules can
+import from `nuxt/kit` without adding `@nuxt/kit` to the project. A module
+package keeps `module.ts` (or `src/module.ts`), `runtime/` for code injected
+into the app and `runtime/server/` for server code. Published runtime files
+do not get auto-imports: import explicitly from `#imports`.
 
 ## 2. Options and type augmentation
 
@@ -60,7 +62,7 @@ keys belong in `runtimeConfig`. Never put secrets in public runtime config.
 | Hook | When it runs | Typical use |
 | --- | --- | --- |
 | `modules:done` | Every module has been set up | Call your own module hooks |
-| `app:resolve` | App files and plugins are resolved | Inspect or adjust the app |
+| `app:resolve` | The app instance is resolved | Inspect or adjust the app |
 | `pages:extend` | Pages were scanned | Add, rename or remove routes |
 | `components:dirs` | Component directories are collected | Add a component directory |
 | `imports:dirs` | Auto-import directories are collected | Add a composables directory |
@@ -78,16 +80,16 @@ called after `modules:done`.
 
 | Area | Helpers |
 | --- | --- |
-| Modules | `defineNuxtModule`, `installModule` (deprecated in Nuxt 4), `hasNuxtModule`, `moduleDependencies` |
+| Modules | `defineNuxtModule` (including its `moduleDependencies` option), `installModule` (deprecated in Nuxt 4), `hasNuxtModule` |
 | Components | `addComponent`, `addComponentsDir` |
 | Auto-imports | `addImports`, `addImportsDir` |
 | Plugins | `addPlugin`, `addPluginTemplate` |
 | Server | `addServerHandler`, `addDevServerHandler`, `addPrerenderRoutes`, `addServerPlugin` |
 | Pages | `extendPages`, `extendRouteRules` |
 | Templates | `addTemplate`, `addTypeTemplate`, `addServerTemplate`, `updateTemplates` |
-| Builder | `extendViteConfig`, `extendWebpackConfig`, `extendBuilderConfig` |
+| Builder | `extendViteConfig`, `extendWebpackConfig` |
 | Resolving | `createResolver`, `resolvePath`, `resolveAlias` |
-| Layers | `getLayerDirectories`, `getNuxtConfig` |
+| Layers | `getLayerDirectories` |
 | Logging | `useLogger` |
 
 Kit is ESM-only and is meant for build-time module code, never for runtime
@@ -97,9 +99,9 @@ components or server routes.
 
 `addTemplate({ filename, getContents })` produces `#build/<filename>`;
 `addServerTemplate` produces a server-only file; `addTypeTemplate` writes a
-declaration and references it from the generated `nuxt.d.ts`. Regeneration is
-skipped in development when a file exists unless `dependsOn` (or a filter)
-says the output depends on it. `updateTemplates({ filter })` forces a
+declaration and references it from the generated `nuxt.d.ts`. In development, an existing generated
+file is not regenerated on a watched change unless the template declares
+`dependsOn` (or a filter) for what changed. `updateTemplates({ filter })` forces a
 regeneration, usually from `builder:watch`.
 
 For more control, `prepare:types` receives `references`,
@@ -136,11 +138,13 @@ moduleDependencies: {
 }
 ```
 
-Nuxt adds a non-optional dependency to the modules to install, checks its
-version, and merges `defaults` (below user config) and `overrides` (above it)
-into `nuxt.options`. It does not guarantee execution order; use hooks for
-that. `installModule()` does the same imperatively but is deprecated in
-Nuxt 4.
+Nuxt installs a non-optional dependency before your module and runs your
+`setup` after its dependencies are initialized, so the declaration is the
+supported way to order setup. `optional: true` means a missing module is not
+installed (its `defaults` and `overrides` still apply when it is installed
+elsewhere). A `version` range is validated when the dependency resolves to a
+`package.json`; `defaults` merge below user config and `overrides` above it.
+`installModule()` is the deprecated imperative predecessor.
 
 ## 8. Distribution
 
@@ -157,7 +161,7 @@ Nuxt 4.
 
 ## 9. Failure modes
 
-1. Depending on module order instead of a hook.
+1. Depending on incidental module order instead of `moduleDependencies` or a hook.
 2. Adding a component or route without a namespace prefix.
 3. Using `~/` in a layer and resolving against the user's project.
 4. Forgetting that arrays merge lower-priority first.

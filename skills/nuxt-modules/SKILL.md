@@ -48,7 +48,7 @@ packaging.
 
 | Artifact | Lives in | Purpose |
 | --- | --- | --- |
-| Module | `modules/` or an npm package | Programmatic extension: config, hooks, runtime files |
+| Module | `modules/`, an npm package or inline config | Programmatic extension: config, hooks, runtime files |
 | Layer | `layers/`, a local directory or an npm package | Reusable partial application: pages, components, config |
 | Plugin | `app/plugins/` or a module's runtime directory | Runtime code that runs once per app instance |
 
@@ -59,7 +59,8 @@ build.
 ## Define a module
 
 `modules/` is scanned automatically; a published module is loaded from the
-`modules` array. Use the object form of `defineNuxtModule`:
+`modules` array. Local modules can import from `nuxt/kit`; published ones
+declare `@nuxt/kit`. Use the object form of `defineNuxtModule`:
 
 ```ts
 // modules/my-module.ts
@@ -88,7 +89,7 @@ export default defineNuxtModule<ModuleOptions>({
 
 - `meta.name` is usually the npm package name and `meta.configKey` is the
   key users write in `nuxt.config.ts`.
-- `meta.compatibility.nuxt` is a semver range checked at startup.
+- `meta.compatibility.nuxt` is a semver range checked at startup (a mismatch warns).
 - `defaults` are merged with the user's config; `setup` receives the merged
   options. A defaults value can be a function of the Nuxt instance.
 - The module is installed once, keyed by `meta.name` or `meta.configKey`.
@@ -137,7 +138,7 @@ addComponent({
 addImports([
   { name: "useMyThing", from: resolver.resolve("./runtime/app/composables/useMyThing") },
 ]);
-addImportsDir(resolver.resolve("./runtime/composables"));
+addImportsDir(resolver.resolve("./runtime/app/composables"));
 
 addRouteMiddleware({
   name: "my-module-guard",
@@ -165,13 +166,16 @@ Rules that matter in practice:
 ## Nuxt hooks
 
 ```ts
+import { createResolver, defineNuxtModule } from "@nuxt/kit";
+
 export default defineNuxtModule({
   hooks: {
-    "app:error": (error) => console.error(error),
+    "modules:done": () => console.log("all modules are ready"),
   },
   setup(_options, nuxt) {
+    const resolver = createResolver(import.meta.url);
     nuxt.hook("pages:extend", (pages) => {
-      pages.push({ name: "admin", path: "/admin", file: "~/pages/admin.vue" });
+      pages.push({ name: "admin", path: "/admin", file: resolver.resolve("./runtime/app/pages/admin.vue") });
     });
     nuxt.hook("modules:done", async () => {
       await nuxt.callHook("my-module:ready", { ok: true });
@@ -181,8 +185,11 @@ export default defineNuxtModule({
 });
 ```
 
-Use the `hooks` map for a hook with no surrounding logic and `nuxt.hook` when
-the callback closes over options or is registered conditionally. Call your own
+`hooks` and `nuxt.hook` register Nuxt build-time hooks (`NuxtHooks`).
+Runtime hooks such as `app:error` or `app:rendered` are Nuxt app hooks:
+register them in a plugin with `nuxtApp.hook(...)`. Use the `hooks` map for
+a hook with no surrounding logic and `nuxt.hook` when the callback closes
+over options or is registered conditionally. Call your own
 custom hooks from `modules:done` so other modules have registered listeners.
 
 ## Build hooks
@@ -209,7 +216,7 @@ Hook names and payloads are versioned by Nuxt; check the installed version rathe
 ## Kit utilities
 
 `@nuxt/kit` groups its helpers by area: modules (`defineNuxtModule`,
-`moduleDependencies`), components (`addComponent`, `addComponentsDir`),
+including its `moduleDependencies` option), components (`addComponent`, `addComponentsDir`),
 auto-imports (`addImports`, `addImportsDir`), plugins (`addPlugin`), server
 (`addServerHandler`, `addPrerenderRoutes`), pages (`extendPages`,
 `extendRouteRules`), templates (`addTemplate`, `addTypeTemplate`,
@@ -249,7 +256,8 @@ export default defineNuxtConfig({
 
 - The project always overrides its layers. Among `extends` entries the
   first has the highest priority; auto-scanned `~~/layers/*` are sorted
-  alphabetically with Z above A.
+  alphabetically with Z above A. Every layer directory needs a
+  `nuxt.config.ts` to be recognized.
 - Layers merge `nuxt.config`, components, composables, pages, layouts,
   middleware, plugins, utils, `app.config.ts` and `server/`.
 - Arrays concatenate with lower-priority entries first; objects merge key by

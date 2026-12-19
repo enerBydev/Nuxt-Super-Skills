@@ -85,8 +85,9 @@ export default defineContentConfig({
 ## Schema and sources
 
 The schema is a Zod object: it validates frontmatter (or data files) and
-generates TypeScript types. `@nuxt/content` re-exports `z`. Fields not in the
-schema still exist under `meta`, but they are not typed or queryable.
+generates TypeScript types. Import `z` from `zod` (the re-export from
+`@nuxt/content` is deprecated). Fields not in the schema still exist under
+`meta`, but they are not typed or queryable.
 
 `source` is a glob or an object:
 
@@ -99,6 +100,9 @@ source: {
   repository: { url: "https://github.com/org/repo", branch: "main", auth: { token: process.env.TOKEN } },
 }
 ```
+
+The source object accepts `include`, `exclude`, `prefix`, `cwd`, `repository`,
+`authToken` and, inside `repository`, `url`, `branch`, `tag` and `auth`.
 
 `prefix` applies to page collections and must start with `/`. Never commit
 repository credentials; read them from the environment.
@@ -125,10 +129,11 @@ const { data: recent } = await useAsyncData("recent", () =>
 ```
 
 Builder methods: `path`, `where`, `andWhere`, `orWhere`, `select`,
-`order`, `limit`, `skip`, `all`, `first` and `count`. `where` takes SQL
-operators: `=`, `>`, `<`, `<>`, `IN`, `BETWEEN`, `NOT BETWEEN`,
-`IS NULL`, `IS NOT NULL`, `LIKE` and `NOT LIKE`. On the server pass the
-event first: `queryCollection(event, "docs")`.
+`order`, `limit`, `skip`, `all`, `first` and `count(field?, distinct?)`.
+`where` takes SQL operators: `=`, `>=`, `<=`, `>`, `<`, `<>`, `IN`,
+`NOT IN`, `BETWEEN`, `NOT BETWEEN`, `IS NULL`, `IS NOT NULL`, `LIKE`
+and `NOT LIKE`. On the server pass the event first:
+`queryCollection(event, "docs")`.
 
 Wrap queries in `useAsyncData` with a stable key so SSR and client
 navigation share the result and the request is deduplicated.
@@ -136,7 +141,8 @@ navigation share the result and the request is deduplicated.
 ## Rendering and MDC
 
 `<ContentRenderer :value="page" />` turns the `body` AST into a template.
-It only renders documents queried from collections. Useful props:
+It renders Markdown documents queried from collections; data-collection
+documents have no body AST. Useful props:
 `tag`, `excerpt`, `components`, `data`, `prose` and `unwrap`.
 
 Markdown supports the MDC syntax:
