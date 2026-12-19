@@ -68,20 +68,11 @@ function pin(box, snapshotId = box.snapshotId) {
 }
 
 /**
- * Sandbox whose pinned snapshot contains one oversized source unit. The
- * fixture lockfile is recomputed for the padded file (raw byte size, the
- * normalized text SHA-256 and the source aggregate), so the snapshot is
- * really built and verified instead of bypassing its integrity checks.
+ * Pad one locked source unit of a corpus copy and recompose the fixture
+ * lockfile (raw bytes, normalized text SHA-256 and the source aggregate), so a
+ * snapshot built from it passes real verification instead of bypassing it.
  */
-function sandboxWithOversizedUnit(t, totalBytes) {
-  const root = mkdtempSync(path.join(tmpdir(), "nuxt-skills-mcp-oversized-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const home = path.join(root, "home");
-  const project = path.join(root, "project");
-  mkdirSync(home);
-  mkdirSync(project);
-  const corpus = path.join(root, "corpus");
-  cpSync(CORPUS_ROOT, corpus, { recursive: true });
+function padCorpusUnit(corpus, totalBytes) {
   const sourceId = "nuxt-docs";
   const relative = "docs/routing.md";
   const unitPath = path.join(corpus, "sources", "content", sourceId, relative);
@@ -107,14 +98,21 @@ function sandboxWithOversizedUnit(t, totalBytes) {
   }
   entry.content_sha256 = aggregate.digest("hex");
   writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
+  return `sources/content/${sourceId}/${relative}`;
+}
+
+function sandboxWithOversizedUnit(t, totalBytes) {
+  const root = mkdtempSync(path.join(tmpdir(), "nuxt-skills-mcp-oversized-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, "home");
+  const project = path.join(root, "project");
+  mkdirSync(home);
+  mkdirSync(project);
+  const corpus = path.join(root, "corpus");
+  cpSync(CORPUS_ROOT, corpus, { recursive: true });
+  const oversizedId = padCorpusUnit(corpus, totalBytes);
   const snapshotId = buildSnapshot({ corpusRoot: corpus, storeDir: path.join(home, "snapshots") }).id;
-  return {
-    root,
-    home,
-    project,
-    snapshotId,
-    oversizedId: `sources/content/${sourceId}/${relative}`,
-  };
+  return { root, home, project, snapshotId, oversizedId };
 }
 
 function envFor(box, extra = {}) {

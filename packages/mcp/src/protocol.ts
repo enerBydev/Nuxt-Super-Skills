@@ -74,7 +74,12 @@ export const JSON_RPC_ERROR_CODES = Object.freeze({
   INVALID_PARAMS: -32602,
   /** -32603: the handler failed unexpectedly. */
   INTERNAL_ERROR: -32603,
-  /** -32001: initialize carried a malformed protocolVersion value. */
+  /**
+   * -32001: the protocol-version error code. It now reports only a malformed
+   * `protocolVersion` (data code `PROTOCOL_VERSION_INVALID`); a well-formed
+   * revision this server does not implement is counter-offered in a normal
+   * `initialize` result, never an error. The key keeps its historical name.
+   */
   PROTOCOL_VERSION_UNSUPPORTED: -32001,
   /** -32002: more than `MAX_IN_FLIGHT_REQUESTS` requests are in flight. */
   BUSY: -32002,

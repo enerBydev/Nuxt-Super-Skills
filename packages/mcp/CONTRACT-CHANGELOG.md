@@ -135,6 +135,10 @@ fails against the mutated build).
   `structuredContent.content`; the text block is a summary (id, chunk, kind,
   licence, size, citations), so one document is never serialized twice. The
   error schema gains the optional `bytes` detail.
+- The executed error table freezes the three `DOCUMENT_TOO_LARGE` variants of
+  `get_doc`: the token budget (`contentTokens`, `maxTokens`), the response
+  bound (`bytes`, `limit`) and the tokenizer input limit (`cause`,
+  `maxTokens`).
 - Not a contract change (same wire shapes): `notifications/cancelled` now
   aborts the matching in-flight request and suppresses its response, the
   search index is built once per server instead of per call, and the

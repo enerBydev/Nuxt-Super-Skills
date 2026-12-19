@@ -190,7 +190,7 @@ export const getDocTool: McpToolDefinition = Object.freeze({
   name: "get_doc",
   title: "Get a snapshot document or chunk",
   description:
-    "Return one document or chunk of the session-pinned snapshot as text, with its source IDs, licence and canonical citations. Unknown IDs are a stable tool error naming the ID; maxTokens refuses an oversized document whole instead of truncating it.",
+    "Return one document or chunk of the session-pinned snapshot: a text summary (ID, chunk, kind, licence, byte size, canonical citations) and the full content exactly once in structuredContent.content. Unknown IDs are a stable tool error naming the ID; maxTokens or the 1 MiB response bound refuses an oversized document whole instead of truncating it.",
   inputSchema: Object.freeze({
     type: "object",
     properties: Object.freeze({

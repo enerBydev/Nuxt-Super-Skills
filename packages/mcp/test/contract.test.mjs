@@ -20,7 +20,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,7 +88,41 @@ const TOOL_CALLS = [
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-function sandbox(t) {
+/**
+ * Pad one locked source unit of a corpus copy and recompose the fixture
+ * lockfile (raw bytes, normalized text SHA-256 and the source aggregate), so a
+ * snapshot built from it passes real verification instead of bypassing it.
+ */
+function padCorpusUnit(corpus, totalBytes) {
+  const sourceId = "nuxt-docs";
+  const relative = "docs/routing.md";
+  const unitPath = path.join(corpus, "sources", "content", sourceId, relative);
+  const original = readFileSync(unitPath);
+  const padded = Buffer.concat([original, Buffer.alloc(totalBytes - original.length, 0x61)]);
+  writeFileSync(unitPath, padded);
+  const normalized = padded.toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const fileSha = createHash("sha256").update(Buffer.from(normalized, "utf8")).digest("hex");
+  const lockPath = path.join(corpus, "sources", "registry.lock.json");
+  const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+  const entry = lock.sources.find((source) => source.id === sourceId);
+  const file = entry.files.find((candidate) => candidate.path === relative);
+  file.bytes = padded.length;
+  file.sha256 = fileSha;
+  const aggregate = createHash("sha256");
+  const sorted = [...entry.files].sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
+  for (const locked of sorted) {
+    aggregate.update(
+      `${locked.path}\u0000${locked.text ? "text" : "binary"}\u0000${locked.bytes}\u0000${locked.sha256}\n`,
+    );
+  }
+  entry.content_sha256 = aggregate.digest("hex");
+  writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
+  return `sources/content/${sourceId}/${relative}`;
+}
+
+function sandbox(t, options = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "nuxt-skills-mcp-contract-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
@@ -96,7 +130,16 @@ function sandbox(t) {
   mkdirSync(home);
   mkdirSync(project);
   const store = path.join(home, "snapshots");
-  const snapshotId = buildSnapshot({ corpusRoot: CORPUS_ROOT, storeDir: store }).id;
+  let corpusRoot = CORPUS_ROOT;
+  let oversizedId = null;
+  if (options.oversizedSourceBytes !== undefined) {
+    // One locked source unit is padded past the response bound and the
+    // fixture lockfile is recomposed, so the snapshot is really verified.
+    corpusRoot = path.join(root, "corpus");
+    cpSync(CORPUS_ROOT, corpusRoot, { recursive: true });
+    oversizedId = padCorpusUnit(corpusRoot, options.oversizedSourceBytes);
+  }
+  const snapshotId = buildSnapshot({ corpusRoot, storeDir: store }).id;
   const config = resolveConfig({ overrides: { home }, cwd: project });
   activateSession({ config, snapshotId });
   return {
@@ -105,6 +148,7 @@ function sandbox(t) {
     project,
     store,
     snapshotId,
+    oversizedId,
     manifest: readSnapshotManifest(resolveSnapshotDirectory(store, snapshotId)),
   };
 }
@@ -121,7 +165,7 @@ function envFor(box) {
 
 /** Spawn one server for `run`, always reaping it and asserting a silent stderr. */
 async function withServer(t, run, options = {}) {
-  const box = sandbox(t);
+  const box = sandbox(t, options);
   const client = new McpContractClient({
     serverPath,
     cwd: box.project,
@@ -420,9 +464,16 @@ const ERROR_CASES = {
   "resource-not-found": (client) => client.readResource("nuxt-skills://skills/nope/NOPE.md"),
   "get-doc-not-found": (client) => client.callTool("get_doc", { id: "skills/nope/SKILL.md" }),
   "get-source-not-found": (client) => client.callTool("get_source", { sourceId: "unknown-source" }),
-  "get-doc-too-large": (client) =>
+  "get-doc-too-large-budget": (client) =>
     client.callTool("get_doc", { id: "skills/nuxt-routing/SKILL.md", maxTokens: 64 }),
+  // The next two run on a sandbox with one 1.2 MiB source unit (see below).
+  "get-doc-too-large-bytes": (client, box) => client.callTool("get_doc", { id: box.oversizedId }),
+  "get-doc-too-large-tokenizer": (client, box) =>
+    client.callTool("get_doc", { id: box.oversizedId, maxTokens: 64 }),
 };
+
+/** Cases that need the oversized sandbox; every other case runs normally. */
+const OVERSIZED_CASES = new Set(["get-doc-too-large-bytes", "get-doc-too-large-tokenizer"]);
 
 test("contract: the executed error table matches every frozen code and data key", { timeout: 60_000 }, async (t) => {
   assert.deepEqual(
@@ -430,9 +481,9 @@ test("contract: the executed error table matches every frozen code and data key"
     CONTRACT_ERRORS.cases.map((entry) => entry.id).sort(),
     "every frozen case is executed and nothing undeclared runs",
   );
-  await withServer(t, async (client) => {
-    for (const entry of CONTRACT_ERRORS.cases) {
-      const response = await ERROR_CASES[entry.id](client);
+  const runCases = async (client, box, cases) => {
+    for (const entry of cases) {
+      const response = await ERROR_CASES[entry.id](client, box);
       if (entry.kind === "rpc-error") {
         assertSchema(response, CONTRACT_SCHEMA.$defs.errorResponse, entry.id);
         assertRpcError(response, entry);
@@ -444,7 +495,24 @@ test("contract: the executed error table matches every frozen code and data key"
     }
     const ping = await client.request("ping", {});
     assert.deepEqual(ping.result, {}, "the server stays healthy after every error");
-  });
+  };
+  await withServer(t, (client, box) =>
+    runCases(
+      client,
+      box,
+      CONTRACT_ERRORS.cases.filter((entry) => !OVERSIZED_CASES.has(entry.id)),
+    ),
+  );
+  await withServer(
+    t,
+    (client, box) =>
+      runCases(
+        client,
+        box,
+        CONTRACT_ERRORS.cases.filter((entry) => OVERSIZED_CASES.has(entry.id)),
+      ),
+    { oversizedSourceBytes: 1_200_000, timeoutMs: 30_000 },
+  );
 });
 
 /* ------------------------------------------------------------------ */
