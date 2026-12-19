@@ -33,11 +33,33 @@ fetched, so:
 The locked content is a project-authored digest, not a verbatim copy of the
 upstream documentation. The lock proves integrity of what is in this
 repository; it does not claim to pin upstream. A maintainer with network
-access replaces the declarations with a real release tag or commit and locks
-real upstream bytes in the documented source-update flow.
+access refreshes the declarations with the ingestion tool below.
 
 Verify the registry-to-lock-to-content correspondence with:
 
 ```bash
 node --test test/content-package.test.mjs
 ```
+
+## Refreshing the registry (maintainers)
+
+```bash
+npm run build                     # the tool imports the built core
+npm run ingest:check              # report drift; writes nothing; exit 1 on drift
+npm run ingest:update             # write reports/ingest/ for review
+npm run ingest:apply -- --review reports/ingest
+```
+
+`ingest:update` reads content from `sources/content/<id>/`, or from
+`--bundle <dir>/<id>/` with an optional `bundle.json` carrying version, commit,
+observed licence and retrieval date. It writes the proposed registry and
+lockfile, normalized content, `ingest.diff` and `ingest-summary.md` (version,
+commit, licence, size and hash per changed source). Nothing under
+`sources/` changes until `ingest:apply`, which re-verifies the reviewed
+directory and refuses a diff edited after review.
+
+`--source <id>` scopes a check or update. Network mode needs both
+`--network` and `NUXT_SKILLS_NETWORK=1`; it fetches one document per source and
+never follows redirects. The normal test suite never enables it. Credentials
+come from `NUXT_SKILLS_HTTP_AUTHORIZATION` and are never written anywhere. The full
+contract is `docs/public/API.md` §9.8.
