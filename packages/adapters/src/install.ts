@@ -167,20 +167,25 @@ export interface AdapterUninstallResult {
   readonly uninstalled: boolean;
 }
 
-/** Options of every adapter operation. */
+/** Options shared by every adapter operation. */
 export interface AdapterOptions {
   readonly host: AdapterHost;
   readonly location: HostLocation;
   /** Nuxt Skills home; the adapter state lives below `<nuxtHome>/adapters`. */
   readonly nuxtHome: string;
   readonly toolVersion: string;
+}
+
+/**
+ * Options of `installAdapter` and `planAdapterInstall`. `force` and
+ * `skillsSource` exist only here: uninstall never replaces drifted content
+ * and never touches skills, so it does not accept them.
+ */
+export interface AdapterInstallOptions extends AdapterOptions {
+  /** Replace unmanaged conflicting content instead of refusing. */
   readonly force?: boolean;
   /** Directory of skill directories to install; absent skips the skills surface. */
   readonly skillsSource?: string;
-}
-
-/** Options of `installAdapter`. */
-export interface AdapterInstallOptions extends AdapterOptions {
   readonly dryRun?: boolean;
 }
 
@@ -254,6 +259,43 @@ function statePathsFor(nuxtHome: string, host: AdapterHost): StatePaths {
 /** Absolute path with POSIX separators, for every serialized field. */
 export function toPosixPath(path: string): string {
   return sep === "/" ? path : path.split(sep).join("/");
+}
+
+const PORTABLE_ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/;
+
+/**
+ * True when `value` is an absolute path in POSIX (`/`), drive-letter
+ * (`C:/` or `C:\`) or UNC (`\\server\share`) form. The manifest accepts
+ * all three when reading so a state file written on Windows is portable; it
+ * always stores the POSIX form.
+ */
+export function isPortableAbsolutePath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    !value.includes("\u0000") &&
+    PORTABLE_ABSOLUTE.test(value)
+  );
+}
+
+/**
+ * Normalize one manifest path to its stored form: an absolute path with `/`
+ * separators. A Windows-style path (drive letter or UNC) has its backslashes
+ * converted; a POSIX path is returned unchanged because a backslash is a
+ * legal file-name character there. A non-absolute value is returned
+ * unchanged so the caller can reject it.
+ */
+export function normalizeManifestPath(value: string): string {
+  if (!isPortableAbsolutePath(value)) return value;
+  if (/^[A-Za-z]:/.test(value)) {
+    const rest = value.slice(2).replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+    return `${value.slice(0, 2)}${rest.startsWith("/") ? rest : `/${rest}`}`;
+  }
+  if (value.startsWith("\\") || value.startsWith("//")) {
+    const rest = value.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/{2,}/g, "/");
+    return `//${rest}`;
+  }
+  return value;
 }
 
 function sha256Hex(text: string): string {
@@ -367,13 +409,28 @@ function missingDirectories(target: string): string[] {
   return missing;
 }
 
-function fsyncDirectory(directory: string): void {
+/**
+ * fsync a directory so a rename or file creation is durable. This mirrors
+ * `fsyncDirectory` from `@nuxt-skills/core` (the adapters package stays
+ * dependency-free by design): the Windows errors that mean "directory fsync
+ * is unsupported" are tolerated, every other failure is reported.
+ */
+export function fsyncDirectory(directory: string): void {
   let descriptor = -1;
   try {
-    descriptor = openSync(directory, fsConstants.O_RDONLY);
+    descriptor = openSync(directory, fsConstants.O_RDONLY | (fsConstants.O_DIRECTORY ?? 0));
     fsyncSync(descriptor);
-  } catch {
-    // Directory fsync is not supported everywhere; the file fsync already ran.
+  } catch (error) {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { readonly code?: unknown }).code)
+        : "UNKNOWN";
+    if (process.platform === "win32" && ["EINVAL", "ENOTSUP", "EBADF", "EPERM"].includes(code)) {
+      return;
+    }
+    throw new AdapterError("ADAPTER_WRITE_FAILED", "directory cannot be fsync'd", directory, {
+      cause: code,
+    });
   } finally {
     if (descriptor >= 0) closeSync(descriptor);
   }
@@ -517,14 +574,17 @@ function parseManifestFile(path: string, text: string): AdapterManifest {
   }
   const directories: string[] = [];
   for (const entry of record["directories"]) {
-    if (typeof entry !== "string" || !entry.startsWith("/") || directories.includes(entry)) {
+    if (typeof entry !== "string" || !isPortableAbsolutePath(entry)) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "manifest directory entry is invalid", path);
     }
-    directories.push(entry);
+    const directory = normalizeManifestPath(entry);
+    if (directories.includes(directory)) {
+      throw new AdapterError("ADAPTER_STATE_INVALID", "manifest repeats a directory", path);
+    }
+    directories.push(directory);
   }
   directories.sort();
   const seen = new Set<string>();
-  const backups = new Set<string>();
   const files: ManifestFile[] = [];
   for (const entry of record["files"]) {
     if (typeof entry !== "object" || entry === null) {
@@ -533,13 +593,14 @@ function parseManifestFile(path: string, text: string): AdapterManifest {
     const file = entry as Record<string, unknown>;
     const filePath = file["path"];
     const role = file["role"];
-    if (typeof filePath !== "string" || !filePath.startsWith("/")) {
+    if (typeof filePath !== "string" || !isPortableAbsolutePath(filePath)) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "manifest path must be absolute", path);
     }
-    if (seen.has(filePath)) {
+    const normalizedPath = normalizeManifestPath(filePath);
+    if (seen.has(normalizedPath)) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "manifest repeats a path", path);
     }
-    seen.add(filePath);
+    seen.add(normalizedPath);
     if (role !== "instructions" && role !== "mcp" && role !== "skill") {
       throw new AdapterError("ADAPTER_STATE_INVALID", "manifest role is unknown", path);
     }
@@ -558,18 +619,14 @@ function parseManifestFile(path: string, text: string): AdapterManifest {
     if (backup !== null && (typeof backup !== "string" || !/^files\/[0-9a-f]{64}\.orig$/.test(backup))) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "manifest backup name is invalid", path);
     }
-    if (backup !== null) {
-      if (backups.has(backup)) {
-        throw new AdapterError("ADAPTER_STATE_INVALID", "manifest repeats a backup", path);
-      }
-      backups.add(backup);
-    }
+    // Backups are content-addressed, so two files with identical original
+    // bytes legitimately share one backup; uninstall deletes each name once.
     if (file["created"] === false && (originalSha === null || backup === null)) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "a replaced file needs its original hash and backup", path);
     }
     files.push(
       Object.freeze({
-        path: filePath,
+        path: normalizedPath,
         role,
         created: file["created"],
         originalSha256: originalSha,
@@ -614,7 +671,12 @@ function pendingText(pending: AdapterPending): string {
  */
 function assertManifestPaths(manifest: AdapterManifest, host: AdapterHost, location: HostLocation): void {
   const paths = hostAdapterFor(host).resolvePaths(location);
-  const anchors = [location.home, location.configHome ?? join(location.home, ".config")];
+  // The manifest stores POSIX paths; compare in the same form on every OS so
+  // a Windows drive path is checked as C:/Users/... on both sides.
+  const anchors = [location.home, location.configHome ?? join(location.home, ".config")].map(toPosixPath);
+  const instructionsFile = toPosixPath(paths.instructionsFile);
+  const mcpFile = toPosixPath(paths.mcpFile);
+  const skillsDir = paths.skillsDir === null ? null : toPosixPath(paths.skillsDir);
   for (const directory of manifest.directories) {
     const confined = anchors.some((anchor) => directory !== anchor && isWithin(anchor, directory));
     if (!confined) {
@@ -623,9 +685,9 @@ function assertManifestPaths(manifest: AdapterManifest, host: AdapterHost, locat
   }
   for (const file of manifest.files) {
     const allowed =
-      file.path === paths.instructionsFile ||
-      file.path === paths.mcpFile ||
-      (paths.skillsDir !== null && file.path !== paths.skillsDir && isWithin(paths.skillsDir, file.path));
+      file.path === instructionsFile ||
+      file.path === mcpFile ||
+      (skillsDir !== null && file.path !== skillsDir && isWithin(skillsDir, file.path));
     if (!allowed) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "manifest path is outside the host configuration", file.path);
     }
@@ -755,7 +817,7 @@ function mergeMcp(
   return mergeJsonMcp(current, capability.keyPath, adapter.mcpServerJson, { force });
 }
 
-function planInstall(options: AdapterOptions): PlanInternals {
+function planInstall(options: AdapterInstallOptions): PlanInternals {
   const adapter = hostAdapterFor(options.host);
   const capability = adapter.capability;
   const paths = adapter.resolvePaths(options.location);
@@ -851,11 +913,19 @@ function planInstall(options: AdapterOptions): PlanInternals {
         }),
       );
     }
-    skillsStatus = Object.freeze({
-      status: skillsWrites.length === 0 && unchanged === source.length ? "installed" : "planned",
-      reason: null,
-      files: source.length,
-    });
+    // An empty source installs nothing: never report it as "installed".
+    skillsStatus =
+      source.length === 0
+        ? Object.freeze({
+            status: "skipped" as const,
+            reason: "the skills source contains no files",
+            files: 0,
+          })
+        : Object.freeze({
+            status: skillsWrites.length === 0 && unchanged === source.length ? "installed" : "planned",
+            reason: null,
+            files: source.length,
+          });
   }
 
   if (instructionMerge.changed) {
@@ -893,7 +963,7 @@ function planInstall(options: AdapterOptions): PlanInternals {
   // Drift is checked for every recorded file, not only for files this run
   // rewrites: an edit outside the managed block leaves the merge unchanged
   // but still invalidates the recorded install hash.
-  const plannedPaths = new Set(writes.map((write) => write.path));
+  const refreshedBackups: { name: string; text: string }[] = [];
   for (const [path, file] of [...existing]) {
     const current = readHostFileOrNull(path);
     const currentSha = current === null ? null : sha256Hex(current.text);
@@ -906,21 +976,47 @@ function planInstall(options: AdapterOptions): PlanInternals {
         forceable: true,
       }),
     );
-    if (force && !plannedPaths.has(path) && currentSha !== null) {
-      existing.set(path, Object.freeze({ ...file, installedSha256: currentSha }));
+    if (force && current !== null) {
+      // The recorded original is stale: the user edited the file after the
+      // first install. Refresh it to the current bytes (and mode) so a later
+      // uninstall restores the user's content instead of the pre-install one.
+      const refreshedSha = sha256Hex(current.text);
+      const backupName = `${ADAPTER_BACKUP_DIRECTORY}/${refreshedSha}.orig`;
+      if (!refreshedBackups.some((backup) => backup.name === backupName)) {
+        refreshedBackups.push({ name: backupName, text: current.text });
+      }
+      existing.set(
+        path,
+        Object.freeze({
+          ...file,
+          // The user's bytes are the new original: uninstall restores them
+          // instead of deleting a file the first install had created.
+          created: false,
+          originalSha256: refreshedSha,
+          originalMode: current.mode,
+          backup: backupName,
+          installedSha256: refreshedSha,
+        }),
+      );
     }
   }
   const newDirectories = new Set<string>();
   for (const write of writes) {
     for (const directory of missingDirectories(dirname(write.path))) newDirectories.add(directory);
   }
-  const manifestDirectories = [...new Set([...(manifestBefore?.directories ?? []), ...newDirectories])].sort();
+  const manifestDirectories = [
+    ...new Set([
+      ...(manifestBefore?.directories ?? []),
+      ...[...newDirectories].map((directory) => toPosixPath(directory)),
+    ]),
+  ].sort();
   const manifestFiles: ManifestFile[] = [];
-  const newBackups: { name: string; text: string }[] = [];
+  const newBackups: { name: string; text: string }[] = [...refreshedBackups];
   const written = new Set<string>();
   for (const write of writes) {
-    written.add(write.path);
-    const previous = existing.get(write.path);
+    const portablePath = toPosixPath(write.path);
+    written.add(portablePath);
+    const previous = existing.get(portablePath);
     if (previous !== undefined) {
       const current = readHostFileOrNull(write.path);
       const currentSha = current === null ? null : sha256Hex(current.text);
@@ -943,14 +1039,16 @@ function planInstall(options: AdapterOptions): PlanInternals {
       const backupPath = join(state.stateDirectory, backupName);
       const existingBackup = readStateText(backupPath);
       if (existingBackup === null) {
-        newBackups.push({ name: backupName, text: write.beforeText as string });
+        if (!newBackups.some((backup) => backup.name === backupName)) {
+          newBackups.push({ name: backupName, text: write.beforeText as string });
+        }
       } else if (existingBackup !== write.beforeText) {
         throw new AdapterError("ADAPTER_STATE_INVALID", "an existing backup does not match its name", backupPath);
       }
     }
     manifestFiles.push(
       Object.freeze({
-        path: write.path,
+        path: portablePath,
         role: write.role,
         created: write.beforeText === null,
         originalSha256: write.beforeText === null ? null : sha256Hex(write.beforeText),
@@ -1199,10 +1297,14 @@ export function installAdapter(options: AdapterInstallOptions): AdapterInstallRe
     const backupPath = join(state.stateDirectory, backup.name);
     if (pathKind(backupPath) === "missing") {
       writeAtomic(backupPath, backup.text, 0o600, null);
+    } else if (readStateText(backupPath) !== backup.text) {
+      // A refreshed backup reuses the content-addressed name: the bytes on
+      // disk must be the ones the manifest will record.
+      throw new AdapterError("ADAPTER_STATE_INVALID", "an existing backup does not match its name", backupPath);
     }
   }
   const pendingFiles = internals.writes.map((write) => {
-    const manifest = internals.manifestAfter.files.find((file) => file.path === write.path);
+    const manifest = internals.manifestAfter.files.find((file) => file.path === toPosixPath(write.path));
     if (manifest === undefined) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "a planned write has no manifest entry", write.path);
     }
@@ -1247,6 +1349,19 @@ export function installAdapter(options: AdapterInstallOptions): AdapterInstallRe
       } catch {
         rollbackFailures.push(toPosixPath(write.path));
       }
+    }
+    // The manifest rename may have completed before its directory fsync
+    // failed: put the previous manifest back so state and files agree.
+    try {
+      if (readStateText(state.manifestFile) === internals.manifestAfterText) {
+        if (internals.manifestBeforeText === null) {
+          unlinkSync(state.manifestFile);
+        } else {
+          writeAtomic(state.manifestFile, internals.manifestBeforeText, 0o600, sha256Hex(internals.manifestAfterText));
+        }
+      }
+    } catch {
+      rollbackFailures.push(toPosixPath(state.manifestFile));
     }
     for (const backup of internals.newBackups) {
       try {
@@ -1300,7 +1415,7 @@ export function installAdapter(options: AdapterInstallOptions): AdapterInstallRe
 }
 
 /** Plan an install without writing anything. */
-export function planAdapterInstall(options: AdapterOptions): AdapterPlan {
+export function planAdapterInstall(options: AdapterInstallOptions): AdapterPlan {
   const plan = planInstall(options).plan;
   return Object.freeze({ ...plan, dryRun: true });
 }
@@ -1331,10 +1446,11 @@ function willBeEmpty(directory: string, manifest: AdapterManifest): boolean {
     const current = stack.pop() as string;
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const full = join(current, entry.name);
+      const portable = toPosixPath(full);
       if (entry.isDirectory()) {
-        if (!knownDirectories.has(full)) return false;
+        if (!knownDirectories.has(portable)) return false;
         stack.push(full);
-      } else if (!entry.isFile() || !knownFiles.has(full)) {
+      } else if (!entry.isFile() || !knownFiles.has(portable)) {
         return false;
       }
     }
@@ -1449,7 +1565,8 @@ function planUninstall(options: AdapterOptions): UninstallInternals {
     host: options.host,
     operation: "uninstall" as const,
     dryRun: false,
-    force: options.force === true,
+    // Uninstall never replaces drifted content: `force` is install-only.
+    force: false,
     stateDirectory: toPosixPath(state.stateDirectory),
     files: Object.freeze(files),
     collisions: Object.freeze(collisions),

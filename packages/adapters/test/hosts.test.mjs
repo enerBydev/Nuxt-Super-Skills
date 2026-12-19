@@ -359,8 +359,13 @@ for (const host of ADAPTER_HOSTS) {
     if (capability.skills.supported) {
       assert.ok(manifest.files.some((file) => file.role === "skill"));
     }
+    const portableHome = posix(home);
     for (const file of manifest.files) {
-      assert.ok(file.path.startsWith(home + sep), "manifest path is inside the host home: " + file.path);
+      assert.ok(
+        file.path === portableHome || file.path.startsWith(portableHome + "/"),
+        "manifest path is portable and inside the host home: " + file.path,
+      );
+      assert.ok(!file.path.includes("\\"), "manifest path is POSIX: " + file.path);
       if (!file.created) assert.notEqual(file.backup, null, "a replaced file keeps a backup");
     }
 

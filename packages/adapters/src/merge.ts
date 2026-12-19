@@ -77,12 +77,25 @@ function joinLines(lines: readonly Line[]): string {
   return lines.map((line) => line.content + line.terminator).join("");
 }
 
-/** First line terminator in the document, used as the style for inserted lines. */
+/**
+ * Most frequent line terminator in the document, used as the style for
+ * inserted lines. A tie keeps the first terminator seen; a document without
+ * any terminator defaults to LF.
+ */
 export function dominantTerminator(text: string): string {
-  const index = text.search(/\r\n|\r|\n/);
-  if (index < 0) return "\n";
-  if (text.startsWith("\r\n", index)) return "\r\n";
-  return text[index] === "\r" ? "\r" : "\n";
+  const counts = new Map<string, number>();
+  for (const match of text.matchAll(/\r\n|\r|\n/g)) {
+    counts.set(match[0], (counts.get(match[0]) ?? 0) + 1);
+  }
+  let dominant = "\n";
+  let best = 0;
+  for (const [terminator, count] of counts) {
+    if (count > best) {
+      dominant = terminator;
+      best = count;
+    }
+  }
+  return dominant;
 }
 
 /* ------------------------------------------------------------------ */
@@ -240,6 +253,29 @@ export function mergeInstructionBlock(
   appendBlock(kept, block, eol);
   const merged = joinLines(kept);
   return Object.freeze({ text: merged, changed: merged !== original, collisions: Object.freeze(collisions) });
+}
+
+/**
+ * True when `text` contains exactly one managed instruction block whose
+ * marker is well formed, whose body hash matches the marker and (when
+ * `host` is given) whose host is `host`. A foreign comment that merely
+ * starts like a marker never counts: detection uses this to report
+ * `installed` only for content this tool manages.
+ */
+export function hasManagedInstructionBlock(text: string, host?: string): boolean {
+  const lines = splitLines(text);
+  const markers = findMarkers(lines);
+  if (markers.length !== 2) return false;
+  const [begin, end] = markers as [Marker, Marker];
+  if (begin.kind !== "begin" || !begin.valid || end.kind !== "end") return false;
+  const match = BEGIN_PATTERN.exec((lines[begin.index] as Line).content.trim());
+  if (match === null) return false;
+  if (host !== undefined && match[3] !== host) return false;
+  const body = lines
+    .slice(begin.index + 1, end.index)
+    .map((line) => line.content)
+    .join("\n");
+  return createHash("sha256").update(body, "utf8").digest("hex") === match[4];
 }
 
 /* ------------------------------------------------------------------ */
@@ -621,7 +657,7 @@ function insertMember(text: string, node: JsoncNode, key: string, value: unknown
   return {
     start: last.value.end,
     end: last.value.end,
-    replacement: `,\n${memberIndent}${keyText}: ${valueText}`,
+    replacement: `,${eol}${memberIndent}${keyText}: ${valueText}`,
   };
 }
 
@@ -649,7 +685,8 @@ export function mergeJsonMcp(
     for (let index = keyPath.length - 1; index >= 0; index -= 1) {
       nested = { [keyPath[index] as string]: nested };
     }
-    const merged = `${bom}${JSON.stringify(nested, null, 2)}\n`;
+    const eol = dominantTerminator(original);
+    const merged = `${bom}${JSON.stringify(nested, null, 2).split("\n").join(eol)}${eol}`;
     return Object.freeze({ text: merged, changed: merged !== original, collisions: Object.freeze(collisions) });
   }
 
@@ -675,6 +712,7 @@ export function mergeJsonMcp(
 
   const edits: Edit[] = [];
   let container = root;
+  let insertedContainer = false;
   for (let index = 0; index < keyPath.length - 1; index += 1) {
     const key = keyPath[index] as string;
     const member = memberOf(container, key);
@@ -684,6 +722,7 @@ export function mergeJsonMcp(
         nested = { [keyPath[rest] as string]: nested };
       }
       edits.push(insertMember(original, container, key, nested));
+      insertedContainer = true;
       break;
     }
     if (member.value.kind !== "object") {
@@ -697,25 +736,29 @@ export function mergeJsonMcp(
       return Object.freeze({ text: original, changed: false, collisions: Object.freeze(collisions) });
     }
     container = member.value;
-    if (index === keyPath.length - 2) {
-      const leaf = memberOf(container, keyPath[keyPath.length - 1] as string);
-      if (leaf === null) {
-        edits.push(insertMember(original, container, keyPath[keyPath.length - 1] as string, value));
-      } else if (jsonEqual(leaf.value.value, value)) {
+  }
+
+  // The leaf is handled once, for a one-segment key path as well: the loop
+  // above only walks the intermediate containers.
+  if (!insertedContainer) {
+    const leafKey = keyPath[keyPath.length - 1] as string;
+    const leaf = memberOf(container, leafKey);
+    if (leaf === null) {
+      edits.push(insertMember(original, container, leafKey, value));
+    } else if (jsonEqual(leaf.value.value, value)) {
+      return Object.freeze({ text: original, changed: false, collisions: Object.freeze(collisions) });
+    } else {
+      collisions.push(
+        Object.freeze({
+          kind: "mcp-entry",
+          detail: `${keyPath.join(".")} already exists with a different value`,
+          forceable: true,
+        }),
+      );
+      if (options.force !== true) {
         return Object.freeze({ text: original, changed: false, collisions: Object.freeze(collisions) });
-      } else {
-        collisions.push(
-          Object.freeze({
-            kind: "mcp-entry",
-            detail: `${keyPath.join(".")} already exists with a different value`,
-            forceable: true,
-          }),
-        );
-        if (options.force !== true) {
-          return Object.freeze({ text: original, changed: false, collisions: Object.freeze(collisions) });
-        }
-        edits.push({ start: leaf.value.start, end: leaf.value.end, replacement: JSON.stringify(value) });
       }
+      edits.push({ start: leaf.value.start, end: leaf.value.end, replacement: JSON.stringify(value) });
     }
   }
 
@@ -764,6 +807,12 @@ export function mergeJsonMcp(
 interface TomlDeclaration {
   /** Fully-qualified, dot-joined path with quoted segments unquoted. */
   readonly path: string;
+  /**
+   * Path with every enclosing array-of-tables element numbered
+   * (`profiles.work#0.name`): the same key in a second `[[profiles.work]]`
+   * element is a different declaration, not a duplicate.
+   */
+  readonly scope: string;
   readonly kind: "table" | "array" | "key";
   /** Zero-based source line. */
   readonly line: number;
@@ -1059,6 +1108,21 @@ function scanToml(text: string): TomlScan {
   let table: string[] = [];
   let continuation: TomlValueState | null = null;
   let continuationStart = 0;
+  // One counter per array-of-tables path: how many elements were opened, and
+  // which one is current. They scope every later declaration, so a key in
+  // `[[profiles.work]]` element 1 is not the key of element 0.
+  const arrayElements = new Map<string, number>();
+  const currentElement = new Map<string, number>();
+  const scopeOf = (segments: readonly string[]): string => {
+    const scoped: string[] = [];
+    let prefix = "";
+    for (const segment of segments) {
+      prefix = prefix === "" ? segment : `${prefix}.${segment}`;
+      const element = currentElement.get(prefix);
+      scoped.push(element === undefined ? segment : `${segment}#${element}`);
+    }
+    return scoped.join(".");
+  };
   splitLines(text).forEach((line, index) => {
     if (continuation !== null) {
       const next = scanTomlValue(line.content, continuation);
@@ -1079,7 +1143,18 @@ function scanToml(text: string): TomlScan {
         return;
       }
       table = header.path;
-      declarations.push({ path: header.path.join("."), kind: header.array ? "array" : "table", line: index });
+      if (header.array) {
+        const key = header.path.join(".");
+        const count = (arrayElements.get(key) ?? 0) + 1;
+        arrayElements.set(key, count);
+        currentElement.set(key, count - 1);
+      }
+      declarations.push({
+        path: header.path.join("."),
+        scope: scopeOf(header.path),
+        kind: header.array ? "array" : "table",
+        line: index,
+      });
       return;
     }
     const equals = indexOfTomlEquals(content);
@@ -1092,7 +1167,12 @@ function scanToml(text: string): TomlScan {
       errors.push(`line ${index + 1}: invalid key`);
       return;
     }
-    declarations.push({ path: [...table, ...segments].join("."), kind: "key", line: index });
+    declarations.push({
+      path: [...table, ...segments].join("."),
+      scope: scopeOf([...table, ...segments]),
+      kind: "key",
+      line: index,
+    });
     const valueState = scanTomlValue(content.slice(equals + 1), CLOSED_VALUE);
     if (valueState === null) {
       errors.push(`line ${index + 1}: invalid value`);
@@ -1117,16 +1197,32 @@ function definesTomlPath(declaration: TomlDeclaration, target: string): boolean 
   return false;
 }
 
-/** First path declared twice in a document, or null. Arrays of tables may repeat. */
+/**
+ * First path declared twice in a document, or null. Declarations are
+ * compared by scope, so repeated `[[array]]` elements may repeat their keys
+ * while a table redefined inside the same element (or a table declared after
+ * an array of the same name) is still a duplicate.
+ */
 function duplicateTomlDeclaration(scan: TomlScan): string | null {
   const seen = new Map<string, TomlDeclaration>();
   for (const declaration of scan.declarations) {
-    if (declaration.kind === "array") continue;
-    const previous = seen.get(declaration.path);
-    if (previous !== undefined && previous.kind !== "array") {
+    const previous = seen.get(declaration.scope);
+    if (
+      previous !== undefined &&
+      !(previous.kind === "array" && declaration.kind === "array")
+    ) {
       return `${declaration.path} declared at lines ${previous.line + 1} and ${declaration.line + 1}`;
     }
-    seen.set(declaration.path, declaration);
+    // An array element also conflicts with a plain declaration of its path.
+    const plain = seen.get(declaration.path);
+    if (
+      declaration.kind === "array" &&
+      plain !== undefined &&
+      plain.kind !== "array"
+    ) {
+      return `${declaration.path} declared at lines ${plain.line + 1} and ${declaration.line + 1}`;
+    }
+    seen.set(declaration.scope, declaration);
   }
   return null;
 }
@@ -1295,6 +1391,44 @@ export function mergeTomlMcp(
   }
   return Object.freeze({ text: merged, changed: merged !== original, collisions: Object.freeze(collisions) });
 }
+
+/**
+ * True when the exact `[tablePath]` table exists with exactly `bodyLines`
+ * (same keys, same values, comments ignored). Detection uses this so a foreign
+ * server with the same name is never reported as installed.
+ */
+export function tomlMcpEntryMatches(
+  text: string,
+  tablePath: readonly string[],
+  bodyLines: readonly string[],
+): boolean {
+  const header = `[${tablePath.join(".")}]`;
+  const lines = splitLines(text.startsWith("\uFEFF") ? text.slice(1) : text);
+  const expected = new Map<string, string>();
+  for (const line of bodyLines) {
+    const equals = line.indexOf("=");
+    expected.set(line.slice(0, equals).trim(), line.slice(equals + 1).trim());
+  }
+  const headerIndex = lines.findIndex((line) => line.content.trim() === header);
+  if (headerIndex < 0) return false;
+  let tableEnd = lines.length;
+  for (let index = headerIndex + 1; index < lines.length; index += 1) {
+    if (stripTomlComment((lines[index] as Line).content).trim().startsWith("[")) {
+      tableEnd = index;
+      break;
+    }
+  }
+  const actual = new Map<string, string>();
+  for (let index = headerIndex + 1; index < tableEnd; index += 1) {
+    const content = (lines[index] as Line).content;
+    if (stripTomlComment(content).trim() === "") continue;
+    const equals = indexOfTomlEquals(content);
+    if (equals < 0) return false;
+    actual.set(content.slice(0, equals).trim(), tomlValueOf(content.slice(equals + 1)));
+  }
+  return actual.size === expected.size && [...expected].every(([key, value]) => actual.get(key) === value);
+}
+
 /* ------------------------------------------------------------------ */
 /* Unified diff                                                        */
 /* ------------------------------------------------------------------ */

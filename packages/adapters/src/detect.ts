@@ -19,7 +19,12 @@ import { claudeCode } from "./hosts/claude-code.js";
 import { codex } from "./hosts/codex.js";
 import { geminiCli } from "./hosts/gemini-cli.js";
 import { opencode } from "./hosts/opencode.js";
-import { MANAGED_BEGIN_PREFIX, parseJsonc } from "./merge.js";
+import {
+  hasManagedInstructionBlock,
+  jsonEqual,
+  parseJsonc,
+  tomlMcpEntryMatches,
+} from "./merge.js";
 
 /** Every host adapter, keyed by host. */
 export const HOST_ADAPTERS: Readonly<Record<AdapterHost, HostAdapter>> = Object.freeze({
@@ -152,30 +157,39 @@ export interface HostDetection {
   readonly evidence: readonly DetectionEvidence[];
 }
 
-function mcpEntryPresent(host: HostAdapter, text: string): boolean {
-  const keyPath = host.capability.mcp.keyPath;
-  if (host.capability.mcp.format === "toml") {
-    const header = `[${keyPath.join(".")}]`;
-    return text.split(/\r?\n/).some((line) => line.trim() === header);
-  }
+function jsonMcpEntryMatches(host: HostAdapter, text: string): boolean {
   try {
     let cursor: unknown = parseJsonc(text).value;
-    for (const key of keyPath) {
+    for (const key of host.capability.mcp.keyPath) {
       if (typeof cursor !== "object" || cursor === null || Array.isArray(cursor)) return false;
       cursor = (cursor as Record<string, unknown>)[key];
     }
-    return cursor !== undefined;
+    return jsonEqual(cursor, host.mcpServerJson);
   } catch {
     return false;
   }
 }
 
+/**
+ * True only for content this tool manages: a valid managed instruction block
+ * (marker structure, body hash and host) or the exact declared MCP entry. A
+ * skills directory, a lookalike marker or a same-named foreign MCP server is
+ * never evidence of an install.
+ */
 function installedContent(host: HostAdapter, paths: ReturnType<HostAdapter["resolvePaths"]>): boolean {
   const instructions = inspectRegularTextFile(paths.instructionsFile);
-  if (instructions.ok && instructions.text.includes(MANAGED_BEGIN_PREFIX)) return true;
+  if (instructions.ok && hasManagedInstructionBlock(instructions.text, host.capability.host)) {
+    return true;
+  }
   const mcp = inspectRegularTextFile(paths.mcpFile);
-  if (mcp.ok && mcpEntryPresent(host, mcp.text)) return true;
-  return paths.skillsDir !== null && pathKind(paths.skillsDir) === "directory";
+  if (!mcp.ok) return false;
+  if (host.capability.mcp.format === "toml") {
+    return (
+      host.mcpServerToml !== null &&
+      tomlMcpEntryMatches(mcp.text, host.capability.mcp.keyPath, host.mcpServerToml)
+    );
+  }
+  return jsonMcpEntryMatches(host, mcp.text);
 }
 
 /** Detect one host from a user location. Never writes. */
