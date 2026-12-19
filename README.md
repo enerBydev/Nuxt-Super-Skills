@@ -57,7 +57,13 @@ history is clean. M5-003 adds the offline retrieval evaluation harness
 (`scripts/eval.mjs`): a reviewed golden query set, a separate holdout set,
 recall@k and MRR, three-run determinism and a registered baseline that blocks
 a ranking change until a review note accepts it. The registered baseline is
-`eval/baseline.json`. The workspace still has zero runtime dependencies.
+`eval/baseline.json`. M5-004 adds the reproducible quality dashboard
+(`scripts/coverage-report.mjs`): it aggregates the coverage artifact, the
+evaluation baseline, the benchmark baseline and the CLI/MCP/adapter error-class
+inventories into one deterministic Markdown and JSON report, with a `--check`
+drift gate and an explicit ratchet decision that stays pending until three
+consecutive green runs exist. The workspace still has zero runtime
+dependencies.
 
 | Capability | State |
 | --- | --- |
@@ -89,6 +95,7 @@ a ranking change until a review note accepts it. The registered baseline is
 | Security review and dependency policy | Available (M4-006: threat model in `SECURITY.md`, offline SPDX licence check in CI, secret scan, zero runtime dependencies) |
 | Performance baseline and ratio gate | Available (M4-005: `scripts/benchmark.mjs`, `benchmark/baseline.json` and the `benchmark` CI job). The baseline is scoped by an environment fingerprint and was registered on a loaded development host, so CI reports it as inconclusive until a runner baseline is registered |
 | Retrieval evaluation harness | Available (M5-003: `scripts/eval.mjs`, `eval/golden.json`, `eval/holdout.json` and `eval/baseline.json`; `npm run eval` requires a reviewed decision for any ranking change) |
+| Reproducible quality dashboard | Available (M5-004: `scripts/coverage-report.mjs` aggregates coverage, evaluation, benchmark and error-class artifacts into deterministic Markdown and JSON; `--check` gates drift). No ratchet is applied yet: it needs three consecutive green runs per gate |
 
 Nothing in the "planned" rows can be installed or executed today.
 
@@ -153,7 +160,8 @@ The full design is in the public documentation:
 │   ├── ingest-sources.mjs   Refresh sources and write a reviewable registry diff
 │   ├── publish-snapshot.mjs Publish a verified snapshot and align the lockfile
 │   ├── benchmark.mjs        Measure the hot paths and gate p50 ratios
-│   └── eval.mjs             Score retrieval quality and gate ranking changes
+│   ├── eval.mjs             Score retrieval quality and gate ranking changes
+│   └── coverage-report.mjs  Aggregate coverage, eval, benchmark and error classes
 └── test/                node:test suites and fixture builder
 ```
 
@@ -251,6 +259,11 @@ npm run bench -- --baseline benchmark/baseline.json --fail-on-regression
 npm run eval
 npm run eval -- --holdout
 npm run eval:accept -- --note "why the new baseline is correct"
+
+# Quality dashboard (offline; needs the coverage artifact from CI or a local
+# coverage run, plus the committed eval/benchmark baselines and error tables)
+npm run quality:report
+npm run quality:report -- --check
 ```
 
 `docs/public` is cloned over HTTPS. `docs/internal` uses SSH and is optional
