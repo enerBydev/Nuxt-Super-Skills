@@ -2035,7 +2035,7 @@ test("the file sink refuses a planted symlink instead of redirecting a write", (
     // A symlinked artifact directory must never be entered.
     const root = tempDir(t);
     const victim = join(root, "victim");
-    mkdirSync(victim);
+    mkdirSync(victim, { mode: 0o700 });
     symlinkSync(victim, join(root, kind));
     const sink = createFileSink({ directory: root, runId: "run-1" });
     expectError(() => write(sink), ObservabilityError, "OBSERVABILITY_SINK_INVALID");
@@ -2044,12 +2044,14 @@ test("the file sink refuses a planted symlink instead of redirecting a write", (
     // A symlinked artifact file inside a real directory must never be followed.
     const secondRoot = tempDir(t);
     const victimFile = join(secondRoot, "victim-artifact");
-    writeFileSync(victimFile, "keep\n");
+    writeFileSync(victimFile, "keep\n", { mode: 0o600 });
+    chmodSync(victimFile, 0o600);
     const secondSink = createFileSink({ directory: secondRoot, runId: "run-1" });
     mkdirSync(join(secondRoot, kind));
     symlinkSync(victimFile, secondSink.paths[kind]);
     expectError(() => write(secondSink), ObservabilityError, "OBSERVABILITY_SINK_INVALID");
     assert.equal(readFileSync(victimFile, "utf8"), "keep\n", `${kind}: the symlinked file received a write`);
+    assert.equal(lstatSync(victimFile).mode & 0o777, 0o600, `${kind}: the victim mode changed`);
   }
 });
 

@@ -486,3 +486,14 @@ test("the lockfile temporary name is unique: a fixed-name sentinel survives", (t
     rmSync(sentinel, { force: true });
   }
 });
+
+test("a UTF-8 BOM in the lockfile does not defeat the compare-and-swap", (t) => {
+  const environment = makeRepository(t);
+  const refreshed = buildRefreshedCandidate(environment);
+  const lockPath = path.join(environment.repo, LOCK_REL);
+  writeFileSync(lockPath, "\uFEFF" + readFileSync(lockPath, "utf8"));
+  const plan = planPublish(publishOptions(environment, refreshed.directory));
+  assert.equal(plan.lockChanged, true);
+  publishPlan(plan);
+  assert.equal(readFileSync(lockPath, "utf8"), plan.lockText);
+});

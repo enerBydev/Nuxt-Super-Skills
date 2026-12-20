@@ -482,7 +482,11 @@ function changedSourceIds(before, after) {
 const LOCK_GUARD_SUFFIX = ".publish-lock";
 
 function decodeLock(bytes) {
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  // ignoreBOM keeps the marker in the decoded text; strip it like
+  // readTextInput does, or a BOM'd lockfile would never match the planned
+  // bytes and every publication would fail PUBLISH_LOCK_CHANGED.
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  return text.startsWith("\uFEFF") ? text.slice(1) : text;
 }
 
 /**
