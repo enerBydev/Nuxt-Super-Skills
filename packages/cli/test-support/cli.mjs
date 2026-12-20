@@ -11,12 +11,28 @@ export const repoRoot = path.resolve(cliRoot, "../..");
 export const binaryPath = path.join(cliRoot, "dist/main.js");
 export const indexUrl = new URL("../dist/index.js", import.meta.url).href;
 
+/**
+ * Host configuration variables the adapter reads. A test environment that
+ * inherited one would move the adapter's paths, so the runner strips them
+ * unless the test passes its own value.
+ */
+export const HOST_CONFIG_ENV_VARS = [
+  "CLAUDE_CONFIG_DIR",
+  "CODEX_HOME",
+  "GEMINI_CONFIG_DIR",
+  "GEMINI_CLI_HOME",
+  "OPENCODE_CONFIG",
+  "OPENCODE_CONFIG_DIR",
+];
+
 export function runBinary(args, options = {}) {
   const { env = {}, cwd = repoRoot } = options;
+  const base = { ...process.env };
+  for (const name of HOST_CONFIG_ENV_VARS) delete base[name];
   const result = spawnSync(process.execPath, [binaryPath, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...base, ...env },
     timeout: 30_000,
   });
   if (result.error) throw result.error;

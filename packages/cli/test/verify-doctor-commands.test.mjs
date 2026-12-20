@@ -84,7 +84,18 @@ function configPath(project) {
   return path.join(project, "nuxt-skills.toml");
 }
 
+/** Make the project look like the product checkout (doctor scopes docs to it). */
+function writeProductCheckout(project) {
+  writeFileSync(path.join(project, "package.json"), JSON.stringify({ name: "nuxt-super-skills" }) + "\n");
+  writeFileSync(
+    path.join(project, ".gitmodules"),
+    '[submodule "docs/public"]\n\tpath = docs/public\n\turl = https://example.invalid/public.git\n' +
+      '[submodule "docs/internal"]\n\tpath = docs/internal\n\turl = https://example.invalid/internal.git\n',
+  );
+}
+
 function writeDocs(project) {
+  writeProductCheckout(project);
   for (const name of ["public", "internal"]) {
     mkdirSync(path.join(project, "docs", name), { recursive: true });
     writeFileSync(path.join(project, "docs", name, "README.md"), `# ${name}\n`);
@@ -560,10 +571,22 @@ test("doctor reports a configuration path that is not a regular file", (t) => {
   assert.ok(problem(envelope, "CONFIG_NOT_REGULAR"));
 });
 
-test("doctor reports absent docs submodules as warnings without failing", (t) => {
+test("doctor reports absent docs submodules only in the product checkout", (t) => {
   const box = sandbox(t);
   initProject(box.project, box.home, buildStore(box.home));
 
+  // An end user's project has no docs submodules: nothing is reported.
+  const foreignHuman = run(box.project, box.home, ["doctor"]);
+  assert.equal(foreignHuman.status, 0, foreignHuman.stdout);
+  assert.doesNotMatch(foreignHuman.stdout, /DOCS_/);
+  assert.doesNotMatch(foreignHuman.stdout, /^docs:/m);
+  const foreign = runJson(box.project, box.home, ["doctor"]);
+  assert.equal(foreign.data.healthy, true);
+  assert.deepEqual(foreign.data.problems, []);
+  assert.deepEqual(foreign.data.docs.map((entry) => entry.state), ["not-applicable", "not-applicable"]);
+
+  // The product checkout owns docs/public and docs/internal.
+  writeProductCheckout(box.project);
   const human = run(box.project, box.home, ["doctor"]);
   assert.equal(human.status, 0, human.stdout);
   assert.match(human.stdout, /DOCS_PUBLIC_ABSENT \(warning\)/);
@@ -755,6 +778,10 @@ function runShell(command, cwd) {
  * "git submodule update --init" remediation can really run offline.
  */
 function prepareDocsSubmodule(box, name) {
+  writeFileSync(
+    path.join(box.project, "package.json"),
+    JSON.stringify({ name: "nuxt-super-skills" }) + "\n",
+  );
   const source = path.join(box.root, "docs-source-" + name);
   mkdirSync(source, { recursive: true });
   writeFileSync(path.join(source, "README.md"), "# " + name + "\n");

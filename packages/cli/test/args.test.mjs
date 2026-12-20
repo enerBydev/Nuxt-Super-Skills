@@ -35,6 +35,7 @@ test("an empty argv yields defaults", () => {
     kind: null,
     host: null,
     dryRun: false,
+    skillsSource: null,
     limit: null,
     maxTokens: null,
     skill: null,

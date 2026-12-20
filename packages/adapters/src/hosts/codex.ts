@@ -2,14 +2,14 @@
  * Codex CLI host adapter.
  *
  * Documented conventions (Codex CLI):
- * - user state lives under `~/.codex`;
+ * - user state lives under `$CODEX_HOME` (default `~/.codex`);
  * - global instructions are `AGENTS.md`;
  * - MCP servers are TOML tables `[mcp_servers.<name>]` in `config.toml`
  *   with `command` and an `args` array;
- * - no Agent Skills directory is verified, so the skills surface is
- *   unsupported and the instruction block carries the signpost.
+ * - Agent Skills are directories with a `SKILL.md` under `skills/`
+ *   (`openai/codex` `docs/skills.md`; `~/.agents/skills` is also read).
  *
- * Only `~/.codex` is managed; project `AGENTS.md` is never touched.
+ * Only the Codex home is managed; project `AGENTS.md` is never touched.
  */
 import { capabilityFor, createHostAdapter, type HostAdapter } from "../capabilities.js";
 

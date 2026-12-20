@@ -161,7 +161,7 @@ function fixtureFor(host, home) {
         skills: join(configHome, "opencode", "skills"),
         instructionText: "# User OpenCode instructions\n\nKeep this line.\n",
         mcpText:
-          '{\n  // user comment\n  "theme": "dark",\n  "mcp": { "user-server": { "type": "local", "command": ["user-server"], "enabled": true } }\n}\n',
+          '{\n  // user comment\n  "theme": "dark",\n  "mcp": { "servers": { "user-server": { "type": "local", "command": ["user-server"] } } }\n}\n',
       };
     case "claude-code":
       return {
@@ -178,7 +178,7 @@ function fixtureFor(host, home) {
         configHome,
         instruction: join(home, ".codex", "AGENTS.md"),
         mcp: join(home, ".codex", "config.toml"),
-        skills: null,
+        skills: join(home, ".codex", "skills"),
         instructionText: "# User Codex instructions\n\nKeep this line.\n",
         mcpText:
           '# user config\nmodel = "gpt-5"\n\n[mcp_servers.user-server]\ncommand = "user-server"\n',
@@ -188,7 +188,7 @@ function fixtureFor(host, home) {
         configHome,
         instruction: join(home, ".gemini", "GEMINI.md"),
         mcp: join(home, ".gemini", "settings.json"),
-        skills: null,
+        skills: join(home, ".gemini", "skills"),
         instructionText: "# User Gemini instructions\n\nKeep this line.\n",
         mcpText:
           '{\n  "theme": "dark",\n  "mcpServers": { "user-server": { "command": "user-server" } }\n}\n',
@@ -225,7 +225,7 @@ function mcpEntry(document, keyPath) {
 }
 
 function userServerEntry(host, document) {
-  if (host === "opencode") return mcpEntry(document, ["mcp", "user-server"]);
+  if (host === "opencode") return mcpEntry(document, ["mcp", "servers", "user-server"]);
   if (host === "codex") return undefined;
   return mcpEntry(document, ["mcpServers", "user-server"]);
 }

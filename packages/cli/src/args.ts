@@ -112,6 +112,11 @@ export const COMMAND_OPTIONS: Readonly<Record<string, readonly GlobalOptionSpec[
       argument: null,
       description: "Replace unmanaged conflicting content",
     }),
+    Object.freeze({
+      name: "--skills-source",
+      argument: "<dir>",
+      description: "Skills pack to install (default: the product's canonical pack when available)",
+    }),
   ]),
   search: Object.freeze([
     Object.freeze({ name: "--limit", argument: "<n>", description: "Maximum ranked hits, 1-50 (default 10)" }),
@@ -163,6 +168,8 @@ export interface GlobalOptions {
   readonly host: string | null;
   /** `adapter install --dry-run` flag; command-scoped. */
   readonly dryRun: boolean;
+  /** `adapter plan/install --skills-source` value; command-scoped. */
+  readonly skillsSource: string | null;
   /** `init/update --bundle` value; validated by the command. */
   readonly bundle: string | null;
   /** `update --activate` flag; command-scoped. */
@@ -349,6 +356,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     readOnly: flags.has("--read-only"),
     host: optionValues.get("--host") ?? null,
     dryRun: flags.has("--dry-run"),
+    skillsSource: optionValues.get("--skills-source") ?? null,
     bundle: optionValues.get("--bundle") ?? null,
     activate: flags.has("--activate"),
     kind: optionValues.get("--kind") ?? null,

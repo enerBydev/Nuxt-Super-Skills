@@ -1,10 +1,10 @@
 {
   "contractVersion": 1,
-  "apiVersion": "1.4.0",
+  "apiVersion": "1.5.0",
   "schemaVersion": "1",
   "schema": "envelope.schema.json",
   "errors": "errors.json",
-  "sha256": "sha256:3584a9bb181004884b4529538972558f079e436a4587fe7209e41609888b31c6",
+  "sha256": "sha256:5a29473066bfc3c247e53b382a2f337fcc4e3d88e62da2c96a3cc8f4bfbe6678",
   "updated": "2026-12-19",
   "process": "../../CONTRACT-CHANGELOG.md",
   "note": "sha256 covers the canonical JSON of {apiVersion, envelope.schema.json, errors.json}. Regenerate only with UPDATE_CLI_CONTRACT=1 after reviewing reports/contract-review/cli-contract-v1.diff."
