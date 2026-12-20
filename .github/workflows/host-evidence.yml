@@ -1,0 +1,62 @@
+name: host-evidence
+
+# Scheduled L2 evidence check (HARNESSES.md §5). When a host binary exists on
+# the runner, the adapters host suite performs the real MCP handshake in an
+# isolated HOME fixture and fails if the observed host version differs from the
+# ledger version, producing the L1 row and RISK-009 entry of the demotion
+# process. Without the binary the test skips explicitly: this workflow never
+# installs a host and never turns a skip into a pass.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-evidence
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  l2-evidence:
+    name: L2 host handshake against the evidence ledger
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Same least-privilege grant as the workflow level, repeated per job.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout without submodules or persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install locked development dependencies
+        run: npm ci
+
+      - name: Build workspace packages
+        run: npm run build
+
+      - name: Report the host binary (a missing host skips the test explicitly)
+        run: |
+          if command -v claude >/dev/null 2>&1; then
+            claude --version
+          else
+            echo "::notice::No Claude Code binary on this runner; the L2 host test skips explicitly."
+          fi
+
+      - name: Run the L2 host handshake and ledger version check
+        timeout-minutes: 20
+        run: node --test packages/adapters/test/hosts.test.mjs

@@ -182,11 +182,18 @@ The three goldens (`search-routing.json`, `pack-routing.json` and `determinism-r
 
 ## Continuous integration
 
-Four GitHub Actions workflows guard the repository. Every third-party
+Five GitHub Actions workflows guard the repository. Every third-party
 action is pinned to a full commit SHA with a version comment, and
 `.github/dependabot.yml` updates npm and Actions weekly in groups.
 
 - `docs`: the public documentation audit and the Node 22 toolchain on Ubuntu.
+- `host-evidence`: scheduled weekly and on demand (`workflow_dispatch`). It
+  builds the workspace and runs the adapters host suite; when a host binary is
+  present it performs the real MCP handshake in an isolated fixture home and
+  fails if the observed host version differs from the evidence ledger,
+  printing the L1 row and `RISK-009` entry of the demotion process. It
+  installs no host, so an absent binary is an explicit skip, never a silent
+  pass. See [`docs/public/HARNESSES.md`](docs/public/HARNESSES.md) §5.3.
 - `ci`: the quality matrix on Linux, macOS and Windows with Node 22, plus
   Node 24 on Linux. Each leg runs typecheck, lint, the licence check,
   unit/integration, contract, determinism and security suites and the public
@@ -250,8 +257,9 @@ npm run ingest:apply -- --review reports/ingest
 npm run publish:snapshot:check -- --snapshot snapshots/sha256-<hex>
 npm run publish:snapshot -- --snapshot snapshots/sha256-<hex>
 
-# Documentation audit
+# Documentation audit (links and #anchors) and executable mutation baseline
 npm run docs:audit
+npm run mutation:check -- --all       # copy, revert one fix, rebuild, require the test to fail
 
 # Release packaging check (offline; requires a clean worktree and a build)
 npm run build

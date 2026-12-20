@@ -519,3 +519,84 @@ test("escaped link syntax is not a link", async (t) => {
   const result = await run(fixture);
   assert.ok(!codes(result).has("LINK_BROKEN"));
 });
+
+test("anchors resolve against heading slugs in the same and another document", async (t) => {
+  const fixture = await withFixture(t);
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write(
+    "docs/public/README.md",
+    readme +
+      "\n[architecture section](ARCHITECTURE.md#architecture)\n[self](#fixture-public-docs)\n",
+  );
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test("a link to a renamed section anchor is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", readme + "\n[renamed](ARCHITECTURE.md#renamed-section)\n");
+  const result = await run(fixture);
+  const broken = result.errors.filter((error) => error.code === "LINK_ANCHOR_BROKEN");
+  assert.equal(broken.length, 1);
+  assert.match(broken[0].message, /#renamed-section/);
+  assert.match(broken[0].message, /ARCHITECTURE\.md/);
+});
+
+test("a same-document anchor that no heading defines is detected", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write("docs/public/ARCHITECTURE.md", architecture + "\n[missing](#no-such-heading)\n");
+  const result = await run(fixture);
+  assert.ok(codes(result).has("LINK_ANCHOR_BROKEN"));
+});
+
+test("GitHub slugification covers punctuation, inline code, duplicates and percent-encoding", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write(
+    "docs/public/ANCHORS.md",
+    [
+      "# Anchors",
+      "",
+      "## Hello, world!",
+      "",
+      "## `code()`",
+      "",
+      "## Duplicate",
+      "",
+      "## Duplicate",
+      "",
+      "## Café",
+      "",
+      "[hello](ANCHORS.md#hello-world) [code](ANCHORS.md#code)",
+      "[dup-1](ANCHORS.md#duplicate-1) [cafe](ANCHORS.md#caf%C3%A9)",
+      "",
+    ].join("\n"),
+  );
+  await appendManifestRow(fixture, "docs/public", "| `ANCHORS.md` | Anchor fixture | Documentation audit |");
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", readme + "\n[anchors](ANCHORS.md)\n");
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test("an anchor on a non-Markdown target is ignored", async (t) => {
+  const fixture = await withFixture(t);
+  await fixture.write("docs/public/notes.txt", "plain notes\n");
+  await appendManifestRow(fixture, "docs/public", "| `notes.txt` | Plain notes | Documentation audit |");
+  const readme = await fixture.read("docs/public/README.md");
+  await fixture.write("docs/public/README.md", readme + "\n[notes](notes.txt#anything)\n");
+  const result = await run(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test("headings inside fenced code define no anchor", async (t) => {
+  const fixture = await withFixture(t);
+  const architecture = await fixture.read("docs/public/ARCHITECTURE.md");
+  await fixture.write(
+    "docs/public/ARCHITECTURE.md",
+    architecture + "\n```md\n## Not a heading\n```\n\n[code heading](#not-a-heading)\n",
+  );
+  const result = await run(fixture);
+  assert.ok(codes(result).has("LINK_ANCHOR_BROKEN"));
+});

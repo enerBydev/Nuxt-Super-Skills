@@ -29,6 +29,7 @@
     "docs:audit": "node scripts/audit-docs.mjs",
     "docs:audit:public": "node scripts/audit-docs.mjs --scope public",
     "docs:audit:strict": "node scripts/audit-docs.mjs --require-internal",
+    "mutation:check": "node scripts/mutation-check.mjs",
     "bench": "node scripts/benchmark.mjs",
     "eval": "node scripts/eval.mjs",
     "eval:accept": "node scripts/eval.mjs --accept",

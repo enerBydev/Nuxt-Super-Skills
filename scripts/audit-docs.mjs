@@ -267,6 +267,85 @@ function maskFencedCode(markdown) {
   return output.join("\n");
 }
 
+/**
+ * GitHub heading slug: lowercase, drop punctuation except `-` and `_`, keep
+ * letters, marks, numbers and spaces, then turn every space into `-`.
+ */
+function slugifyHeading(text) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
+    .replace(/ /g, "-");
+}
+
+/** Visible text of a heading: inline code, links, emphasis and HTML removed. */
+function headingText(line) {
+  return line
+    .replace(/^ {0,3}#{1,6}(?:[ \t]+|$)/, "")
+    .replace(/[ \t]+#+[ \t]*$/, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    .replace(/`+([^`]*)`+/g, "$1")
+    .replace(/<[^>]+>/g, "");
+}
+
+/**
+ * Heading anchors of a Markdown document, following GitHub: ATX and setext
+ * headings outside fenced code, slugified, with duplicate slugs suffixed
+ * `-1`, `-2`, ... in document order. Explicit HTML `id`/`name` anchors and
+ * generated footnote anchors are accepted too.
+ */
+function documentAnchors(markdown) {
+  const anchors = new Set();
+  const counts = new Map();
+  const addHeading = (raw) => {
+    const slug = slugifyHeading(headingText(raw));
+    if (slug === "") return;
+    const count = counts.get(slug) ?? 0;
+    counts.set(slug, count + 1);
+    anchors.add(count === 0 ? slug : `${slug}-${count}`);
+  };
+  let fence = null;
+  let paragraph = null;
+  for (const line of markdown.split("\n")) {
+    const marker = line.match(/^\s*(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = { char: marker[1][0], length: marker[1].length };
+      else if (marker[1][0] === fence.char && marker[1].length >= fence.length) fence = null;
+      paragraph = null;
+      continue;
+    }
+    if (fence) continue;
+    const atx = line.match(/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/);
+    if (atx) {
+      addHeading(atx[2] ?? "");
+      paragraph = null;
+      continue;
+    }
+    const setext = line.match(/^ {0,3}(=+|-+)[ \t]*$/);
+    if (setext && paragraph !== null) {
+      addHeading(paragraph);
+      paragraph = null;
+      continue;
+    }
+    if (line.trim() === "" || /^ {0,3}(?:[-*+] |>|\||\d+[.)] )/.test(line) || /^(?: {4}|\t)/.test(line)) {
+      paragraph = null;
+      continue;
+    }
+    paragraph = line;
+  }
+  for (const match of markdown.matchAll(/\b(?:id|name)\s*=\s*["']([^"']+)["']/g)) {
+    anchors.add(match[1]);
+  }
+  for (const match of markdown.matchAll(/\[\^([^\]\s]+)\]/g)) {
+    anchors.add(`user-content-fn-${slugifyHeading(match[1])}`);
+    anchors.add(`user-content-fnref-${slugifyHeading(match[1])}`);
+  }
+  return anchors;
+}
+
 function normalizeReferenceLabel(label) {
   return label.trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -307,7 +386,7 @@ function extractLinks(markdown) {
 }
 
 function isExternal(target) {
-  return /^(?:https?|mailto|tel|data):/i.test(target) || target.startsWith("#") || target === "";
+  return /^(?:https?|mailto|tel|data):/i.test(target) || target === "";
 }
 
 function tableCells(line) {
@@ -468,10 +547,43 @@ async function validateMarkdown({ repoRoot, label, files, result, maxFileBytes }
       }
     }
     const targets = [];
+    const anchors = new Map([[path.resolve(repoRoot, file), documentAnchors(text)]]);
+    const anchorsFor = async (absolute) => {
+      if (anchors.has(absolute)) return anchors.get(absolute);
+      const targetText = await readText(absolute, maxFileBytes);
+      const set = targetText === null ? null : documentAnchors(targetText);
+      anchors.set(absolute, set);
+      return set;
+    };
     for (const link of extractLinks(prose)) {
       if (isExternal(link.target)) continue;
-      const withoutAnchor = link.target.split("#")[0];
-      if (!withoutAnchor) continue;
+      const hash = link.target.indexOf("#");
+      const withoutAnchor = hash === -1 ? link.target : link.target.slice(0, hash);
+      const rawAnchor = hash === -1 ? "" : link.target.slice(hash + 1);
+      let anchor = rawAnchor;
+      try {
+        anchor = decodeURIComponent(rawAnchor);
+      } catch {
+        // Keep the raw anchor; it simply will not match a heading slug.
+      }
+      const checkAnchor = async (absolute) => {
+        if (anchor === "") return;
+        const set = await anchorsFor(absolute);
+        if (set === null) return;
+        if (!set.has(anchor)) {
+          const target = toPosix(path.relative(repoRoot, absolute)) || file;
+          pushError(
+            result,
+            "LINK_ANCHOR_BROKEN",
+            file,
+            `line ${lineAt(prose, link.index)}: ${link.target} has no heading slug "${anchor}" in ${target}`,
+          );
+        }
+      };
+      if (!withoutAnchor) {
+        await checkAnchor(path.resolve(repoRoot, file));
+        continue;
+      }
       let decoded = withoutAnchor;
       try {
         decoded = decodeURIComponent(withoutAnchor);
@@ -488,6 +600,7 @@ async function validateMarkdown({ repoRoot, label, files, result, maxFileBytes }
         pushError(result, "LINK_BROKEN", file, `line ${lineAt(prose, link.index)}: ${link.target} does not exist`);
       } else if (MARKDOWN.test(resolved) && statSync(resolved).isFile()) {
         targets.push(resolved);
+        await checkAnchor(resolved);
       }
     }
     graph.set(path.resolve(repoRoot, file), targets);
