@@ -40,10 +40,12 @@ import {
   assertHostVerification,
   assertVerificationMatrix,
   capabilityFor,
+  checkHostEvidence,
   demoteOnHostUpgrade,
   detectHost,
   hostAdapterFor,
   installAdapter,
+  parseHostVersion,
   parseJsonc,
   uninstallAdapter,
 } from "../dist/index.js";
@@ -502,6 +504,53 @@ test("a host upgrade that breaks the handshake demotes the row to L1 and opens R
   assert.equal(low.row, HOST_VERIFICATION.opencode);
 });
 
+test("a host version mismatch cannot keep L2: it demotes to L1 and opens RISK-009", () => {
+  const row = HOST_VERIFICATION["claude-code"];
+  const mismatch = checkHostEvidence(row, { observedHostVersion: "9.9.9", handshakeOk: true });
+  assert.equal(mismatch.demoted, true);
+  assert.equal(mismatch.row.level, "L1");
+  assert.equal(mismatch.risk.id, "RISK-009");
+  assert.equal(mismatch.risk.host, "claude-code");
+  assert.equal(mismatch.risk.evidenceHostVersion, row.hostVersion);
+  assert.equal(mismatch.risk.observedHostVersion, "9.9.9");
+  assert.match(mismatch.risk.reason, /9\.9\.9/);
+  assert.doesNotThrow(() => assertHostVerification(mismatch.row));
+
+  // The raw demotion rule, fed the unusable handshake, produces the same
+  // L1 row and RISK entry: the version mismatch is wired to it, not invented.
+  const expected = demoteOnHostUpgrade(row, { observedHostVersion: "9.9.9", handshakeOk: false });
+  assert.equal(mismatch.row.level, expected.row.level);
+  assert.equal(mismatch.risk.id, expected.risk.id);
+  assert.equal(mismatch.risk.previousLevel, expected.risk.previousLevel);
+
+  // A matching version keeps L2 only while the handshake works.
+  assert.equal(
+    checkHostEvidence(row, { observedHostVersion: row.hostVersion, handshakeOk: true }).demoted,
+    false,
+  );
+  assert.equal(
+    checkHostEvidence(row, { observedHostVersion: row.hostVersion, handshakeOk: false }).demoted,
+    true,
+  );
+
+  // L0/L1 rows have nothing to demote, even on a version mismatch.
+  const low = checkHostEvidence(HOST_VERIFICATION.opencode, {
+    observedHostVersion: "9.9.9",
+    handshakeOk: false,
+  });
+  assert.equal(low.demoted, false);
+  assert.equal(low.risk, null);
+});
+
+test("host version output is parsed to its SemVer token or rejected", () => {
+  assert.equal(parseHostVersion("2.1.337 (Claude Code)"), "2.1.337");
+  assert.equal(parseHostVersion("claude 2.1.337"), "2.1.337");
+  assert.equal(parseHostVersion("claude v2.1.337"), "2.1.337");
+  assert.equal(parseHostVersion("0.167.2"), "0.167.2");
+  assert.equal(parseHostVersion("2.2.0-beta.1"), "2.2.0-beta.1");
+  assert.equal(parseHostVersion("not installed"), null);
+});
+
 /* ------------------------------------------------------------------ */
 /* Real host handshake (L2)                                            */
 /* ------------------------------------------------------------------ */
@@ -715,7 +764,8 @@ function prepareClaudeHost(t, root) {
     timeout: 60000,
   });
   if (version.error || version.status !== 0) return null;
-  t.diagnostic("claude version: " + version.stdout.trim());
+  const versionOutput = version.stdout.trim();
+  t.diagnostic("claude version: " + versionOutput);
 
   const fixture = fixtureFor("claude-code", home);
   installAdapter(baseOptions(root, "claude-code", fixture));
@@ -740,6 +790,7 @@ function prepareClaudeHost(t, root) {
     bin,
     claudeJsonPath,
     transcriptPath: join(root, "transcript.jsonl"),
+    versionOutput,
   };
 }
 
@@ -750,7 +801,34 @@ test("[claude-code] real host loads the installed MCP config and completes initi
   const root = sandbox(t, "nuxt-skills-host-l2-");
   const prepared = prepareClaudeHost(t, root);
   if (prepared === null) return t.skip("the claude binary is not installed in this environment");
-  const { home, configHome, bin, claudeJsonPath, transcriptPath } = prepared;
+  const { home, configHome, bin, claudeJsonPath, transcriptPath, versionOutput } = prepared;
+
+  // L2 evidence names one host version. A different binary cannot inherit the
+  // recorded transcript: it is demoted exactly like a broken handshake and the
+  // test fails with the RISK-009 entry, never a silent green.
+  const ledger = HOST_VERIFICATION["claude-code"];
+  const observedVersion = parseHostVersion(versionOutput);
+  assert.ok(observedVersion, "the host reports a parseable version: " + versionOutput);
+  const preflight = checkHostEvidence(ledger, {
+    observedHostVersion: observedVersion,
+    handshakeOk: true,
+  });
+  if (preflight.demoted) {
+    assert.equal(preflight.row.level, "L1");
+    assert.equal(preflight.risk.id, "RISK-009");
+    assert.fail(
+      "host version mismatch: ledger " +
+        ledger.hostVersion +
+        ", observed " +
+        observedVersion +
+        ". Demote HARNESSES.md to L1 and open " +
+        preflight.risk.id +
+        ": " +
+        preflight.risk.reason +
+        " " +
+        preflight.risk.action,
+    );
+  }
 
   const realBefore = realConfigFingerprint();
   const run = spawnSync("claude", ["mcp", "list"], {
@@ -766,6 +844,28 @@ test("[claude-code] real host loads the installed MCP config and completes initi
 
   assert.deepEqual(realAfter, realBefore, "the real host configuration is never written");
   assert.equal(run.error, undefined, "the host ran: " + String(run.error));
+  const handshakeOk = run.status === 0 && /Connected/.test(run.stdout);
+  if (!handshakeOk) {
+    const demotion = checkHostEvidence(ledger, {
+      observedHostVersion: observedVersion,
+      handshakeOk: false,
+    });
+    assert.equal(demotion.demoted, true);
+    assert.equal(demotion.row.level, "L1");
+    assert.equal(demotion.risk.id, "RISK-009");
+    assert.fail(
+      "the L2 handshake failed for host " +
+        observedVersion +
+        "; demote HARNESSES.md to L1 and open " +
+        demotion.risk.id +
+        ": " +
+        demotion.risk.reason +
+        "\n" +
+        run.stdout +
+        "\n" +
+        run.stderr,
+    );
+  }
   assert.equal(run.status, 0, "claude mcp list exits 0:\n" + run.stdout + "\n" + run.stderr);
   assert.match(run.stdout, /nuxt-skills/);
   assert.match(run.stdout, /Connected/);

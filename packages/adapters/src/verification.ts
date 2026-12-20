@@ -153,6 +153,19 @@ export function assertVerificationMatrix(
 export interface HostUpgradeCheck {
   readonly observedHostVersion: string;
   readonly handshakeOk: boolean;
+  /** Optional explanation recorded instead of the generic handshake failure. */
+  readonly reason?: string;
+}
+
+/**
+ * Parse the version a host binary prints, for example
+ * `"2.1.337 (Claude Code)"` or `"0.167.2"`. Returns null when the output has
+ * no SemVer-shaped token, which the caller must treat as a failure, never as
+ * a match.
+ */
+export function parseHostVersion(output: string): string | null {
+  const match = output.match(/(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/);
+  return match?.[1] ?? null;
 }
 
 /** The risk-register entry a demotion opens. */
@@ -195,10 +208,11 @@ export function demoteOnHostUpgrade(
   if (check.handshakeOk) {
     return Object.freeze({ row: evidence, demoted: false, risk: null });
   }
+  const cause = check.reason ?? `host ${check.observedHostVersion} failed the recorded handshake`;
   const row: HostVerificationEvidence = Object.freeze({
     ...evidence,
     level: "L1",
-    note: `Demoted from ${evidence.level}: host ${check.observedHostVersion} failed the recorded handshake; re-promotion needs a new transcript.`,
+    note: `Demoted from ${evidence.level}: ${cause}; re-promotion needs a new transcript.`,
   });
   const risk: HostRiskEntry = Object.freeze({
     id: "RISK-009",
@@ -207,8 +221,36 @@ export function demoteOnHostUpgrade(
     newLevel: "L1",
     evidenceHostVersion: evidence.hostVersion,
     observedHostVersion: check.observedHostVersion,
-    reason: `${evidence.host} ${check.observedHostVersion} did not complete the ${evidence.level} handshake recorded with ${evidence.hostVersion ?? "an unknown version"}`,
+    reason:
+      check.reason ??
+      `${evidence.host} ${check.observedHostVersion} did not complete the ${evidence.level} handshake recorded with ${evidence.hostVersion ?? "an unknown version"}`,
     action: "Demote the HARNESSES.md row to L1, append a RISK-009 incident, and log the transcript in the next E-00x entry.",
   });
   return Object.freeze({ row, demoted: true, risk });
+}
+
+/**
+ * Check one ledger row against an observed host run.
+ *
+ * A version mismatch invalidates the recorded transcript - it was recorded
+ * with the ledger version - even when the handshake happens to succeed, so it
+ * demotes exactly like a failed handshake. The caller (the L2 host test and
+ * the scheduled host-evidence workflow) must fail with the returned RISK-009
+ * entry instead of silently keeping L2.
+ */
+export function checkHostEvidence(
+  evidence: HostVerificationEvidence,
+  check: HostUpgradeCheck,
+): HostUpgradeOutcome {
+  const mismatch =
+    evidence.hostVersion !== null && evidence.hostVersion !== check.observedHostVersion;
+  return demoteOnHostUpgrade(evidence, {
+    ...check,
+    handshakeOk: check.handshakeOk && !mismatch,
+    ...(mismatch
+      ? {
+          reason: `host version changed from ${evidence.hostVersion} (ledger) to ${check.observedHostVersion}; the recorded transcript only covers ${evidence.hostVersion}`,
+        }
+      : {}),
+  });
 }
