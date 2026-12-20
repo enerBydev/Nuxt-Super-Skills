@@ -11,7 +11,7 @@
  * breaks the adapter, which is why every entry carries a `note` and a level
  * that is never raised without reproducible evidence.
  */
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 
 /** Hosts with an adapter module, in matrix order. */
 export const ADAPTER_HOSTS = ["opencode", "claude-code", "codex", "gemini-cli"] as const;
@@ -61,6 +61,13 @@ export interface HostLocation {
   readonly home: string;
   /** Absolute XDG configuration home; defaults to `<home>/.config`. */
   readonly configHome?: string;
+  /**
+   * Host configuration environment, read exactly like the host reads it.
+   * Only the variables declared in `HOST_ENV_OVERRIDES` are ever inspected;
+   * an empty value is treated as unset. The adapters never read
+   * `process.env` themselves, so a caller decides which environment applies.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 /** Declared skills surface of a host. */
@@ -84,6 +91,14 @@ export interface McpCapability {
   readonly format: McpConfigFormat;
   /** Member path of this server's entry inside the configuration document. */
   readonly keyPath: readonly string[];
+  /**
+   * Other documents the host loads for the same surface. A managed entry found
+   * there is never duplicated into the primary document, and a different one
+   * is reported as a collision.
+   */
+  readonly alternatePaths?: readonly HostPathSpec[];
+  /** Deprecated member path the host still accepts; an entry there is a collision. */
+  readonly legacyKeyPath?: readonly string[];
   readonly note: string;
 }
 
@@ -112,10 +127,10 @@ const GEMINI_CLI = "gemini-cli";
 
 /**
  * The matrix. Levels stay low and are backed by HOST_VERIFICATION in
- * verification.ts: OpenCode is L1 (fixture-home install), Claude Code is L2
- * (the real host loaded the installed MCP entry and completed initialize +
- * tools/list), and Codex CLI and Gemini CLI stay L0 because their skills
- * surface is unverified and no host MCP client was exercised.
+ * verification.ts: OpenCode, Codex CLI and Gemini CLI are L1 (fixture-home
+ * install of the instruction block, MCP entry and skills) and Claude Code is
+ * L2 (the real host loaded the installed MCP entry and completed initialize +
+ * tools/list). No host is above L2.
  */
 export const HOST_CAPABILITIES: Readonly<Record<AdapterHost, HostCapability>> = Object.freeze({
   [OPENCODE]: Object.freeze({
@@ -135,8 +150,10 @@ export const HOST_CAPABILITIES: Readonly<Record<AdapterHost, HostCapability>> = 
     mcp: Object.freeze({
       path: CONFIG("opencode/opencode.json"),
       format: "json" as const,
-      keyPath: Object.freeze(["mcp", "nuxt-skills"]),
-      note: "Local stdio server under the mcp object: type local, command array, enabled.",
+      keyPath: Object.freeze(["mcp", "servers", "nuxt-skills"]),
+      alternatePaths: Object.freeze([CONFIG("opencode/opencode.jsonc")]),
+      legacyKeyPath: Object.freeze(["mcp", "nuxt-skills"]),
+      note: "OpenCode V2: a local stdio server under mcp.servers; it connects unless disabled is true.",
     }),
     supports: Object.freeze(["skills", "instructions", "mcp"] as const),
     detectionPaths: Object.freeze([CONFIG("opencode")]),
@@ -167,11 +184,11 @@ export const HOST_CAPABILITIES: Readonly<Record<AdapterHost, HostCapability>> = 
   [CODEX]: Object.freeze({
     host: CODEX,
     displayName: "Codex CLI",
-    level: "L0",
+    level: "L1",
     skills: Object.freeze({
-      supported: false,
-      path: null,
-      note: "No Agent Skills directory is verified; skills are delivered through the instruction block.",
+      supported: true,
+      path: HOME(".codex/skills"),
+      note: "Agent Skills directory under CODEX_HOME (openai/codex docs/skills.md): one directory per skill with a SKILL.md; ~/.agents/skills is also read.",
     }),
     instructions: Object.freeze({
       path: HOME(".codex/AGENTS.md"),
@@ -184,17 +201,17 @@ export const HOST_CAPABILITIES: Readonly<Record<AdapterHost, HostCapability>> = 
       keyPath: Object.freeze(["mcp_servers", "nuxt-skills"]),
       note: "MCP server table in the Codex TOML configuration.",
     }),
-    supports: Object.freeze(["instructions", "mcp"] as const),
+    supports: Object.freeze(["skills", "instructions", "mcp"] as const),
     detectionPaths: Object.freeze([HOME(".codex")]),
   }),
   [GEMINI_CLI]: Object.freeze({
     host: GEMINI_CLI,
     displayName: "Gemini CLI",
-    level: "L0",
+    level: "L1",
     skills: Object.freeze({
-      supported: false,
-      path: null,
-      note: "Gemini CLI extensions are not the Agent Skills directory format; skills are delivered through the instruction block.",
+      supported: true,
+      path: HOME(".gemini/skills"),
+      note: "Agent Skills directory (gemini-cli docs/cli/skills.md): one directory per skill with a SKILL.md; the ~/.agents/skills alias takes precedence over it.",
     }),
     instructions: Object.freeze({
       path: HOME(".gemini/GEMINI.md"),
@@ -207,7 +224,7 @@ export const HOST_CAPABILITIES: Readonly<Record<AdapterHost, HostCapability>> = 
       keyPath: Object.freeze(["mcpServers", "nuxt-skills"]),
       note: "MCP servers object in the Gemini CLI settings document.",
     }),
-    supports: Object.freeze(["instructions", "mcp"] as const),
+    supports: Object.freeze(["skills", "instructions", "mcp"] as const),
     detectionPaths: Object.freeze([HOME(".gemini")]),
   }),
 });
@@ -239,6 +256,205 @@ export function resolveHostPath(location: HostLocation, spec: HostPathSpec): str
   return join(base, spec.path);
 }
 
+/* ------------------------------------------------------------------ */
+/* Host environment overrides                                          */
+/* ------------------------------------------------------------------ */
+
+/** What a host environment variable names. */
+export type HostEnvTarget = "hostDirectory" | "homeRoot" | "mcpFile";
+
+/** One documented host environment variable. */
+export interface HostEnvOverride {
+  readonly variable: string;
+  readonly target: HostEnvTarget;
+  /**
+   * Ordering among variables that select the same target: the highest set
+   * and valid variable wins and the others are reported as superseded.
+   */
+  readonly precedence: number;
+  /** Directory name appended to a `homeRoot` value (the host's own name). */
+  readonly append?: string;
+  /** Upstream behavior in one sentence, with the source that documents it. */
+  readonly note: string;
+}
+
+/**
+ * Every host environment variable the adapters honour. The host reads these
+ * itself, so ignoring one would write configuration where the host never
+ * looks. Values are always taken literally: a leading `~` is not expanded
+ * (Claude Code warns about the same thing), and a value that is not an
+ * absolute path is reported instead of guessed.
+ */
+export const HOST_ENV_OVERRIDES: Readonly<Record<AdapterHost, readonly HostEnvOverride[]>> =
+  Object.freeze({
+    opencode: Object.freeze([
+      Object.freeze({
+        variable: "OPENCODE_CONFIG",
+        target: "mcpFile" as const,
+        precedence: 1,
+        note: "Explicit config document loaded after the global config; the MCP entry is managed there.",
+      }),
+      Object.freeze({
+        variable: "OPENCODE_CONFIG_DIR",
+        target: "hostDirectory" as const,
+        precedence: 1,
+        note: "Relocates the global config directory (skills, AGENTS.md and opencode.json).",
+      }),
+    ]),
+    "claude-code": Object.freeze([
+      Object.freeze({
+        variable: "CLAUDE_CONFIG_DIR",
+        target: "hostDirectory" as const,
+        precedence: 1,
+        note: "Replaces ~/.claude for instructions, skills and settings; .claude.json moves there too (verified with claude 2.1.337).",
+      }),
+    ]),
+    codex: Object.freeze([
+      Object.freeze({
+        variable: "CODEX_HOME",
+        target: "hostDirectory" as const,
+        precedence: 1,
+        note: "Root of the Codex user state: config.toml, AGENTS.md and skills live below it.",
+      }),
+    ]),
+    "gemini-cli": Object.freeze([
+      Object.freeze({
+        variable: "GEMINI_CLI_HOME",
+        target: "homeRoot" as const,
+        precedence: 2,
+        append: ".gemini",
+        note: "Replaces the home directory used to locate .gemini (gemini-cli packages/core/src/utils/paths.ts).",
+      }),
+      Object.freeze({
+        variable: "GEMINI_CONFIG_DIR",
+        target: "hostDirectory" as const,
+        precedence: 1,
+        note: "Names the config directory directly (older gemini-cli releases); GEMINI_CLI_HOME wins.",
+      }),
+    ]),
+  });
+
+/** A host environment variable that was honoured. */
+export interface HostEnvApplication {
+  readonly variable: string;
+  /** Raw value as the caller supplied it. */
+  readonly value: string;
+  /** Absolute path it selected. */
+  readonly path: string;
+  /**
+   * Directory the variable itself names: the raw directory for a host
+   * directory, the home root before the host directory is appended, and the
+   * parent directory of an explicit MCP document. Writes are anchored here.
+   */
+  readonly root: string;
+  readonly target: HostEnvTarget;
+}
+
+/** A host environment variable that was set but not honoured. */
+export interface HostEnvIgnored {
+  readonly variable: string;
+  readonly value: string;
+  readonly reason: string;
+}
+
+/** Effective host roots after applying the documented environment. */
+export interface ResolvedHostEnvironment {
+  readonly home: string;
+  readonly configHome: string;
+  /** Host configuration directory selected by an override, or null. */
+  readonly hostDirectory: string | null;
+  /** Explicit MCP document selected by an override, or null. */
+  readonly mcpFile: string | null;
+  readonly applied: readonly HostEnvApplication[];
+  readonly ignored: readonly HostEnvIgnored[];
+}
+
+/** Prefix of the reason recorded for a variable a higher one superseded. */
+export const HOST_ENV_SUPERSEDED = "superseded by ";
+
+function isSafeAbsoluteEnvPath(value: string): boolean {
+  if (!isAbsolute(value)) return false;
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/**
+ * Resolve the host environment overrides of one host. Only the variables
+ * declared in `HOST_ENV_OVERRIDES` are read; empty values count as unset.
+ * A set but unusable value is recorded in `ignored` (never silently
+ * replaced): `install` and `uninstall` refuse to run on it while detection
+ * keeps reporting the paths it can resolve.
+ */
+export function resolveHostEnvironment(
+  host: AdapterHost,
+  location: HostLocation,
+): ResolvedHostEnvironment {
+  const env = location.env ?? {};
+  const applied: HostEnvApplication[] = [];
+  const ignored: HostEnvIgnored[] = [];
+  const winners = new Map<HostEnvTarget, string>();
+  let hostDirectory: string | null = null;
+  let mcpFile: string | null = null;
+  const overrides = [...HOST_ENV_OVERRIDES[host]].sort(
+    (left, right) => right.precedence - left.precedence,
+  );
+  for (const override of overrides) {
+    const raw = env[override.variable];
+    if (typeof raw !== "string" || raw === "") continue;
+    // A home root and an explicit host directory select the same slot.
+    const slot: HostEnvTarget = override.target === "homeRoot" ? "hostDirectory" : override.target;
+    const winner = winners.get(slot);
+    if (winner !== undefined) {
+      ignored.push(
+        Object.freeze({
+          variable: override.variable,
+          value: raw,
+          reason: `${HOST_ENV_SUPERSEDED}${winner}`,
+        }),
+      );
+      continue;
+    }
+    if (!isSafeAbsoluteEnvPath(raw)) {
+      ignored.push(
+        Object.freeze({
+          variable: override.variable,
+          value: raw,
+          reason: "is not an absolute path; a leading ~ is not expanded",
+        }),
+      );
+      continue;
+    }
+    const path = override.append === undefined ? normalize(raw) : join(normalize(raw), override.append);
+    winners.set(slot, override.variable);
+    if (slot === "hostDirectory") hostDirectory = path;
+    else mcpFile = path;
+    const root =
+      override.target === "homeRoot"
+        ? normalize(raw)
+        : override.target === "mcpFile"
+          ? dirname(path)
+          : path;
+    applied.push(
+      Object.freeze({ variable: override.variable, value: raw, path, root, target: override.target }),
+    );
+  }
+  const byVariable = (left: { variable: string }, right: { variable: string }): number =>
+    left.variable < right.variable ? -1 : left.variable > right.variable ? 1 : 0;
+  applied.sort(byVariable);
+  ignored.sort(byVariable);
+  return Object.freeze({
+    home: location.home,
+    configHome: location.configHome ?? join(location.home, ".config"),
+    hostDirectory,
+    mcpFile,
+    applied: Object.freeze(applied),
+    ignored: Object.freeze(ignored),
+  });
+}
+
 /** Resolved absolute paths of one host installation. */
 export interface HostPaths {
   readonly host: AdapterHost;
@@ -247,24 +463,61 @@ export interface HostPaths {
   readonly skillsDir: string | null;
   readonly instructionsFile: string;
   readonly mcpFile: string;
+  /** Other documents the host also loads for the MCP surface. */
+  readonly mcpAlternates: readonly string[];
   readonly detectionPaths: readonly string[];
+  /** Environment overrides that shaped these paths. */
+  readonly environment: ResolvedHostEnvironment;
 }
 
-/** Resolve every declared surface of a host. */
+/**
+ * Resolve every declared surface of a host, applying the documented host
+ * environment overrides. The matrix stays the source of the default paths:
+ * an override only relocates the host's own directory (or names the MCP
+ * document), and every surface that lived below the default directory keeps
+ * its relative position below the relocated one.
+ */
 export function resolveHostPaths(host: AdapterHost, location: HostLocation): HostPaths {
   const capability = capabilityFor(host);
-  const instructionsFile = resolveHostPath(location, capability.instructions.path);
+  const environment = resolveHostEnvironment(host, location);
+  const defaults: HostLocation = { home: environment.home, configHome: environment.configHome };
+  const instructions = resolveHostPath(defaults, capability.instructions.path);
+  const defaultRoot = dirname(instructions);
+  const directory = environment.hostDirectory;
+  const relocate = (target: string): string => {
+    if (directory === null) return target;
+    const relativePath = relative(defaultRoot, target);
+    if (relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath))) {
+      return join(directory, relativePath);
+    }
+    // A surface outside the host directory (Claude Code keeps .claude.json at
+    // the home root) moves to the same file name below the relocated one.
+    return join(directory, basename(target));
+  };
+  const instructionsFile = relocate(instructions);
   const skillsDir =
-    capability.skills.path === null ? null : resolveHostPath(location, capability.skills.path);
+    capability.skills.path === null
+      ? null
+      : relocate(resolveHostPath(defaults, capability.skills.path));
+  const defaultMcp = relocate(resolveHostPath(defaults, capability.mcp.path));
+  const mcpFile = environment.mcpFile ?? defaultMcp;
+  const alternates = new Set<string>();
+  for (const spec of capability.mcp.alternatePaths ?? []) {
+    const path = relocate(resolveHostPath(defaults, spec));
+    if (path !== mcpFile) alternates.add(path);
+  }
+  if (environment.mcpFile !== null && defaultMcp !== mcpFile) alternates.add(defaultMcp);
   return Object.freeze({
     host,
     root: dirname(instructionsFile),
     skillsDir,
     instructionsFile,
-    mcpFile: resolveHostPath(location, capability.mcp.path),
+    mcpFile,
+    mcpAlternates: Object.freeze([...alternates].sort()),
     detectionPaths: Object.freeze(
-      capability.detectionPaths.map((spec) => resolveHostPath(location, spec)),
+      capability.detectionPaths.map((spec) => relocate(resolveHostPath(defaults, spec))),
     ),
+    environment,
   });
 }
 

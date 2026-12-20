@@ -25,7 +25,14 @@
  * it exits 4 or 5: the envelope says the report was produced, the exit code
  * carries the diagnosis.
  */
-import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync } from "node:fs";
+import {
+  accessSync,
+  constants as fsConstants,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
@@ -69,6 +76,31 @@ export const DOCTOR_DOCS_PATHS = Object.freeze([
   { name: "public", path: "docs/public" },
   { name: "internal", path: "docs/internal" },
 ] as const);
+
+/** Package name of the product checkout that owns the docs submodules. */
+export const PRODUCT_PACKAGE_NAME = "nuxt-super-skills" as const;
+
+/**
+ * True when `root` is the Nuxt Super Skills checkout itself: its
+ * `package.json` names the product and `.gitmodules` declares at least one
+ * docs submodule. Any other project (an end user's application) has no docs
+ * submodules to check, so doctor stays silent about them there.
+ */
+export function isProductCheckout(root: string): boolean {
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    if (typeof manifest !== "object" || manifest === null) return false;
+    if ((manifest as Record<string, unknown>)["name"] !== PRODUCT_PACKAGE_NAME) return false;
+  } catch {
+    return false;
+  }
+  try {
+    const modules = readFileSync(join(root, ".gitmodules"), "utf8");
+    return DOCTOR_DOCS_PATHS.some((entry) => modules.includes(`path = ${entry.path}`));
+  } catch {
+    return false;
+  }
+}
 
 export interface DoctorNodeData {
   /** `process.version`, for example `v22.15.0`. */
@@ -140,7 +172,8 @@ export interface DoctorIndexData {
 export interface DoctorDocsData {
   readonly name: "public" | "internal";
   readonly path: string;
-  readonly state: "present" | "absent" | "invalid";
+  /** "not-applicable" outside the product checkout: the paths are not checked. */
+  readonly state: "present" | "absent" | "invalid" | "not-applicable";
 }
 
 export type DoctorPathKind = "file" | "directory" | "absent" | "other";
@@ -911,8 +944,14 @@ function diagnose(parsed: ParsedArgs): DoctorOutcome {
   });
 
   // Docs submodules ----------------------------------------------------
+  // They belong to the product checkout, not to a user's project: checking
+  // them anywhere else would warn about files the user never had.
   const projectRoot = config?.projectRoot ?? cwd;
+  const productCheckout = isProductCheckout(projectRoot);
   const docs: DoctorDocsData[] = DOCTOR_DOCS_PATHS.map((entry) => {
+    if (!productCheckout) {
+      return Object.freeze({ name: entry.name, path: entry.path, state: "not-applicable" as const });
+    }
     const state = docsState(projectRoot, entry.path);
     if (state !== "present") {
       const id: DoctorProblemId =
@@ -1018,7 +1057,9 @@ export function renderDoctorHuman(data: DoctorData): string {
   lines.push(
     `index: ${data.index.state}${data.index.persisted ? "" : " (derived in memory; nothing is persisted in this build)"}`,
   );
-  lines.push(`docs: ${data.docs.map((entry) => `${entry.name} ${entry.state}`).join(", ")}`);
+  if (data.docs.some((entry) => entry.state !== "not-applicable")) {
+    lines.push(`docs: ${data.docs.map((entry) => `${entry.name} ${entry.state}`).join(", ")}`);
+  }
   lines.push("paths:");
   for (const entry of data.paths) {
     lines.push(

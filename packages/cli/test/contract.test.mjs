@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   appendFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -766,6 +767,12 @@ test("contract: adapter detect, plan, install and uninstall success envelopes", 
   assertSuccessEnvelope(install, { command: "adapter" });
   assert.equal(install.data.installed, true);
   assert.equal(install.data.alreadyInstalled, false);
+  // The product's canonical pack is the default skills source in a checkout.
+  assert.equal(
+    existsSync(path.join(box.home, ".config", "opencode", "skills", "nuxt-super-skills", "SKILL.md")),
+    true,
+    "the router is installed from the default skills source",
+  );
 
   const again = contractJson(box, ["adapter", "install", "opencode"]);
   assertSuccessEnvelope(again, { command: "adapter" });
@@ -780,6 +787,62 @@ test("contract: adapter detect, plan, install and uninstall success envelopes", 
   assertSuccessEnvelope(uninstall, { command: "adapter" });
   assert.equal(uninstall.data.uninstalled, true);
   assert.equal(uninstall.data.operation, "uninstall");
+});
+
+test("contract: adapter install honours a host env override and the canonical skills pack", (t) => {
+  const box = contractSandbox(t);
+  const claudeDirectory = path.join(box.root, "claude-alt");
+  const env = { CLAUDE_CONFIG_DIR: claudeDirectory };
+  const install = contractJson(
+    box,
+    ["adapter", "install", "claude-code", "--skills-source", path.join(repoRoot, "skills")],
+    0,
+    env,
+  );
+  assert.equal(install.data.skills.status, "planned");
+  assert.ok(install.data.skills.files > 0);
+  const skillsDirectory = path.join(claudeDirectory, "skills");
+  for (const name of [
+    "nuxt-super-skills",
+    "nuxt-content",
+    "nuxt-data",
+    "nuxt-deployment",
+    "nuxt-modules",
+    "nuxt-rendering",
+    "nuxt-routing",
+    "nuxt-server",
+    "nuxt-testing",
+  ]) {
+    assert.ok(existsSync(path.join(skillsDirectory, name, "SKILL.md")), name + " is installed");
+  }
+  assert.match(
+    readFileSync(path.join(claudeDirectory, "CLAUDE.md"), "utf8"),
+    /Installed skills: nuxt-super-skills \(router\)/,
+  );
+  assert.equal(existsSync(path.join(box.home, ".claude")), false, "the default directory is untouched");
+  assert.equal(existsSync(path.join(box.home, ".claude.json")), false);
+
+  const uninstall = contractJson(box, ["adapter", "uninstall", "claude-code"], 0, env);
+  assert.equal(uninstall.data.uninstalled, true);
+  assert.equal(existsSync(skillsDirectory), false, "uninstall removes the installed pack");
+});
+
+test("contract: a relative --skills-source resolves from the invocation directory", (t) => {
+  const box = contractSandbox(t);
+  mkdirSync(path.join(box.project, "skills", "nuxt-routing"), { recursive: true });
+  writeFileSync(path.join(box.project, "skills", "SKILL.md"), "# Router\n");
+  writeFileSync(path.join(box.project, "skills", "nuxt-routing", "SKILL.md"), "# Routing\n");
+  const installed = contractJson(box, ["adapter", "install", "opencode", "--skills-source", "skills"]);
+  assert.equal(installed.data.skills.files, 2);
+  const skillsDirectory = path.join(box.home, ".config", "opencode", "skills");
+  assert.equal(readFileSync(path.join(skillsDirectory, "nuxt-super-skills", "SKILL.md"), "utf8"), "# Router\n");
+  assert.equal(readFileSync(path.join(skillsDirectory, "nuxt-routing", "SKILL.md"), "utf8"), "# Routing\n");
+  assert.match(
+    readFileSync(path.join(box.home, ".config", "opencode", "AGENTS.md"), "utf8"),
+    /Installed skills: nuxt-super-skills \(router\), nuxt-routing\./,
+  );
+  contractJson(box, ["adapter", "uninstall", "opencode"]);
+  assert.equal(existsSync(skillsDirectory), false);
 });
 
 /* ---------------------------- error table ------------------------ */
@@ -1387,6 +1450,13 @@ const CONTRACT_ERROR_CASES = [
     code: "USAGE_OPTION_NOT_ALLOWED",
     command: "adapter",
     argv: () => ["adapter", "plan", "opencode", "--force"],
+  },
+  {
+    section: "adapter",
+    exit: 2,
+    code: "USAGE_OPTION_NOT_ALLOWED",
+    command: "adapter",
+    argv: () => ["adapter", "detect", "--skills-source", "skills"],
   },
   {
     section: "adapter",

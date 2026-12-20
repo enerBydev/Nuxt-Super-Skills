@@ -79,24 +79,24 @@ export const HOST_VERIFICATION: Readonly<Record<AdapterHost, HostVerificationEvi
     codex: Object.freeze({
       host: "codex",
       evidenceKind: "fixture-install",
-      level: "L0",
+      level: "L1",
       hostVersion: "0.167.2",
       command: null,
       transcript: null,
       date: "2026-12-18",
       environment: "Linux x86_64",
-      note: "Fixture-home install verified; codex mcp list recognises the entry but performs no handshake, and there is no verified Agent Skills surface, so L1 is not claimed.",
+      note: "Fixture-home install of the instruction block, MCP entry and skills verified; codex mcp list recognises the entry but performs no handshake, so L2 is not claimed.",
     }),
     "gemini-cli": Object.freeze({
       host: "gemini-cli",
       evidenceKind: "fixture-install",
-      level: "L0",
+      level: "L1",
       hostVersion: null,
       command: null,
       transcript: null,
       date: "2026-12-18",
       environment: "Linux x86_64",
-      note: "Fixture-home install verified; the gemini binary is absent, so the host stays documented only.",
+      note: "Fixture-home install of the instruction block, MCP entry and skills verified; the gemini binary is absent, so L2 is not claimed.",
     }),
   });
 

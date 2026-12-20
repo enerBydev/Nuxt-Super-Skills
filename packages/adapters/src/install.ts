@@ -31,9 +31,11 @@ import {
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import {
+  HOST_ENV_SUPERSEDED,
   isAdapterHost,
   type AdapterHost,
   type HostLocation,
+  type HostPaths,
 } from "./capabilities.js";
 import {
   hostAdapterFor,
@@ -43,11 +45,14 @@ import {
   pathKind,
 } from "./detect.js";
 import {
+  jsonEqual,
   mergeInstructionBlock,
   mergeJsonMcp,
   mergeTomlMcp,
+  parseJsonc,
   renderInstructionBlock,
   unifiedDiff,
+  type InstructionSkillsInput,
   type MergeCollision,
   type MergeResult,
 } from "./merge.js";
@@ -673,12 +678,26 @@ function assertManifestPaths(manifest: AdapterManifest, host: AdapterHost, locat
   const paths = hostAdapterFor(host).resolvePaths(location);
   // The manifest stores POSIX paths; compare in the same form on every OS so
   // a Windows drive path is checked as C:/Users/... on both sides.
-  const anchors = [location.home, location.configHome ?? join(location.home, ".config")].map(toPosixPath);
+  const envRoots = [
+    paths.environment.hostDirectory,
+    dirname(paths.mcpFile),
+    ...paths.environment.applied.map((entry) => entry.root),
+  ].filter((root): root is string => root !== null);
+  const anchors = [location.home, paths.environment.configHome, ...envRoots]
+    .filter((anchor, index, all) => all.indexOf(anchor) === index)
+    .map(toPosixPath);
+  // A host root selected by an environment override may itself have been
+  // created by the install, so it is the only anchor a manifest directory may
+  // equal; the user home and config home stay off-limits as whole trees.
+  const equalAllowed = new Set(envRoots.map(toPosixPath));
   const instructionsFile = toPosixPath(paths.instructionsFile);
   const mcpFile = toPosixPath(paths.mcpFile);
   const skillsDir = paths.skillsDir === null ? null : toPosixPath(paths.skillsDir);
   for (const directory of manifest.directories) {
-    const confined = anchors.some((anchor) => directory !== anchor && isWithin(anchor, directory));
+    const confined = anchors.some(
+      (anchor) =>
+        isWithin(anchor, directory) && (directory !== anchor || equalAllowed.has(directory)),
+    );
     if (!confined) {
       throw new AdapterError("ADAPTER_STATE_INVALID", "manifest directory is outside the host configuration", directory);
     }
@@ -745,6 +764,33 @@ function walkSkillDirectory(
   }
 }
 
+/**
+ * Installed name of the canonical router skill. The canonical pack keeps the
+ * router at the root of `skills/`; a host skills directory needs one
+ * directory per skill, so the root `SKILL.md` is installed here.
+ */
+export const CANONICAL_ROUTER_SKILL = "nuxt-super-skills" as const;
+
+/**
+ * True when `source` is the canonical pack layout: a root `SKILL.md` (the
+ * router) plus at least one domain directory with its own `SKILL.md`. The
+ * CLI uses it to decide whether a default skills tree is really the product's
+ * pack before installing anything.
+ */
+export function isCanonicalSkillsSource(source: string): boolean {
+  try {
+    if (pathKind(source) !== "directory") return false;
+    if (pathKind(join(source, "SKILL.md")) !== "file") return false;
+    const domains = readdirSync(source, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+    return (
+      domains.length > 0 &&
+      domains.every((entry) => pathKind(join(source, entry.name, "SKILL.md")) === "file")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function collectSkillFiles(source: string): readonly SkillFile[] {
   if (pathKind(source) !== "directory") {
     throw new AdapterError("ADAPTER_SKILL_SOURCE_INVALID", "the skills source is not a directory", source);
@@ -753,7 +799,17 @@ function collectSkillFiles(source: string): readonly SkillFile[] {
     .map((entry) => entry.name)
     .sort();
   const output: SkillFile[] = [];
+  const routerFile = join(source, "SKILL.md");
+  const hasRouter = pathKind(routerFile) === "file";
+  if (hasRouter && entries.includes(CANONICAL_ROUTER_SKILL)) {
+    throw new AdapterError(
+      "ADAPTER_SKILL_SOURCE_INVALID",
+      `the skills source has both a root SKILL.md and a ${CANONICAL_ROUTER_SKILL} directory`,
+      source,
+    );
+  }
   for (const skill of entries) {
+    if (skill === "SKILL.md" && hasRouter) continue;
     if (!SAFE_SEGMENT.test(skill) || skill === "." || skill === "..") {
       throw new AdapterError("ADAPTER_SKILL_SOURCE_INVALID", "unsafe skill directory name", join(source, skill));
     }
@@ -765,6 +821,17 @@ function collectSkillFiles(source: string): readonly SkillFile[] {
       throw new AdapterError("ADAPTER_SKILL_SOURCE_INVALID", "every skill needs a SKILL.md", directory);
     }
     walkSkillDirectory(source, skill, "", output);
+  }
+  if (hasRouter) {
+    // Canonical mapping: router -> <host skills>/nuxt-super-skills/SKILL.md,
+    // domains -> their own directories.
+    const read = inspectRegularTextFile(routerFile);
+    if (!read.ok) {
+      throw new AdapterError("ADAPTER_SKILL_SOURCE_INVALID", `router SKILL.md is ${read.reason}`, routerFile);
+    }
+    output.unshift(
+      Object.freeze({ skill: CANONICAL_ROUTER_SKILL, relative: "SKILL.md", absolute: routerFile, text: read.text }),
+    );
   }
   return Object.freeze(output);
 }
@@ -798,10 +865,22 @@ interface PlanInternals {
   readonly blocking: boolean;
 }
 
-function anchorsFor(location: HostLocation): readonly string[] {
+/**
+ * Roots a write may land in: the user home, the XDG config home and every
+ * root the host environment selected (a relocated host directory or an
+ * explicit MCP document). Only these validated roots become anchors.
+ */
+function anchorsFor(location: HostLocation, paths: HostPaths): readonly string[] {
   const anchors = [location.home];
-  const configHome = location.configHome ?? join(location.home, ".config");
-  if (configHome !== location.home) anchors.push(configHome);
+  for (const root of [
+    location.configHome ?? join(location.home, ".config"),
+    paths.environment.hostDirectory,
+    dirname(paths.mcpFile),
+    dirname(paths.instructionsFile),
+    ...paths.environment.applied.map((entry) => entry.root),
+  ]) {
+    if (root !== null && !anchors.includes(root)) anchors.push(root);
+  }
   return Object.freeze(anchors);
 }
 
@@ -817,11 +896,34 @@ function mergeMcp(
   return mergeJsonMcp(current, capability.keyPath, adapter.mcpServerJson, { force });
 }
 
+/** Member of a parsed JSON document: present tells "absent" from "null". */
+function jsonEntryAt(
+  text: string,
+  keyPath: readonly string[],
+): { readonly present: boolean; readonly value: unknown } {
+  try {
+    let cursor: unknown = parseJsonc(text).value;
+    for (const key of keyPath) {
+      if (typeof cursor !== "object" || cursor === null || Array.isArray(cursor)) {
+        return { present: false, value: undefined };
+      }
+      const record = cursor as Record<string, unknown>;
+      if (!Object.prototype.hasOwnProperty.call(record, key)) {
+        return { present: false, value: undefined };
+      }
+      cursor = record[key];
+    }
+    return { present: true, value: cursor };
+  } catch {
+    return { present: false, value: undefined };
+  }
+}
+
 function planInstall(options: AdapterInstallOptions): PlanInternals {
   const adapter = hostAdapterFor(options.host);
   const capability = adapter.capability;
   const paths = adapter.resolvePaths(options.location);
-  const anchors = anchorsFor(options.location);
+  const anchors = anchorsFor(options.location, paths);
   const state = statePathsFor(options.nuxtHome, options.host);
   assertStateSafe(state, options.nuxtHome);
   const force = options.force === true;
@@ -841,6 +943,17 @@ function planInstall(options: AdapterInstallOptions): PlanInternals {
   }
 
   const collisions: AdapterCollision[] = [];
+  for (const entry of paths.environment.ignored) {
+    if (entry.reason.startsWith(HOST_ENV_SUPERSEDED)) continue;
+    collisions.push(
+      Object.freeze({
+        path: entry.value,
+        kind: "host-environment",
+        detail: `${entry.variable} ${entry.reason}; fix or unset it before installing`,
+        forceable: false,
+      }),
+    );
+  }
   if (pendingTextBefore !== null) {
     collisions.push(
       Object.freeze({
@@ -855,11 +968,29 @@ function planInstall(options: AdapterInstallOptions): PlanInternals {
   assertSafeTarget(paths.instructionsFile, anchors);
   assertSafeTarget(paths.mcpFile, anchors);
 
+  // The skills source decides both the copied files and what the instruction
+  // block may truthfully say about them.
+  const skillsSource =
+    capability.skills.supported && paths.skillsDir !== null && options.skillsSource !== undefined
+      ? collectSkillFiles(options.skillsSource)
+      : null;
+  const skillNames = skillsSource === null ? [] : [...new Set(skillsSource.map((file) => file.skill))];
+  if (skillNames.includes("nuxt-super-skills")) {
+    skillNames.splice(skillNames.indexOf("nuxt-super-skills"), 1);
+    skillNames.unshift("nuxt-super-skills");
+  }
+  const skillsForBlock: InstructionSkillsInput =
+    !capability.skills.supported || paths.skillsDir === null
+      ? Object.freeze({ status: "unsupported" as const, names: Object.freeze([]) })
+      : skillsSource === null || skillsSource.length === 0
+        ? Object.freeze({ status: "skipped" as const, names: Object.freeze([]) })
+        : Object.freeze({ status: "installed" as const, names: Object.freeze(skillNames) });
+
   const instructionBefore = readHostFileOrNull(paths.instructionsFile);
   const block = renderInstructionBlock({
     host: options.host,
     toolVersion: options.toolVersion,
-    skillsDirectory: paths.skillsDir !== null,
+    skills: skillsForBlock,
     mcpServerName: adapter.mcpServerName,
   });
   const instructionMerge = mergeInstructionBlock(instructionBefore?.text ?? null, block, { force });
@@ -868,9 +999,57 @@ function planInstall(options: AdapterInstallOptions): PlanInternals {
   }
 
   const mcpBefore = readHostFileOrNull(paths.mcpFile);
-  const mcpMerge = mergeMcp(adapter, mcpBefore?.text ?? null, force);
+  let mcpMerge = mergeMcp(adapter, mcpBefore?.text ?? null, force);
   for (const collision of mcpMerge.collisions) {
     collisions.push(collisionOf(paths.mcpFile, collision));
+  }
+  if (capability.mcp.format === "json") {
+    // The host loads opencode.json and opencode.jsonc together (and an
+    // explicit OPENCODE_CONFIG on top): never duplicate the entry there and
+    // never silently shadow a different one.
+    for (const alternate of paths.mcpAlternates) {
+      const alternateText = readHostFileOrNull(alternate)?.text ?? null;
+      if (alternateText === null) continue;
+      const entry = jsonEntryAt(alternateText, capability.mcp.keyPath);
+      if (!entry.present) continue;
+      if (jsonEqual(entry.value, adapter.mcpServerJson)) {
+        if (mcpMerge.changed && mcpMerge.collisions.length === 0) {
+          mcpMerge = Object.freeze({
+            text: mcpBefore?.text ?? "",
+            changed: false,
+            collisions: mcpMerge.collisions,
+          });
+        }
+      } else {
+        collisions.push(
+          Object.freeze({
+            path: toPosixPath(alternate),
+            kind: "mcp-entry",
+            detail: `${capability.mcp.keyPath.join(".")} is already defined with a different value`,
+            forceable: false,
+          }),
+        );
+      }
+    }
+    const legacyKeyPath = capability.mcp.legacyKeyPath;
+    if (legacyKeyPath !== undefined) {
+      for (const document of [paths.mcpFile, ...paths.mcpAlternates]) {
+        const text =
+          document === paths.mcpFile
+            ? (mcpBefore?.text ?? null)
+            : (readHostFileOrNull(document)?.text ?? null);
+        if (text === null) continue;
+        if (!jsonEntryAt(text, legacyKeyPath).present) continue;
+        collisions.push(
+          Object.freeze({
+            path: toPosixPath(document),
+            kind: "mcp-entry-legacy",
+            detail: `${legacyKeyPath.join(".")} uses the deprecated pre-V2 shape; remove or migrate it`,
+            forceable: false,
+          }),
+        );
+      }
+    }
   }
 
   const writes: PlannedWrite[] = [];
@@ -878,10 +1057,10 @@ function planInstall(options: AdapterInstallOptions): PlanInternals {
   let skillsStatus: AdapterSkillsStatus;
   if (!capability.skills.supported || paths.skillsDir === null) {
     skillsStatus = Object.freeze({ status: "unsupported", reason: capability.skills.note, files: 0 });
-  } else if (options.skillsSource === undefined) {
+  } else if (skillsSource === null) {
     skillsStatus = Object.freeze({ status: "skipped", reason: "no skills source was provided", files: 0 });
   } else {
-    const source = collectSkillFiles(options.skillsSource);
+    const source = skillsSource;
     let unchanged = 0;
     for (const file of source) {
       const destination = join(paths.skillsDir, file.skill, ...file.relative.split("/"));
@@ -1007,7 +1186,12 @@ function planInstall(options: AdapterInstallOptions): PlanInternals {
   }
   const newDirectories = new Set<string>();
   for (const write of writes) {
-    for (const directory of missingDirectories(dirname(write.path))) newDirectories.add(directory);
+    for (const directory of missingDirectories(dirname(write.path))) {
+      // Only directories below a validated anchor are recorded: uninstall
+      // removes them when empty, so it must never be able to name a parent of
+      // an environment-selected root.
+      if (anchors.some((anchor) => isWithin(anchor, directory))) newDirectories.add(directory);
+    }
   }
   const manifestDirectories = [
     ...new Set([
@@ -1468,7 +1652,16 @@ function willBeEmpty(directory: string, manifest: AdapterManifest): boolean {
 }
 
 function planUninstall(options: AdapterOptions): UninstallInternals {
-  const anchors = anchorsFor(options.location);
+  const paths = hostAdapterFor(options.host).resolvePaths(options.location);
+  for (const entry of paths.environment.ignored) {
+    if (entry.reason.startsWith(HOST_ENV_SUPERSEDED)) continue;
+    throw new AdapterError(
+      "ADAPTER_UNSAFE_PATH",
+      `host environment variable ${entry.variable} ${entry.reason}`,
+      entry.value,
+    );
+  }
+  const anchors = anchorsFor(options.location, paths);
   const state = statePathsFor(options.nuxtHome, options.host);
   assertStateSafe(state, options.nuxtHome);
   const pending = readStateText(state.pendingFile);

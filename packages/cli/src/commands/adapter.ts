@@ -8,9 +8,12 @@
  *   configuration without writing anything;
  * - `adapter plan <host> [--json]` prints every planned path with its exact
  *   unified diff and never writes;
- * - `adapter install <host> [--dry-run] [--force] [--json]` merges the managed
- *   content atomically, idempotently and reversibly; an unmanaged collision is
- *   refused unless `--force` is explicit;
+ * - `adapter install <host> [--dry-run] [--force] [--skills-source <dir>] [--json]`
+ *   merges the managed content atomically, idempotently and reversibly; an
+ *   unmanaged collision is refused unless `--force` is explicit. The skills
+ *   surface installs the canonical pack (router plus domains) when
+ *   `--skills-source` is given or the product's canonical pack is available,
+ *   and is only reported as skipped when neither exists;
  * - `adapter uninstall <host> [--json]` restores the recorded original bytes.
  *
  * The host may be given as the first positional after the subcommand or with
@@ -19,13 +22,15 @@
  * the Nuxt Skills home.
  */
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   ADAPTER_HOSTS,
   AdapterError,
   detectHosts,
   installAdapter,
   isAdapterHost,
+  isCanonicalSkillsSource,
   planAdapterInstall,
   toPosixPath,
   uninstallAdapter,
@@ -38,7 +43,29 @@ import {
 } from "@nuxt-skills/adapters";
 import { isConfigError, resolveConfig } from "@nuxt-skills/core";
 import { quoteForDisplay, type ParsedArgs } from "../args.js";
+import { installedContentDirectory } from "./content-bundle.js";
 import { IntegrityError, InternalError, NotFoundError, UsageError } from "../exit-codes.js";
+
+/** Root of this CLI build: <repo>/packages/cli is four levels below it. */
+const RUNTIME_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+
+/**
+ * The canonical skills pack shipped with the product, or null. The repository
+ * tree wins in a checkout (it is the reviewed source), then the skills carried
+ * by the installed `@nuxt-skills/content` snapshot. A tree is only accepted
+ * when it really is the canonical layout, so an unrelated directory named
+ * `skills` is never installed.
+ */
+export function defaultSkillsSource(): string | null {
+  const repository = join(RUNTIME_ROOT, "skills");
+  if (isCanonicalSkillsSource(repository)) return repository;
+  const content = installedContentDirectory();
+  if (content !== null) {
+    const bundled = join(content, "content", "skills");
+    if (isCanonicalSkillsSource(bundled)) return bundled;
+  }
+  return null;
+}
 
 /** Adapter subcommands, in help order. */
 export const ADAPTER_SUBCOMMANDS = ["detect", "plan", "install", "uninstall"] as const;
@@ -151,11 +178,26 @@ function validateOptions(parsed: ParsedArgs, subcommand: AdapterSubcommand): voi
   if (parsed.options.force && subcommand !== "install") {
     throw new UsageError("USAGE_OPTION_NOT_ALLOWED", "--force is only valid for: init, adapter install");
   }
+  if (parsed.options.skillsSource !== null && subcommand !== "plan" && subcommand !== "install") {
+    throw new UsageError("USAGE_OPTION_NOT_ALLOWED", "--skills-source is only valid for: adapter plan, adapter install");
+  }
+}
+
+/** Explicit `--skills-source` (resolved from cwd) or the product default. */
+function skillsSourceFor(parsed: ParsedArgs, options: AdapterCommandOptions): string | null {
+  if (parsed.options.skillsSource !== null) {
+    return resolve(options.cwd ?? process.cwd(), parsed.options.skillsSource);
+  }
+  return defaultSkillsSource();
 }
 
 interface ResolvedAdapterContext {
   readonly host: AdapterHost | null;
-  readonly location: { readonly home: string; readonly configHome?: string };
+  readonly location: {
+    readonly home: string;
+    readonly configHome?: string;
+    readonly env: Readonly<Record<string, string | undefined>>;
+  };
   readonly nuxtHome: string;
   readonly toolVersion: string;
 }
@@ -181,7 +223,7 @@ function resolveContext(
   });
   return {
     host: parseHost(parsed, subcommand),
-    location: configHome === undefined ? { home } : { home, configHome },
+    location: configHome === undefined ? { home, env } : { home, configHome, env },
     nuxtHome: config.home,
     toolVersion: options.toolVersion ?? "0.0.0",
   };
@@ -333,13 +375,16 @@ function run(parsed: ParsedArgs, options: AdapterCommandOptions): AdapterOutcome
     toolVersion: context.toolVersion,
     force: parsed.options.force,
   };
+  const skillsSource =
+    subcommand === "plan" || subcommand === "install" ? skillsSourceFor(parsed, options) : null;
+  const installOptions = skillsSource === null ? common : { ...common, skillsSource };
   if (subcommand === "plan") {
-    const plan = planAdapterInstall(common);
+    const plan = planAdapterInstall(installOptions);
     const data = planData("plan", plan);
     return Object.freeze({ data, human: renderPlan(data) });
   }
   if (subcommand === "install") {
-    const result = installAdapter({ ...common, dryRun: parsed.options.dryRun });
+    const result = installAdapter({ ...installOptions, dryRun: parsed.options.dryRun });
     const data: AdapterCommandData = Object.freeze({
       ...planData("install", result.plan),
       installed: result.installed,

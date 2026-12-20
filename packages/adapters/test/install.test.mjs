@@ -23,12 +23,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep, win32 } from "node:path";
+import { dirname, join, relative, sep, win32 } from "node:path";
 import {
   ADAPTER_HOSTS,
   CAPABILITY_LEVELS,
   capabilityFor,
+  detectHost,
   detectHosts,
+  hostAdapterFor,
+  isCanonicalSkillsSource,
   installAdapter,
   mergeInstructionBlock,
   mergeJsonMcp,
@@ -209,10 +212,11 @@ test("the capability matrix is complete, frozen and honest about levels", () => 
   }
   assert.equal(capabilityFor("opencode").level, "L1");
   assert.equal(capabilityFor("claude-code").level, "L2");
-  assert.equal(capabilityFor("codex").level, "L0");
-  assert.equal(capabilityFor("gemini-cli").level, "L0");
-  assert.equal(capabilityFor("codex").skills.supported, false);
-  assert.equal(capabilityFor("gemini-cli").skills.supported, false);
+  assert.equal(capabilityFor("codex").level, "L1");
+  assert.equal(capabilityFor("gemini-cli").level, "L1");
+  assert.equal(capabilityFor("codex").skills.supported, true);
+  assert.equal(capabilityFor("gemini-cli").skills.supported, true);
+  assert.equal(capabilityFor("opencode").mcp.keyPath.join("."), "mcp.servers.nuxt-skills");
 });
 
 /* ------------------------------------------------------------------ */
@@ -422,7 +426,8 @@ test("an unmanaged MCP entry is refused without force and replaced with force", 
   const home = makeHome(root);
   mkdirSync(join(home, ".config", "opencode"), { recursive: true });
   const mcpPath = join(home, ".config", "opencode", "opencode.json");
-  const original = "{\n  \"mcp\": {\n    \"nuxt-skills\": { \"command\": \"something-else\" }\n  }\n}\n";
+  const original =
+    "{\n  \"mcp\": {\n    \"servers\": {\n      \"nuxt-skills\": { \"command\": \"something-else\" }\n    }\n  }\n}\n";
   writeFileSync(mcpPath, original);
   const options = baseOptions(root);
   const plan = planAdapterInstall(options);
@@ -553,15 +558,63 @@ test("skills are copied per host directory and removed on uninstall", (t) => {
   assert.equal(existsSync(skillsDir), false, "created skill directories are pruned");
 });
 
-test("a host without a verified skills surface reports it as unsupported", (t) => {
+test("the instruction block never claims skills it did not install", () => {
+  const render = (skills) =>
+    renderInstructionBlock({ host: "codex", toolVersion: "0.0.0", skills, mcpServerName: "nuxt-skills" });
+  for (const status of ["skipped", "unsupported"]) {
+    const block = render({ status, names: [] });
+    assert.doesNotMatch(block, /Installed skills/, status + ": no install claim");
+    assert.doesNotMatch(block, /router skill/, status + ": no router request");
+    assert.match(block, /No skills were installed/);
+  }
+  const installed = render({
+    status: "installed",
+    names: ["nuxt-super-skills", "nuxt-routing", "nuxt-data"],
+  });
+  assert.match(installed, /Installed skills: nuxt-super-skills \(router\), nuxt-routing, nuxt-data\./);
+  assert.match(installed, /router skill/);
+  // A custom source without a router never asks for one.
+  const custom = render({ status: "installed", names: ["nuxt-routing"] });
+  assert.match(custom, /Installed skills: nuxt-routing\./);
+  assert.doesNotMatch(custom, /router skill/);
+});
+
+test("install passes the real skills status to the instruction block", (t) => {
   const root = sandbox(t);
-  makeHome(root);
-  const skills = writeSkillsSource(root);
-  const options = baseOptions(root, { host: "codex", skillsSource: skills });
-  const plan = planAdapterInstall(options);
-  assert.equal(plan.skills.status, "unsupported");
-  assert.match(plan.skills.reason, /No Agent Skills directory/);
-  assert.equal(plan.files.filter((file) => file.role === "skill").length, 0);
+  const home = makeHome(root);
+  const instruction = join(home, ".config", "opencode", "AGENTS.md");
+  const options = baseOptions(root);
+  installAdapter(options);
+  const withoutSkills = readFileSync(instruction, "utf8");
+  assert.doesNotMatch(withoutSkills, /Installed skills/);
+  assert.doesNotMatch(withoutSkills, /router skill/);
+
+  installAdapter({ ...options, skillsSource: writeSkillsSource(root) });
+  const withSkills = readFileSync(instruction, "utf8");
+  assert.match(withSkills, /Installed skills: nuxt-data, nuxt-routing\./);
+  assert.doesNotMatch(withSkills, /router skill/, "the custom source has no router");
+});
+
+test("the canonical pack installs the router as nuxt-super-skills and the domains as themselves", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const canonical = join(root, "canonical");
+  mkdirSync(join(canonical, "nuxt-routing"), { recursive: true });
+  writeFileSync(join(canonical, "SKILL.md"), "# Router\n");
+  writeFileSync(join(canonical, "nuxt-routing", "SKILL.md"), "# Routing\n");
+  assert.equal(isCanonicalSkillsSource(canonical), true);
+  assert.equal(isCanonicalSkillsSource(join(root, "missing")), false);
+  const options = baseOptions(root, { skillsSource: canonical });
+  installAdapter(options);
+  const skillsDir = join(home, ".config", "opencode", "skills");
+  assert.equal(readFileSync(join(skillsDir, "nuxt-super-skills", "SKILL.md"), "utf8"), "# Router\n");
+  assert.equal(readFileSync(join(skillsDir, "nuxt-routing", "SKILL.md"), "utf8"), "# Routing\n");
+  assert.match(
+    readFileSync(join(home, ".config", "opencode", "AGENTS.md"), "utf8"),
+    /Installed skills: nuxt-super-skills \(router\), nuxt-routing\./,
+  );
+  uninstallAdapter(options);
+  assert.equal(existsSync(skillsDir), false, "every installed skill file is removed");
 });
 
 test("without a skills source the surface is reported as skipped", (t) => {
@@ -592,6 +645,228 @@ test("the skills source rejects symlinks and special entries", (t) => {
     () => planAdapterInstall(baseOptions(root, { skillsSource: skills })),
     (error) => error.code === "ADAPTER_SKILL_SOURCE_INVALID",
   );
+});
+
+/* ------------------------------------------------------------------ */
+/* OpenCode V2 documents                                               */
+/* ------------------------------------------------------------------ */
+
+function opencodeDirectory(home) {
+  return join(home, ".config", "opencode");
+}
+
+test("an opencode.jsonc entry is detected and never duplicated", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const directory = opencodeDirectory(home);
+  mkdirSync(directory, { recursive: true });
+  const jsonc = join(directory, "opencode.jsonc");
+  const managed = hostAdapterFor("opencode").mcpServerJson;
+  writeFileSync(
+    jsonc,
+    `{\n  // user comment\n  "mcp": { "servers": { "nuxt-skills": ${JSON.stringify(managed)} } }\n}\n`,
+  );
+  const options = baseOptions(root);
+  const plan = planAdapterInstall(options);
+  assert.equal(plan.collisions.length, 0);
+  assert.equal(
+    plan.files.filter((file) => file.role === "mcp").length,
+    0,
+    "the managed entry is not duplicated into opencode.json",
+  );
+  installAdapter(options);
+  assert.equal(existsSync(join(directory, "opencode.json")), false);
+  assert.equal(detectHosts({ home }).find((entry) => entry.host === "opencode").installed, true);
+  uninstallAdapter(options);
+  assert.match(readFileSync(jsonc, "utf8"), /nuxt-skills/, "uninstall never touches the pre-existing jsonc");
+});
+
+test("a conflicting opencode.jsonc entry is reported, not shadowed", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const directory = opencodeDirectory(home);
+  mkdirSync(directory, { recursive: true });
+  const jsonc = join(directory, "opencode.jsonc");
+  writeFileSync(jsonc, '{\n  "mcp": { "servers": { "nuxt-skills": { "command": "other" } } }\n}\n');
+  const options = baseOptions(root);
+  const plan = planAdapterInstall(options);
+  const collision = plan.collisions.find(
+    (entry) => entry.kind === "mcp-entry" && entry.path.endsWith("opencode.jsonc"),
+  );
+  assert.ok(collision, "the jsonc entry is reported");
+  assert.equal(collision.forceable, false);
+  assert.throws(
+    () => installAdapter(options),
+    (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+  );
+  assert.throws(
+    () => installAdapter({ ...options, force: true }),
+    (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+  );
+  assert.equal(existsSync(join(directory, "opencode.json")), false, "nothing is duplicated");
+});
+
+test("a legacy pre-V2 OpenCode entry is reported instead of coexisting", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const directory = opencodeDirectory(home);
+  mkdirSync(directory, { recursive: true });
+  const mcpPath = join(directory, "opencode.json");
+  const original = '{\n  "mcp": {\n    "nuxt-skills": { "command": "something-else" }\n  }\n}\n';
+  writeFileSync(mcpPath, original);
+  const options = baseOptions(root);
+  const plan = planAdapterInstall(options);
+  assert.ok(plan.collisions.some((entry) => entry.kind === "mcp-entry-legacy" && !entry.forceable));
+  assert.equal(plan.blocked, true);
+  for (const force of [false, true]) {
+    assert.throws(
+      () => installAdapter({ ...options, force }),
+      (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+    );
+  }
+  assert.equal(readFileSync(mcpPath, "utf8"), original);
+});
+
+/* ------------------------------------------------------------------ */
+/* Host environment overrides                                          */
+/* ------------------------------------------------------------------ */
+
+const HOST_ENV_CASES = [
+  {
+    host: "claude-code",
+    variable: "CLAUDE_CONFIG_DIR",
+    value: "claude-alt",
+    expected: (directory) => [
+      join(directory, "CLAUDE.md"),
+      join(directory, "skills"),
+      join(directory, ".claude.json"),
+    ],
+  },
+  {
+    host: "codex",
+    variable: "CODEX_HOME",
+    value: "codex-alt",
+    expected: (directory) => [
+      join(directory, "AGENTS.md"),
+      join(directory, "skills"),
+      join(directory, "config.toml"),
+    ],
+  },
+  {
+    host: "gemini-cli",
+    variable: "GEMINI_CONFIG_DIR",
+    value: "gemini-alt",
+    expected: (directory) => [
+      join(directory, "GEMINI.md"),
+      join(directory, "skills"),
+      join(directory, "settings.json"),
+    ],
+  },
+  {
+    host: "gemini-cli",
+    variable: "GEMINI_CLI_HOME",
+    value: "gemini-home",
+    expected: (directory) => [
+      join(directory, ".gemini", "GEMINI.md"),
+      join(directory, ".gemini", "skills"),
+      join(directory, ".gemini", "settings.json"),
+    ],
+  },
+  {
+    host: "opencode",
+    variable: "OPENCODE_CONFIG_DIR",
+    value: "opencode-alt",
+    expected: (directory) => [
+      join(directory, "AGENTS.md"),
+      join(directory, "skills"),
+      join(directory, "opencode.json"),
+    ],
+  },
+];
+
+for (const entry of HOST_ENV_CASES) {
+  test(`[${entry.host}] ${entry.variable} relocates every surface and leaves the default untouched`, (t) => {
+    const root = sandbox(t);
+    const home = makeHome(root);
+    const configHome = join(home, ".config");
+    const value = join(root, entry.value);
+    const location = { home, configHome, env: { [entry.variable]: value } };
+    const options = baseOptions(root, {
+      host: entry.host,
+      location,
+      skillsSource: writeSkillsSource(root),
+    });
+    installAdapter(options);
+    const [instruction, skills, mcp] = entry.expected(value);
+    assert.ok(existsSync(instruction), instruction + " is written below the override");
+    assert.ok(existsSync(skills), skills + " is written below the override");
+    assert.ok(existsSync(mcp), mcp + " is written below the override");
+    assert.equal(
+      detectHost(entry.host, { home, configHome }).installed,
+      false,
+      "nothing is written to the default location",
+    );
+    uninstallAdapter(options);
+    assert.equal(existsSync(skills), false, "uninstall removes the relocated skills");
+  });
+}
+
+test("[opencode] OPENCODE_CONFIG is the managed MCP document", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const configFile = join(root, "custom", "config.json");
+  mkdirSync(dirname(configFile), { recursive: true });
+  const options = baseOptions(root, {
+    location: { home, configHome: join(home, ".config"), env: { OPENCODE_CONFIG: configFile } },
+  });
+  installAdapter(options);
+  const document = parseJsonc(readFileSync(configFile, "utf8")).value;
+  let cursor = document;
+  for (const key of ["mcp", "servers", "nuxt-skills"]) cursor = cursor[key];
+  assert.deepEqual(cursor, hostAdapterFor("opencode").mcpServerJson);
+  assert.equal(existsSync(join(home, ".config", "opencode", "opencode.json")), false);
+  uninstallAdapter(options);
+  assert.equal(existsSync(configFile), false);
+});
+
+test("[gemini-cli] GEMINI_CLI_HOME wins over GEMINI_CONFIG_DIR", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const homeRoot = join(root, "gemini-home");
+  const configDir = join(root, "gemini-alt");
+  const options = baseOptions(root, {
+    host: "gemini-cli",
+    location: {
+      home,
+      configHome: join(home, ".config"),
+      env: { GEMINI_CLI_HOME: homeRoot, GEMINI_CONFIG_DIR: configDir },
+    },
+  });
+  const plan = planAdapterInstall(options);
+  assert.equal(plan.collisions.length, 0, "the superseded variable is not a collision");
+  installAdapter(options);
+  assert.ok(existsSync(join(homeRoot, ".gemini", "settings.json")));
+  assert.equal(existsSync(configDir), false, "the superseded directory is never written");
+});
+
+test("a relative host environment value is reported and never guessed", (t) => {
+  const root = sandbox(t);
+  const home = makeHome(root);
+  const options = baseOptions(root, {
+    host: "claude-code",
+    location: {
+      home,
+      configHome: join(home, ".config"),
+      env: { CLAUDE_CONFIG_DIR: "relative-claude" },
+    },
+  });
+  const plan = planAdapterInstall(options);
+  assert.ok(plan.collisions.some((entry) => entry.kind === "host-environment" && !entry.forceable));
+  assert.throws(
+    () => installAdapter(options),
+    (error) => error.code === "ADAPTER_UNMANAGED_COLLISION",
+  );
+  assert.equal(existsSync(join(home, ".claude")), false);
 });
 
 /* ------------------------------------------------------------------ */
@@ -992,7 +1267,7 @@ test("the instruction merge is idempotent and preserves the surrounding bytes", 
   const block = renderInstructionBlock({
     host: "opencode",
     toolVersion: "0.0.0",
-    skillsDirectory: true,
+    skills: { status: "installed", names: ["nuxt-super-skills", "nuxt-routing"] },
     mcpServerName: "nuxt-skills",
   });
   const original = "before\r\n\r\nkeep me\r\n";

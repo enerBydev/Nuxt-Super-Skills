@@ -57,6 +57,18 @@ either executed or documented as unreachable.
 
 ## History
 
+### 1.5.0 - 2026-12-19
+
+- `doctor.data.docs[].state` gains the `not-applicable` value: the docs
+  submodule check only applies to the Nuxt Super Skills checkout (package
+  name plus `.gitmodules`), and an end user's project reports both entries
+  as `not-applicable` instead of being warned about submodules it never had.
+  The array still holds exactly two entries and no existing value, field,
+  type, order, exit code or error code changed; a consumer that does not know
+  the new value can ignore it.
+- No problem ID was added or removed: `DOCS_*` entries still exist, but only
+  in the product checkout.
+
 ### 1.4.0 - 2026-12-19
 
 - `init` accepts `--bundle <path>` and, when no snapshot is pinned, installs

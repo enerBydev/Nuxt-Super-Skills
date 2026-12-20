@@ -182,14 +182,25 @@ function installedContent(host: HostAdapter, paths: ReturnType<HostAdapter["reso
     return true;
   }
   const mcp = inspectRegularTextFile(paths.mcpFile);
-  if (!mcp.ok) return false;
-  if (host.capability.mcp.format === "toml") {
-    return (
-      host.mcpServerToml !== null &&
-      tomlMcpEntryMatches(mcp.text, host.capability.mcp.keyPath, host.mcpServerToml)
-    );
+  if (mcp.ok) {
+    if (host.capability.mcp.format === "toml") {
+      if (
+        host.mcpServerToml !== null &&
+        tomlMcpEntryMatches(mcp.text, host.capability.mcp.keyPath, host.mcpServerToml)
+      ) {
+        return true;
+      }
+    } else if (jsonMcpEntryMatches(host, mcp.text)) {
+      return true;
+    }
   }
-  return jsonMcpEntryMatches(host, mcp.text);
+  // The host loads these documents too: the same managed entry there is an
+  // install even when the primary document has none.
+  if (host.capability.mcp.format !== "json") return false;
+  return paths.mcpAlternates.some((alternate) => {
+    const text = inspectRegularTextFile(alternate);
+    return text.ok && jsonMcpEntryMatches(host, text.text);
+  });
 }
 
 /** Detect one host from a user location. Never writes. */
