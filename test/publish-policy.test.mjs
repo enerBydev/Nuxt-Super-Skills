@@ -413,3 +413,87 @@ test("the publication path never performs a network request", (t) => {
   }
   assert.equal(calls, 0);
 });
+
+/* ------------------------------------------------------------------ */
+/* Lockfile compare-and-swap                                           */
+/* ------------------------------------------------------------------ */
+
+function publishOptions(environment, snapshotDir) {
+  return { repoRoot: environment.repo, snapshotDir, storeDir: environment.distributionStore };
+}
+
+test("a lockfile edited after planning is refused with PUBLISH_LOCK_CHANGED and keeps the edit", (t) => {
+  const environment = makeRepository(t);
+  const refreshed = buildRefreshedCandidate(environment);
+  const plan = planPublish(publishOptions(environment, refreshed.directory));
+  assert.equal(plan.lockChanged, true);
+  const lockPath = path.join(environment.repo, LOCK_REL);
+  const edited = plan.repository.lockText + "\n";
+  writeFileSync(lockPath, edited);
+  assert.throws(() => publishPlan(plan), (error) => error.code === "PUBLISH_LOCK_CHANGED");
+  assert.equal(readFileSync(lockPath, "utf8"), edited, "the concurrent edit was overwritten");
+  assert.deepEqual(
+    readdirSync(path.join(environment.repo, "sources")).filter((name) => name.includes("publish")),
+    [],
+    "a lock or temporary file was left behind",
+  );
+});
+
+test("a held publication guard makes the publisher fail with PUBLISH_LOCK_BUSY", (t) => {
+  const environment = makeRepository(t);
+  const refreshed = buildRefreshedCandidate(environment);
+  const plan = planPublish(publishOptions(environment, refreshed.directory));
+  const lockPath = path.join(environment.repo, LOCK_REL);
+  const guard = lockPath + ".publish-lock";
+  writeFileSync(guard, String(process.pid));
+  try {
+    assert.throws(() => publishPlan(plan), (error) => error.code === "PUBLISH_LOCK_BUSY");
+    assert.equal(readFileSync(lockPath, "utf8"), plan.repository.lockText);
+    assert.equal(readFileSync(guard, "utf8"), String(process.pid), "the loser removed a live guard");
+  } finally {
+    rmSync(guard, { force: true });
+  }
+});
+
+test("two publications planned from the same bytes: exactly one wins", (t) => {
+  const environment = makeRepository(t);
+  const first = buildRefreshedCandidate(environment, "nuxt-docs", { version: "4.3.0", retrievedAt: "2026-12-19" });
+  const second = buildRefreshedCandidate(environment, "nuxt-docs", { version: "4.4.0", retrievedAt: "2026-12-19" });
+  const planA = planPublish(publishOptions(environment, first.directory));
+  const planB = planPublish(publishOptions(environment, second.directory));
+  assert.equal(planA.lockChanged, true);
+  assert.equal(planB.lockChanged, true);
+  assert.notEqual(planA.lockText, planB.lockText);
+  publishPlan(planA);
+  assert.throws(() => publishPlan(planB), (error) => error.code === "PUBLISH_LOCK_CHANGED");
+  const lockText = readFileSync(path.join(environment.repo, LOCK_REL), "utf8");
+  assert.equal(lockText, planA.lockText, "the winner's bytes are not the ones on disk");
+  const registry = core.parseRegistry(readFileSync(path.join(environment.repo, REGISTRY_REL), "utf8"));
+  core.verifyLockedContent(environment.repo, registry, core.parseLockfile(lockText, registry));
+});
+
+test("the lockfile temporary name is unique: a fixed-name sentinel survives", (t) => {
+  const environment = makeRepository(t);
+  const refreshed = buildRefreshedCandidate(environment);
+  const plan = planPublish(publishOptions(environment, refreshed.directory));
+  const sentinel = plan.repository.lockPath + ".publish-tmp";
+  writeFileSync(sentinel, "sentinel");
+  try {
+    publishPlan(plan);
+    assert.equal(readFileSync(sentinel, "utf8"), "sentinel", "the fixed temporary name was reused");
+    assert.equal(readFileSync(plan.repository.lockPath, "utf8"), plan.lockText);
+  } finally {
+    rmSync(sentinel, { force: true });
+  }
+});
+
+test("a UTF-8 BOM in the lockfile does not defeat the compare-and-swap", (t) => {
+  const environment = makeRepository(t);
+  const refreshed = buildRefreshedCandidate(environment);
+  const lockPath = path.join(environment.repo, LOCK_REL);
+  writeFileSync(lockPath, "\uFEFF" + readFileSync(lockPath, "utf8"));
+  const plan = planPublish(publishOptions(environment, refreshed.directory));
+  assert.equal(plan.lockChanged, true);
+  publishPlan(plan);
+  assert.equal(readFileSync(lockPath, "utf8"), plan.lockText);
+});

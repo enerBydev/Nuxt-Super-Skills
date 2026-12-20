@@ -36,14 +36,22 @@
  * candidate lockfile and the manifest source pins, happens before the first
  * write. Publication (atomic stage/commit) precedes the lockfile replacement;
  * a failed lockfile write leaves the immutable snapshot published and the
- * command can be repeated safely. Offline only: this script never performs a
- * network request.
+ * command can be repeated safely. The lockfile replacement is a
+ * compare-and-swap under an exclusive guard file (O_EXCL): if the lockfile
+ * bytes changed since the plan was verified it fails with
+ * PUBLISH_LOCK_CHANGED instead of overwriting the concurrent edit, and a
+ * publisher that loses the guard fails with PUBLISH_LOCK_BUSY. Both are exit
+ * 4. A crashed publisher can leave the guard behind (`git index.lock`
+ * semantics): it is removed by hand after confirming that PID is gone, never
+ * automatically, because unlinking it after a liveness check would race with
+ * a new holder. Offline only: this script never performs a network request.
  *
  * Exit codes: 0 success (and --check without drift), 2 usage, 4 integrity or
  * validation failure, 5 store or snapshot unavailable, 1 unexpected I/O
  * failure (--check exits 1 on lockfile drift).
  */
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { constants, closeSync, existsSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { unifiedDiff } from "./ingest-sources.mjs";
@@ -471,27 +479,106 @@ function changedSourceIds(before, after) {
 /* Publishing                                                          */
 /* ------------------------------------------------------------------ */
 
+const LOCK_GUARD_SUFFIX = ".publish-lock";
+
+function decodeLock(bytes) {
+  // ignoreBOM keeps the marker in the decoded text; strip it like
+  // readTextInput does, or a BOM'd lockfile would never match the planned
+  // bytes and every publication would fail PUBLISH_LOCK_CHANGED.
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  return text.startsWith("\uFEFF") ? text.slice(1) : text;
+}
+
+/**
+ * Serialize lockfile replacement between publishers with an exclusive guard
+ * file: O_EXCL is atomic, so exactly one publisher holds it and the others
+ * fail with PUBLISH_LOCK_BUSY instead of racing the rename. A guard is never
+ * removed by another process: unlinking after a liveness check would race
+ * with a new holder and could let two publishers in. A guard left by a
+ * crashed publisher is removed by hand after confirming that PID is gone.
+ */
+function acquireLockGuard(target) {
+  const guard = target + LOCK_GUARD_SUFFIX;
+  let descriptor;
+  try {
+    descriptor = openSync(
+      guard,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+      0o600,
+    );
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "EEXIST") {
+      throw new PublishError(
+        "PUBLISH_LOCK_BUSY",
+        "another publication holds " + basename(guard) + "; remove it only if that publisher is gone",
+        4,
+      );
+    }
+    throw new PublishError("PUBLISH_WRITE_FAILED", "the publication lock cannot be created", 1);
+  }
+  try {
+    writeSync(descriptor, String(process.pid));
+  } catch {
+    closeSync(descriptor);
+    rmSync(guard, { force: true });
+    throw new PublishError("PUBLISH_WRITE_FAILED", "the publication lock cannot be written", 1);
+  }
+  return { guard, descriptor };
+}
+
+function releaseLockGuard(lock) {
+  try {
+    closeSync(lock.descriptor);
+  } catch {
+    // The guard is removed by name below.
+  }
+  rmSync(lock.guard, { force: true });
+}
+
 function writeLockfile(plan) {
   const target = plan.repository.lockPath;
-  const temporary = target + ".publish-tmp";
-  rmSync(temporary, { force: true });
+  const guard = acquireLockGuard(target);
+  // A unique temporary name means two publishers (or a stale one) can never
+  // delete or truncate each other's file.
+  const temporary = target + ".publish-tmp." + process.pid + "." + randomBytes(8).toString("hex");
   try {
-    writeFileExclusive(temporary, plan.lockText, 0o644);
-    renameSync(temporary, target);
-    fsyncDirectory(dirname(target));
-    const written = readFileNoFollow(target, REGISTRY_LIMITS.maxLockBytes);
-    const writtenText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(written);
+    // Compare-and-swap: the target must still hold the bytes that were read
+    // and verified when the candidate was inspected. Any edit since then is
+    // refused instead of being silently overwritten.
+    let current = null;
+    try {
+      current = decodeLock(readFileNoFollow(target, REGISTRY_LIMITS.maxLockBytes));
+    } catch (error) {
+      if (!(error instanceof TypeError) && !(error && typeof error === "object" && error.name === "FsSafeError")) {
+        throw error;
+      }
+    }
+    if (current !== plan.repository.lockText) {
+      throw new PublishError(
+        "PUBLISH_LOCK_CHANGED",
+        "the repository lockfile changed after it was verified; rerun the publication",
+        4,
+      );
+    }
+    try {
+      writeFileExclusive(temporary, plan.lockText, 0o644);
+      renameSync(temporary, target);
+      fsyncDirectory(dirname(target));
+    } catch (error) {
+      if (error instanceof PublishError) throw error;
+      if (error && typeof error === "object" && error.name === "FsSafeError") {
+        throw new PublishError("PUBLISH_WRITE_FAILED", "the lockfile cannot be written (" + error.code + ")", 1);
+      }
+      throw error;
+    }
+    const writtenText = decodeLock(readFileNoFollow(target, REGISTRY_LIMITS.maxLockBytes));
     if (writtenText !== plan.lockText) {
       throw new PublishError("PUBLISH_WRITE_FAILED", "the written lockfile does not match the snapshot bytes", 1);
     }
     verifyLockedContent(plan.repoRoot, plan.repository.registry, parseLockfile(writtenText, plan.repository.registry));
-  } catch (error) {
+  } finally {
     rmSync(temporary, { force: true });
-    if (error instanceof PublishError) throw error;
-    if (error && typeof error === "object" && error.name === "FsSafeError") {
-      throw new PublishError("PUBLISH_WRITE_FAILED", "the lockfile cannot be written (" + error.code + ")", 1);
-    }
-    throw error;
+    releaseLockGuard(guard);
   }
 }
 
