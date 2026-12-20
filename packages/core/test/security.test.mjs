@@ -24,6 +24,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -74,6 +75,7 @@ import {
   ContentError,
   FsSafeError,
   JsonError,
+  ObservabilityError,
   PackError,
   ProvenanceError,
   QueryError,
@@ -87,6 +89,8 @@ import {
   buildSnapshot,
   canonicalJson,
   configHash,
+  createFileSink,
+  createObservability,
   createSnapshotManifest,
   createSnapshotMeta,
   displaySafePath,
@@ -1994,4 +1998,191 @@ test("regressions: forged manifest inputs fail with SnapshotError, not TypeError
   );
   const valid = createSnapshotManifest({ sources: [source], units: [unit] });
   assert.match(snapshotId(valid), /^sha256:[0-9a-f]{64}$/);
+});
+
+/* ------------------------------------------------------------------ */
+/* Races and artifact sinks                                            */
+/* ------------------------------------------------------------------ */
+
+function sampleRecords() {
+  const observability = createObservability({
+    env: {},
+    level: "debug",
+    now: () => Date.parse("2026-12-19T00:00:00.000Z"),
+  });
+  const log = observability.log("cli.command.started", { command: "search" });
+  const metric = observability.count("nss_query_total", { command: "search", status: "ok" });
+  const span = observability.startSpan("cli.command", { command: "search" });
+  const trace = span.finish({ exitCode: 0 });
+  assert.ok(log && metric && trace);
+  return { log, metric, trace };
+}
+
+test("the file sink refuses a planted symlink instead of redirecting a write", (t) => {
+  const { log, metric, trace } = sampleRecords();
+  const writes = {
+    logs: (sink) => sink.writeLog(log),
+    metrics: (sink) => {
+      sink.writeMetric(metric);
+      sink.flush();
+    },
+    traces: (sink) => {
+      sink.writeSpan(trace);
+      sink.flush();
+    },
+  };
+  for (const [kind, write] of Object.entries(writes)) {
+    // A symlinked artifact directory must never be entered.
+    const root = tempDir(t);
+    const victim = join(root, "victim");
+    mkdirSync(victim);
+    symlinkSync(victim, join(root, kind));
+    const sink = createFileSink({ directory: root, runId: "run-1" });
+    expectError(() => write(sink), ObservabilityError, "OBSERVABILITY_SINK_INVALID");
+    assert.deepEqual(readdirSync(victim), [], `${kind}: the symlinked directory received a write`);
+
+    // A symlinked artifact file inside a real directory must never be followed.
+    const secondRoot = tempDir(t);
+    const victimFile = join(secondRoot, "victim-artifact");
+    writeFileSync(victimFile, "keep\n");
+    const secondSink = createFileSink({ directory: secondRoot, runId: "run-1" });
+    mkdirSync(join(secondRoot, kind));
+    symlinkSync(victimFile, secondSink.paths[kind]);
+    expectError(() => write(secondSink), ObservabilityError, "OBSERVABILITY_SINK_INVALID");
+    assert.equal(readFileSync(victimFile, "utf8"), "keep\n", `${kind}: the symlinked file received a write`);
+  }
+});
+
+test("the file sink refuses a shared root, a shared artifact and a foreign owner", (t) => {
+  const { log } = sampleRecords();
+  const root = tempDir(t);
+  chmodSync(root, 0o777);
+  const sink = createFileSink({ directory: root, runId: "run-1" });
+  expectError(() => sink.writeLog(log), ObservabilityError, "OBSERVABILITY_SINK_INVALID");
+
+  chmodSync(root, 0o700);
+  mkdirSync(join(root, "logs"));
+  const artifact = join(root, "logs", "run-1.jsonl");
+  writeFileSync(artifact, "");
+  chmodSync(artifact, 0o666);
+  expectError(() => sink.writeLog(log), ObservabilityError, "OBSERVABILITY_SINK_INVALID");
+
+  const secondRoot = tempDir(t);
+  const secondSink = createFileSink({ directory: secondRoot, runId: "run-1" });
+  const original = process.geteuid;
+  process.geteuid = () => (original.call(process) === 0 ? 12345 : original.call(process) + 1);
+  t.after(() => {
+    process.geteuid = original;
+  });
+  expectError(() => secondSink.writeLog(log), ObservabilityError, "OBSERVABILITY_SINK_INVALID");
+});
+
+/**
+ * Run ESM source in a fresh child where an fs race is injected *before* the
+ * core module is imported. The hook is a CJS `--require` preload because Node
+ * snapshots the named exports of a builtin when its ESM facade is first
+ * created; patching `node:fs` after that has no effect. The preload runs
+ * first, so the core module sees the injected `lstatSync`.
+ *
+ * The injected lstat fails once for `target`: with ENOENT when `delegateTo`
+ * is null (an entry vanished between readdir and lstat), or by returning the
+ * stats of `delegateTo` (a stale check before a symlink swap).
+ */
+function runInjectedRace({ target, delegateTo = null, requireTrigger = true, body }) {
+  const directory = mkdtempSync(join(tmpdir(), "nuxt-skills-race-"));
+  try {
+    const hook = join(directory, "fs-hook.cjs");
+    writeFileSync(
+      hook,
+      `const fs = require("node:fs");
+const target = process.env.RACE_TARGET;
+const delegateTo = process.env.RACE_DELEGATE;
+const original = fs.lstatSync;
+let triggered = false;
+fs.lstatSync = function (path, ...args) {
+  if (!triggered && path === target) {
+    triggered = true;
+    if (delegateTo) return original.call(this, delegateTo, ...args);
+    const error = new Error("ENOENT: no such file or directory");
+    error.code = "ENOENT";
+    throw error;
+  }
+  return original.call(this, path, ...args);
+};
+process.on("exit", () => {
+  if (${requireTrigger} && !triggered) process.exitCode = 3;
+});
+`,
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["--require", hook, "--input-type=module", "-e", body],
+      {
+        encoding: "utf8",
+        timeout: 15_000,
+        env: { ...process.env, RACE_TARGET: target, RACE_DELEGATE: delegateTo ?? "" },
+      },
+    );
+    assert.equal(result.error, undefined, `the race child failed or timed out: ${String(result.error)}`);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("races: a store entry deleted between readdir and lstat is skipped, not thrown", (t) => {
+  const { store } = builtSnapshot(t);
+  const before = listSnapshots(store);
+  assert.equal(before.length, 1);
+  runInjectedRace({
+    target: before[0].directory,
+    body: `
+const { listSnapshots } = await import(${JSON.stringify(CORE_ENTRY)});
+const after = listSnapshots(${JSON.stringify(store)});
+if (after.length !== 0) throw new Error("expected the vanished entry to be skipped, got " + after.length);
+`,
+  });
+});
+
+test("races: an entry deleted during the snapshot walk maps to SNAPSHOT_UNIT_MISSING", (t) => {
+  const { result } = builtSnapshot(t);
+  const first = readdirSync(result.directory).sort()[0];
+  runInjectedRace({
+    target: join(result.directory, first),
+    body: `
+const { verifySnapshot } = await import(${JSON.stringify(CORE_ENTRY)});
+let code = null;
+try {
+  verifySnapshot({ directory: ${JSON.stringify(result.directory)} });
+} catch (error) {
+  code = error && error.code;
+}
+if (code !== "SNAPSHOT_UNIT_MISSING") throw new Error("expected SNAPSHOT_UNIT_MISSING, got " + code);
+`,
+  });
+});
+
+test("races: a registry file swapped for a symlink after lstat is refused", (t) => {
+  const root = tempDir(t);
+  const victim = join(root, "victim.toml");
+  writeFileSync(victim, readFileSync(join(FIXTURE_ROOT, "sources", "registry.toml")));
+  const target = join(root, "registry.toml");
+  symlinkSync(victim, target);
+  runInjectedRace({
+    target,
+    delegateTo: victim,
+    // The fixed read never consults lstat, so the hook is a stale-check
+    // simulation that only the vulnerable lstat+read path reaches.
+    requireTrigger: false,
+    body: `
+const { loadRegistryFile } = await import(${JSON.stringify(CORE_ENTRY)});
+let code = null;
+try {
+  loadRegistryFile(${JSON.stringify(target)});
+} catch (error) {
+  code = error && error.code;
+}
+if (code !== "SYMLINK_NOT_ALLOWED") throw new Error("expected SYMLINK_NOT_ALLOWED, got " + code);
+`,
+  });
 });

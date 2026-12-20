@@ -36,9 +36,12 @@
  * `localeCompare`, timestamps are UTC ISO-8601 and metric/trace artifacts are
  * canonical JSON, so the same logical input produces the same bytes.
  */
+import { Buffer } from "node:buffer";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, writeSync } from "node:fs";
+import type { Stats } from "node:fs";
 import { join, resolve } from "node:path";
+import { ensureDirectory, isFsSafeError, realpathRoot } from "./fs-safe.js";
 import { canonicalJson } from "./json.js";
 
 /* ------------------------------------------------------------------ */
@@ -1043,6 +1046,75 @@ export interface FileSink extends ObservabilitySink {
 
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
+type ArtifactSignal = "logs" | "metrics" | "traces";
+
+function sinkError(message: string): ObservabilityError {
+  return new ObservabilityError("OBSERVABILITY_SINK_INVALID", message);
+}
+
+function sinkErrorCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("code" in error)) return null;
+  const code = (error as { readonly code?: unknown }).code;
+  return typeof code === "string" ? code : null;
+}
+
+function effectiveUserId(): number | null {
+  return typeof process.geteuid === "function" ? process.geteuid() : null;
+}
+
+/**
+ * A directory or file the sink writes to must belong to the invoking user and
+ * must not be reachable by group or others: a shared directory lets another
+ * local user plant a link between a check and the open. Root is exempt from
+ * the ownership rule because it can write anywhere anyway.
+ */
+function assertPrivateEntry(
+  stats: Stats,
+  kind: "directory" | "file",
+  label: string,
+  forbiddenMode: number,
+): void {
+  if (kind === "directory" ? !stats.isDirectory() : !stats.isFile()) {
+    throw sinkError(`${label} must be a ${kind}`);
+  }
+  const uid = effectiveUserId();
+  if (uid !== null && uid !== 0 && stats.uid !== uid) {
+    throw sinkError(`${label} must be owned by the current user`);
+  }
+  if ((stats.mode & forbiddenMode) !== 0) {
+    throw sinkError(`${label} must not be accessible by group or others`);
+  }
+}
+
+function writeAll(descriptor: number, text: string): void {
+  const bytes = Buffer.from(text, "utf8");
+  let offset = 0;
+  while (offset < bytes.byteLength) {
+    offset += writeSync(descriptor, bytes, offset, bytes.byteLength - offset);
+  }
+}
+
+/** Open an artifact without following a final symlink and re-check the descriptor. */
+function openArtifact(path: string, flags: number): number {
+  let descriptor: number | null = null;
+  try {
+    descriptor = openSync(path, flags | (constants.O_NOFOLLOW ?? 0), 0o600);
+    assertPrivateEntry(fstatSync(descriptor), "file", "artifact", 0o077);
+    return descriptor;
+  } catch (error) {
+    if (descriptor !== null) {
+      try {
+        closeSync(descriptor);
+      } catch {
+        // The original failure is the one that matters.
+      }
+    }
+    if (error instanceof ObservabilityError) throw error;
+    if (sinkErrorCode(error) === "ELOOP") throw sinkError("artifact must not be a symbolic link");
+    throw sinkError("artifact cannot be opened");
+  }
+}
+
 function defaultRunId(now: () => number, pid: number): string {
   const stamp = isoTimestamp(readClock(now)).replace(/[-:]/g, "").replace(".", "");
   return `${stamp}-${String(pid)}`;
@@ -1061,6 +1133,14 @@ function defaultRunId(now: () => number, pid: number): string {
  * Log lines are appended as they arrive; metrics and spans are buffered and
  * written as canonical JSON by `flush()`. Artifact content never contains the
  * run identifier or the process identifier.
+ *
+ * The artifact directories are created with `0700` and every entry is checked
+ * to be owned by the invoking user and inaccessible to group and others. Each
+ * file is opened with `O_NOFOLLOW` and its descriptor is `fstat`ed, so a
+ * symlink planted at a directory or a file name is refused instead of
+ * redirecting a log, metric or trace write. Node has no `openat`, so a hostile
+ * process that can replace a parent directory between the check and the open
+ * is not fully excluded; the private mode is what rules that out in practice.
  */
 export function createFileSink(options: FileSinkOptions): FileSink {
   if (options === null || typeof options !== "object" || Array.isArray(options)) {
@@ -1096,9 +1176,54 @@ export function createFileSink(options: FileSinkOptions): FileSink {
   const metricRecords: MetricRecord[] = [];
   const spanRecords: SpanRecord[] = [];
 
-  const writeArtifact = (path: string, value: unknown): void => {
-    mkdirSync(resolve(path, ".."), { recursive: true, mode: 0o700 });
-    writeFileSync(path, `${canonicalJson(value)}\n`, { encoding: "utf8", mode: 0o600 });
+  const artifactRoot = (): string => {
+    try {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      const real = realpathRoot(root);
+      const stats = lstatSync(real);
+      if (!stats.isDirectory()) throw sinkError("artifact root must be a directory");
+      const uid = effectiveUserId();
+      if (uid !== null && uid !== 0 && stats.uid !== uid) {
+        throw sinkError("artifact root must be owned by the current user");
+      }
+      if ((stats.mode & 0o022) !== 0) {
+        throw sinkError("artifact root must not be writable by group or others");
+      }
+      return real;
+    } catch (error) {
+      if (error instanceof ObservabilityError) throw error;
+      throw sinkError("artifact root is not usable");
+    }
+  };
+
+  const artifactDirectory = (kind: ArtifactSignal): string => {
+    const realRoot = artifactRoot();
+    let directory: string;
+    try {
+      directory = ensureDirectory(realRoot, kind, 0o700);
+    } catch (error) {
+      if (isFsSafeError(error) && error.code === "SYMLINK_NOT_ALLOWED") {
+        throw sinkError(`${kind} directory must not be a symbolic link`);
+      }
+      throw sinkError(`${kind} directory is not usable`);
+    }
+    try {
+      assertPrivateEntry(lstatSync(directory), "directory", `${kind} directory`, 0o077);
+    } catch (error) {
+      if (error instanceof ObservabilityError) throw error;
+      throw sinkError(`${kind} directory cannot be inspected`);
+    }
+    return directory;
+  };
+
+  const writeArtifact = (kind: ArtifactSignal, path: string, value: unknown): void => {
+    artifactDirectory(kind);
+    const descriptor = openArtifact(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC);
+    try {
+      writeAll(descriptor, `${canonicalJson(value)}\n`);
+    } finally {
+      closeSync(descriptor);
+    }
   };
 
   return Object.freeze({
@@ -1107,8 +1232,16 @@ export function createFileSink(options: FileSinkOptions): FileSink {
     paths,
     writeLog(record: LogRecord): void {
       const line = serializeLogRecord(record);
-      mkdirSync(resolve(paths.logs, ".."), { recursive: true, mode: 0o700 });
-      appendFileSync(paths.logs, `${line}\n`, { encoding: "utf8", mode: 0o600 });
+      artifactDirectory("logs");
+      const descriptor = openArtifact(
+        paths.logs,
+        constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT,
+      );
+      try {
+        writeAll(descriptor, `${line}\n`);
+      } finally {
+        closeSync(descriptor);
+      }
     },
     writeMetric(record: MetricRecord): void {
       metricRecords.push(record);
@@ -1118,13 +1251,13 @@ export function createFileSink(options: FileSinkOptions): FileSink {
     },
     flush(): void {
       if (metricRecords.length > 0) {
-        writeArtifact(paths.metrics, {
+        writeArtifact("metrics", paths.metrics, {
           schemaVersion: OBSERVABILITY_SCHEMA_VERSION,
           records: metricRecords,
         });
       }
       if (spanRecords.length > 0) {
-        writeArtifact(paths.traces, {
+        writeArtifact("traces", paths.traces, {
           schemaVersion: OBSERVABILITY_SCHEMA_VERSION,
           records: spanRecords,
         });

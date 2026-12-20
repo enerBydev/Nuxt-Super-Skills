@@ -33,10 +33,11 @@
  * every layer and fails closed.
  */
 import { Buffer } from "node:buffer";
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { join, sep } from "node:path";
 import { TextDecoder } from "node:util";
+import { isFsSafeError, readFileNoFollow } from "./fs-safe.js";
 import { decodeTextBytes, normalizeText, sha256 } from "./hash.js";
 import type { Corpus } from "./types.js";
 
@@ -1520,31 +1521,27 @@ function readInputFile(
   encodingCode: RegistryErrorCode,
 ): string {
   const shown = displayPath(path);
-  let stats: Stats;
+  // One no-follow open plus fstat replaces lstat+read: a file swapped for a
+  // symbolic link between the check and the read can never redirect it.
+  let bytes: Uint8Array;
   try {
-    stats = lstatSync(path);
-  } catch {
-    throw new RegistryError(notFoundCode, "file does not exist", { path: shown });
+    bytes = readFileNoFollow(path, maxBytes);
+  } catch (error) {
+    if (isFsSafeError(error)) {
+      if (error.code === "NOT_FOUND") {
+        throw new RegistryError(notFoundCode, "file does not exist", { path: shown });
+      }
+      if (error.code === "SYMLINK_NOT_ALLOWED") {
+        throw new RegistryError("SYMLINK_NOT_ALLOWED", "symbolic links are not allowed for registry input", { path: shown });
+      }
+      if (error.code === "TOO_LARGE") {
+        throw new RegistryError(tooLargeCode, "file exceeds the supported size limit", { path: shown, details: { maxBytes } });
+      }
+      throw new RegistryError(readCode, "file cannot be read", { path: shown });
+    }
+    throw error;
   }
-  if (stats.isSymbolicLink()) {
-    throw new RegistryError("SYMLINK_NOT_ALLOWED", "symbolic links are not allowed for registry input", { path: shown });
-  }
-  if (!stats.isFile()) {
-    throw new RegistryError(readCode, "expected a regular file", { path: shown });
-  }
-  if (stats.size > maxBytes) {
-    throw new RegistryError(tooLargeCode, "file exceeds the supported size limit", { path: shown, details: { maxBytes } });
-  }
-  let bytes: Buffer;
-  try {
-    bytes = readFileSync(path);
-  } catch {
-    throw new RegistryError(readCode, "file cannot be read", { path: shown });
-  }
-  if (bytes.byteLength > maxBytes) {
-    throw new RegistryError(tooLargeCode, "file exceeds the supported size limit", { path: shown, details: { maxBytes } });
-  }
-  return decodeUtf8File(bytes, encodingCode, shown);
+  return decodeUtf8File(Buffer.from(bytes), encodingCode, shown);
 }
 
 /** Load and validate `registry.toml` from disk. */
@@ -1802,7 +1799,26 @@ export function verifyLockedContent(
       if (real !== realRoot && !real.startsWith(`${realRoot}${sep}`)) {
         throw new RegistryError("INVALID_PATH", "locked file escapes the snapshot root", { path: relativePath });
       }
-      const bytes = readFileSync(absolute);
+      // The path was inspected above; re-open it without following a final
+      // symlink so a swap between the inspection and the read cannot escape.
+      let bytes: Buffer;
+      try {
+        bytes = Buffer.from(readFileNoFollow(absolute, REGISTRY_LIMITS.maxFileBytes));
+      } catch (error) {
+        if (isFsSafeError(error)) {
+          if (error.code === "SYMLINK_NOT_ALLOWED") {
+            throw new RegistryError("SYMLINK_NOT_ALLOWED", "symbolic links are not allowed in a snapshot", { path: relativePath });
+          }
+          if (error.code === "TOO_LARGE") {
+            throw new RegistryError("CONTENT_TOO_LARGE", "locked file exceeds the supported size limit", {
+              path: relativePath,
+              details: { maxBytes: REGISTRY_LIMITS.maxFileBytes },
+            });
+          }
+          throw new RegistryError("CONTENT_MISSING", "locked file disappeared or cannot be read", { path: relativePath });
+        }
+        throw error;
+      }
       const hashed = hashLockedFile(bytes, file.text, relativePath);
       if (hashed.bytes !== file.bytes) {
         throw new RegistryError("INTEGRITY_MISMATCH", "locked file size does not match", {

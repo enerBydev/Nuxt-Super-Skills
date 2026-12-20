@@ -943,7 +943,9 @@ export function resolveSnapshotDirectory(storeDir: string, id: string): string {
 
 /**
  * List published snapshots in a store, sorted by ID. Staging and dot entries
- * are ignored; any other unexpected entry fails closed.
+ * are ignored; any other unexpected entry fails closed. An entry removed
+ * between `readdir` and `lstat` is skipped: a listing is a point-in-time
+ * view, not a snapshot of the filesystem.
  */
 export function listSnapshots(storeDir: string): readonly StoredSnapshot[] {
   if (typeof storeDir !== "string" || storeDir.length === 0) {
@@ -986,7 +988,20 @@ export function listSnapshots(storeDir: string): readonly StoredSnapshot[] {
       });
     }
     const directory = join(root, name);
-    const entryStats = lstatSync(directory);
+    let entryStats: Stats;
+    try {
+      entryStats = lstatSync(directory);
+    } catch (error) {
+      // The entry can be removed between readdir and lstat. A listing is a
+      // point-in-time view, so a vanished entry is skipped; any other failure
+      // keeps the typed store error.
+      if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT") {
+        continue;
+      }
+      throw new SnapshotError("SNAPSHOT_STORE_INVALID", "snapshot entry cannot be inspected", {
+        path: name,
+      });
+    }
     if (entryStats.isSymbolicLink()) {
       throw new SnapshotError("SNAPSHOT_SYMLINK_NOT_ALLOWED", "snapshot entry must not be a symbolic link", {
         path: name,
@@ -1039,7 +1054,12 @@ function walkSnapshotDirectory(root: string): WalkedSnapshot {
       let stats: Stats;
       try {
         stats = lstatSync(child);
-      } catch {
+      } catch (error) {
+        if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT") {
+          throw new SnapshotError("SNAPSHOT_UNIT_MISSING", "snapshot entry disappeared during the walk", {
+            path: childRelative,
+          });
+        }
         throw new SnapshotError("SNAPSHOT_UNIT_READ_FAILED", "snapshot entry cannot be inspected", {
           path: childRelative,
         });
